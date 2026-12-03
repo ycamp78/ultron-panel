@@ -11,6 +11,7 @@ const altheon_skin_info_t ALTHEON_SKINS[] = {
     { "lumen",     "Lumen",     "faye"   },
     { "vector",    "Vector",    "maya"   },
     { "oracle",    "Oracle",    "cassie" },
+    { "real",      "Real face", NULL },   // photographic face, one per character (default)
     { "orb",       "Orb",       NULL },
     { "wireframe", "Wireframe", NULL },
     { "holo",      "Holo grid", NULL },

@@ -19,6 +19,7 @@ echo "### 5d. Speech recognition (gpt-transcribe + whisper-1 fallback)"; gcc -st
 echo "### 5e. Living avatars (skins, frame pack, blinking, mouth)"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_avatar.c mini_cjson.c -o ta && ./ta | tail -1 || FAIL=1
 echo "### 5f. Altheon chamber effect"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_fx.c mini_cjson.c -lm -o tfx && ./tfx | tail -1 || FAIL=1
 echo "### 5g. Altheon designed voice (ElevenLabs)"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_el.c mini_cjson.c -lm -o tel && ./tel | tail -1 || FAIL=1
+echo "### 5h. Flight tracking (adsb.lol)"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_flight.c mini_cjson.c -o tfl && ./tfl | tail -1 || FAIL=1
 echo "### 6. Emergency: region policy + 10-person circle + assisted calls"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_emergency.c mini_cjson.c -o te && ./te | tail -1 || FAIL=1
 cd ../integ
 echo "### 7. Relay server (live HTTP)"; timeout 120 python3 -I test_relay.py | tail -1 || FAIL=1

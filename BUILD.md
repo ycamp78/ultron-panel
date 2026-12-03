@@ -149,3 +149,24 @@ deliberate pace, 1 to 2 second dramatic pauses, wide pitch swings from low
 murmurs to sharp emphasis, strong dynamics, crisp edgy timbre. This applies to
 his OpenAI voice ("Altheon delivery: Matched to your recording") and to his
 custom ElevenLabs voice (stability 0.4, style 0.45, speed 0.92).
+
+## Flight tracking (v5.3)
+
+Ask any character "Where is flight AZ610?", "track FR 1234" or "where is EI-DTB?".
+The panel answers with where the plane is now (described in words), its
+altitude, speed, heading, and its route (from / to). Flight numbers as on the
+ticket work: the airline code is turned into the radio callsign (AZ -> ITY,
+FR -> RYR, U2 -> EZY, ...).
+
+Data comes from [adsb.lol](https://github.com/adsblol): an open,
+community-run ADS-B network (open data, ODbL 1.0). No account or key needed;
+500 lookups a day per panel. Planes on the ground or far over the ocean may
+not be visible.
+
+## Real faces (v5.3)
+
+Each character can now have a photographic face ("Real face" skin, the
+default). Frames are made from one portrait per character with
+`tools/avatars/make_real.py`, then added to the pack with
+`tools/avatars/add_real.py`. Until a character has one, the drawn face is shown.
+"Bob, show your drawn face" switches back.

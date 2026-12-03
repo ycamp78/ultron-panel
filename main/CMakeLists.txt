@@ -19,6 +19,7 @@ idf_component_register(
         altheon_circle
         altheon_config
         altheon_avatar
+        altheon_flight
         nvs_flash
         json
 )

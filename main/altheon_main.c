@@ -19,6 +19,7 @@
 #include "altheon_audio.h"
 #include "altheon_rt.h"
 #include "altheon_voices.h"
+#include "altheon_flight.h"
 #include "altheon_stt.h"
 #define ALTHEON_AVATAR_NO_LVGL
 #include "altheon_avatar.h"
@@ -204,21 +205,31 @@ static int tool_set_volume(const char *args,char *out,size_t n,void *u){
 }
 // ---- Living avatars: which skin each character wears ------------------------
 static const char *const PID[ALTHEON_PERSONA_MAX] = { "altheon","buddy","bob","faye","maya","cassie" };
+static bool ci_has(const char *h, const char *n);
 static void show_avatar_for(altheon_persona_id_t p){
     if (p >= ALTHEON_PERSONA_MAX) return;
     char key[24]; snprintf(key, sizeof key, "skin_%s", PID[p]);
     const char *sk = altheon_config_get(key, "");
-    altheon_ui_set_avatar(sk[0] ? sk : altheon_avatar_default_skin(PID[p]), PID[p]);
+    altheon_ui_set_avatar(sk[0] ? sk : "real", PID[p]);   // real face; drawn face if none in the pack
 }
 static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_mouth_level(lv); }
 // "Bob, wear the wireframe skin" / "give Cassie the holo grid" / "back to your own face"
+// "Where is flight AZ610?" — live position from open ADS-B data (adsb.lol).
+static int tool_track_flight(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *f=cJSON_GetStringValue(cJSON_GetObjectItem(a,"flight"));
+    if (!f||!*f) snprintf(out,n,"{\"found\":false,\"note\":\"which flight? e.g. AZ610\"}");
+    else altheon_flight_track(f,out,n);
+    cJSON_Delete(a); return 0;
+}
 static int tool_set_skin(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
     const char *want=cJSON_GetStringValue(cJSON_GetObjectItem(a,"skin"));
     const char *who =cJSON_GetStringValue(cJSON_GetObjectItem(a,"character"));
     altheon_persona_id_t p=altheon_persona_active();
     if (who) for (int i=0;i<ALTHEON_PERSONA_MAX;i++) if (!strcasecmp(who,PID[i])) p=(altheon_persona_id_t)i;
-    const char *sk = (want && (!strcasecmp(want,"default")||!strcasecmp(want,"own"))) ? altheon_avatar_default_skin(PID[p])
+    const char *sk = (want && (!strcasecmp(want,"default")||!strcasecmp(want,"own")||!strcasecmp(want,"real"))) ? "real"
+                   : (want && (ci_has(want,"drawn")||ci_has(want,"cartoon")||ci_has(want,"illustrat"))) ? altheon_avatar_default_skin(PID[p])
                    : altheon_avatar_skin_lookup(want);
     if (!sk) {
         int k=snprintf(out,n,"{\"ok\":false,\"skins\":[");
@@ -1051,10 +1062,15 @@ void app_main(void) {
         .run=tool_set_volume };
     altheon_agent_register_tool(&t_vol);
     static altheon_tool_t t_skin={ .name="set_skin",
-        .description="Change how a character looks on screen (its living avatar). Skins: Sentinel, Companion, Portrait, Lumen, Vector, Oracle (each character's own), Orb, Wireframe, Holo grid. 'default' = the character's own face.",
+        .description="Change how a character looks on screen (its living avatar). Skins: Real face (a photographic face, each character's default), Sentinel, Companion, Portrait, Lumen, Vector, Oracle (drawn faces; 'drawn' = the character's own drawn one), Orb, Wireframe, Holo grid. 'default' = the real face.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"skin\":{\"type\":\"string\"},\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]}},\"required\":[\"skin\"]}",
         .run=tool_set_skin };
     altheon_agent_register_tool(&t_skin);
+    static altheon_tool_t t_flight={ .name="track_flight",
+        .description="Track a flight live: where it is now, altitude, speed, heading, and its route (from/to). flight: a flight number as on the ticket (AZ610, FR 1234, U2 8123), a radio callsign (ITY610) or an aircraft registration (EI-DTB). Answer in plain words, describing the position by the nearest country/region/city you can infer from lat/lon. Data from the open adsb.lol network; if not found, the plane may be on the ground or over the ocean.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"flight\":{\"type\":\"string\"}},\"required\":[\"flight\"]}",
+        .run=tool_track_flight };
+    altheon_agent_register_tool(&t_flight);
     static altheon_tool_t t_voice={ .name="set_voice",
         .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",
