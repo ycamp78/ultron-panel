@@ -1,0 +1,121 @@
+// altheon_home.c — Home Assistant states -> home page items (no network here).
+#include "altheon_home.h"
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "cJSON.h"
+
+static bool has_word(const char *h, const char *const *w) {
+    char low[96]; size_t i = 0;
+    for (; h && h[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)h[i]);
+    low[i] = 0;
+    for (; *w; w++) if (strstr(low, *w)) return true;
+    return false;
+}
+// Heater words in the 12 languages (a smart plug called "Stufa bagno" is a heater).
+static const char *const HEAT[] = { "heat", "radiator", "boiler", "stufa", "termo", "riscald", "calorif",
+    "chauff", "radiateur", "calefac", "estufa", "heiz", "θερμ", "καλορ", "σόμπα", "تدفئة", "مدفأة", "暖", "加热",
+    "ヒーター", "暖房", "aquec", "отоп", "обогрев", "радиатор", "난방", "히터", NULL };
+
+static const char *jstr(const cJSON *o, const char *k) {
+    const cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsString(v) ? v->valuestring : NULL;
+}
+static float jnum(const cJSON *o, const char *k) {
+    const cJSON *v = cJSON_GetObjectItem(o, k);
+    if (cJSON_IsNumber(v)) return (float)v->valuedouble;
+    if (cJSON_IsString(v)) { char *e; double d = strtod(v->valuestring, &e); if (e != v->valuestring) return (float)d; }
+    return NAN;
+}
+// Order on the home page: thermostats, heater plugs, lights, switches, media, wireless devices.
+static int rank(const altheon_home_item_t *it, const char *id) {
+    switch (it->kind) { case AH_HEATER: return strncmp(id, "switch.", 7) ? 0 : 1; case AH_LIGHT: return 2;
+                        case AH_SWITCH: return 3; case AH_MEDIA: return 4; default: return 5; }
+}
+
+int altheon_home_parse(const char *js, altheon_home_item_t *out, int max) {
+    cJSON *a = js ? cJSON_Parse(js) : NULL;
+    int n = 0;
+    if (!cJSON_IsArray(a) || !out || max <= 0) { cJSON_Delete(a); return 0; }
+    for (int pass = 0; pass < 6; pass++) {
+        const cJSON *e;
+        cJSON_ArrayForEach(e, a) {
+            if (n >= max) break;
+            const char *id = jstr(e, "entity_id"), *st = jstr(e, "state");
+            const cJSON *at = cJSON_GetObjectItem(e, "attributes");
+            if (!id || !st || !strcmp(st, "unavailable")) continue;
+            const char *fn = jstr(at, "friendly_name"); if (!fn) fn = strchr(id, '.') ? strchr(id, '.') + 1 : id;
+            altheon_home_item_t it = { .temp = NAN, .target = NAN };
+            bool take = false;
+            if (!strncmp(id, "climate.", 8) || !strncmp(id, "water_heater.", 13)) {
+                it.kind = AH_HEATER; take = true; it.controllable = true;
+                it.on = strcmp(st, "off") != 0;
+                it.temp = jnum(at, "current_temperature"); it.target = jnum(at, "temperature");
+            } else if (!strncmp(id, "switch.", 7) && (has_word(id, HEAT) || has_word(fn, HEAT))) {
+                it.kind = AH_HEATER; take = true; it.controllable = true; it.on = !strcmp(st, "on");
+            } else if (!strncmp(id, "light.", 6)) {
+                it.kind = AH_LIGHT; take = true; it.controllable = true; it.on = !strcmp(st, "on");
+            } else if (!strncmp(id, "switch.", 7)) {
+                it.kind = AH_SWITCH; take = true; it.controllable = true; it.on = !strcmp(st, "on");
+            } else if (!strncmp(id, "media_player.", 13)) {
+                it.kind = AH_MEDIA; take = strcmp(st, "off") && strcmp(st, "standby"); it.controllable = true; it.on = true;
+            } else if (!strncmp(id, "device_tracker.", 15) && !strcmp(st, "home")) {
+                const char *src = jstr(at, "source_type");
+                it.kind = (src && !strncmp(src, "bluetooth", 9)) ? AH_BT : AH_WIFI;   // router / ping = Wi-Fi
+                take = true; it.on = true; it.controllable = false;
+            }
+            if (!take || rank(&it, id) != pass) continue;
+            snprintf(it.entity, sizeof it.entity, "%s", id);
+            snprintf(it.name, sizeof it.name, "%s", fn);
+            out[n++] = it;
+        }
+    }
+    cJSON_Delete(a);
+    return n;
+}
+
+const altheon_home_item_t *altheon_home_find(const altheon_home_item_t *it, int n, const char *words, altheon_home_kind_t kind) {
+    const altheon_home_item_t *first = NULL;
+    for (int i = 0; i < n; i++) {
+        if (it[i].kind != kind) continue;
+        if (!first) first = &it[i];
+        if (!words || !*words) continue;
+        char lw[64], ln[48]; size_t k;
+        for (k = 0; words[k] && k < sizeof lw - 1; k++) lw[k] = (char)tolower((unsigned char)words[k]); lw[k] = 0;
+        for (k = 0; it[i].name[k] && k < sizeof ln - 1; k++) ln[k] = (char)tolower((unsigned char)it[i].name[k]); ln[k] = 0;
+        if (strstr(ln, lw) || strstr(lw, ln) || strstr(it[i].entity, lw)) return &it[i];
+    }
+    return (words && *words) ? NULL : first;
+}
+
+int altheon_home_service(const altheon_home_item_t *it, const char *action, float v, char *path, size_t n, char **body) {
+    if (!it || !action || !path || !body || !it->controllable || !strncmp(it->entity, "bt:", 3)) return -1;
+    char dom[24]; const char *dot = strchr(it->entity, '.');
+    if (!dot || (size_t)(dot - it->entity) >= sizeof dom) return -1;
+    memcpy(dom, it->entity, dot - it->entity); dom[dot - it->entity] = 0;
+    for (const char *p = it->entity; *p; p++) if (!isalnum((unsigned char)*p) && *p != '_' && *p != '.') return -1;
+    cJSON *b = cJSON_CreateObject(); cJSON_AddStringToObject(b, "entity_id", it->entity);
+    const char *svc = NULL;
+    bool climate = !strcmp(dom, "climate") || !strcmp(dom, "water_heater");
+    if (!strcmp(action, "set")) {
+        if (!climate || isnan(v) || v < 5 || v > 30) { cJSON_Delete(b); return -1; }   // sane room temperatures only
+        svc = "set_temperature"; cJSON_AddNumberToObject(b, "temperature", roundf(v * 2) / 2);
+        if (!strcmp(dom, "climate")) cJSON_AddStringToObject(b, "hvac_mode", "heat");
+    } else if (!strcmp(action, "on")) svc = "turn_on";
+    else if (!strcmp(action, "off")) svc = "turn_off";
+    else if (!strcmp(action, "toggle")) svc = climate ? (it->on ? "turn_off" : "turn_on") : "toggle";
+    if (!svc) { cJSON_Delete(b); return -1; }
+    int w = snprintf(path, n, "/api/services/%s/%s", dom, svc);
+    *body = cJSON_PrintUnformatted(b); cJSON_Delete(b);
+    return (w > 0 && (size_t)w < n && *body) ? 0 : -1;
+}
+
+int altheon_home_describe(const altheon_home_item_t *it, char *out, size_t n) {
+    static const char *const K[] = { "heater", "light", "switch", "media", "Wi-Fi device", "Bluetooth device" };
+    if (it->kind == AH_HEATER && !isnan(it->target))
+        return snprintf(out, n, "%s (heater): %s, %.1f°C now, set to %.1f°C", it->name, it->on ? "heating" : "off",
+                        isnan(it->temp) ? it->target : it->temp, it->target);
+    if (it->kind == AH_WIFI || it->kind == AH_BT) return snprintf(out, n, "%s (%s): connected", it->name, K[it->kind]);
+    return snprintf(out, n, "%s (%s): %s", it->name, K[it->kind], it->on ? "on" : "off");
+}

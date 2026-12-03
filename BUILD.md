@@ -181,3 +181,20 @@ detected), is heavily blurred so it gives the feel of the room rather than its
 details, refreshes every 30 minutes to follow daylight, and never leaves your
 network. Choose the camera ("cam_living") on the setup page or by voice
 ("use the living room behind you"); "plain background" turns it off.
+
+## Heaters and wireless devices on the home page (v5.5)
+
+The home screen now has a row of device tiles under the character, filled from
+Home Assistant (setup page: Home Assistant URL + long-lived token):
+
+- **Heaters first**: thermostats (climate), water heaters, and smart plugs whose
+  name says heater in any of the 12 languages ("Stufa bagno", "Heizung"...).
+  Tap to switch on/off; - / + change the temperature by 0.5 °C (5-30 °C).
+- Then lights, switches, media players, and **every wireless device that is
+  connected**: on the Wi-Fi (Home Assistant's router integration) or over
+  Bluetooth, plus whatever is connected to the panel's own Bluetooth.
+  New devices appear by themselves (refresh every 30 s); devices that leave
+  disappear.
+
+By voice: "turn on the heating in the living room", "set the bathroom heater
+to 22", "what's connected?".

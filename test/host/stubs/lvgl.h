@@ -39,3 +39,18 @@ void lv_anim_set_values(lv_anim_t*, int32_t, int32_t); void lv_anim_set_time(lv_
 void lv_anim_set_repeat_count(lv_anim_t*, uint16_t); void lv_anim_set_path_cb(lv_anim_t*, lv_anim_path_cb_t); void *lv_anim_start(const lv_anim_t*);
 lv_obj_t *lv_img_create(lv_obj_t*); void lv_img_set_src(lv_obj_t*, const void*); void lv_img_set_zoom(lv_obj_t*, uint16_t);
 void lv_img_cache_invalidate_src(const void*); void lv_obj_center(lv_obj_t*); uint32_t lv_tick_get(void);
+// devices strip (LVGL 8.3 names)
+enum { LV_FLEX_FLOW_ROW }; enum { LV_DIR_HOR = 3 }; enum { LV_SCROLLBAR_MODE_OFF };
+#define LV_OPA_80 204
+#define LV_SYMBOL_CHARGE "\xef\x83\xa7"
+#define LV_SYMBOL_EYE_OPEN "\xef\x81\xae"
+#define LV_SYMBOL_POWER "\xef\x80\x91"
+#define LV_SYMBOL_AUDIO "\xef\x80\x81"
+#define LV_SYMBOL_BLUETOOTH "\xef\x8a\x93"
+#define LV_SYMBOL_WIFI "\xef\x87\xab"
+#define LV_SYMBOL_PLUS "\xef\x81\xa7"
+#define LV_SYMBOL_MINUS "\xef\x81\xa8"
+void lv_obj_set_flex_flow(lv_obj_t*, int); void lv_obj_set_style_pad_column(lv_obj_t*, lv_coord_t, int);
+void lv_obj_set_scroll_dir(lv_obj_t*, int); void lv_obj_set_scrollbar_mode(lv_obj_t*, int);
+void lv_obj_clean(lv_obj_t*); void lv_obj_move_background(lv_obj_t*); void lv_obj_move_foreground(lv_obj_t*);
+void lv_obj_set_style_bg_img_src(lv_obj_t*, const void*, int); lv_obj_t *lv_obj_get_screen(const lv_obj_t*);

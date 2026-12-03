@@ -4,12 +4,14 @@
 // engine are YOUR platform code, shown here as the hooks each component needs.
 
 #include <string.h>
+#include <math.h>
 #include <ctype.h>
 #include <strings.h>
 #include <stdio.h>
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "cJSON.h"
 #include "altheon_bsp.h"
 
@@ -21,6 +23,7 @@
 #include "altheon_rt.h"
 #include "altheon_voices.h"
 #include "altheon_flight.h"
+#include "altheon_home.h"
 #include "altheon_stt.h"
 #define ALTHEON_AVATAR_NO_LVGL
 #include "altheon_avatar.h"
@@ -163,8 +166,13 @@ static char s_ai_chat[160], s_ai_stt[160], s_ai_tts[160], s_ai_rt[200], s_jobs_u
 static const char *cfg_relay(void){ return altheon_config_get("relay_url", ""); }
 
 // Bluetooth audio (headset/speaker/car) status.
+static char s_bt_dev[32];                 // the panel's own Bluetooth connection (headphones, car...)
+static volatile bool s_home_now;          // refresh the home page devices right away
 static void on_bt_state(altheon_bt_state_t s, const altheon_bt_device_t *d, void *ctx){
     (void)ctx; ESP_LOGI(TAG, "[BT] state=%d dev=%s", s, d?d->name:"");
+    if (s == ALTHEON_BT_CONNECTED && d) snprintf(s_bt_dev, sizeof s_bt_dev, "%s", d->name[0] ? d->name : d->addr);
+    else if (s == ALTHEON_BT_DISCONNECTED) s_bt_dev[0] = 0;
+    s_home_now = true;
 }
 static void on_bt_found(const altheon_bt_device_t *d, void *ctx){
     (void)ctx; ESP_LOGI(TAG, "[BT] found %s (%s)", d->name, d->addr);
@@ -249,6 +257,92 @@ static int tool_set_backdrop(const char *args,char *out,size_t n,void *u){
     s_backdrop_now = true;
     snprintf(out,n,"{\"ok\":true,\"backdrop\":\"%s\",\"camera\":\"%s\"}",altheon_config_get("backdrop","on"),altheon_config_get("backdrop_cam","any"));
     cJSON_Delete(a); return 0;
+}
+// Home page devices: heaters + every connected wireless device, from Home
+// Assistant (refresh every 30 s; new devices appear by themselves) plus the
+// panel's own Bluetooth connection.
+static altheon_ha_cfg_t s_ha;           // Home Assistant (filled from settings at boot)
+static altheon_home_item_t s_home[ALTHEON_HOME_MAX]; static int s_home_n;
+static SemaphoreHandle_t s_home_mx;
+static void home_publish(void) {
+    altheon_home_item_t all[ALTHEON_HOME_MAX]; int n = 0;
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    for (int i = 0; i < s_home_n && n < ALTHEON_HOME_MAX - 1; i++) all[n++] = s_home[i];
+    xSemaphoreGive(s_home_mx);
+    if (s_bt_dev[0]) {                                     // the panel's own Bluetooth link
+        altheon_home_item_t b = { .kind = AH_BT, .on = true, .temp = NAN, .target = NAN };
+        snprintf(b.entity, sizeof b.entity, "bt:%s", s_bt_dev); snprintf(b.name, sizeof b.name, "%s", s_bt_dev);
+        all[n++] = b;
+    }
+    altheon_ui_set_devices(all, n);
+}
+static void home_task(void *arg) {
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(8000));
+    for (;;) {
+        altheon_home_item_t got[ALTHEON_HOME_MAX]; int n = 0;
+        if (s_ha.token && s_ha.token[0] && altheon_home_refresh(s_ha.base_url, s_ha.token, got, ALTHEON_HOME_MAX, &n) == ESP_OK) {
+            xSemaphoreTake(s_home_mx, portMAX_DELAY); memcpy(s_home, got, sizeof got); s_home_n = n; xSemaphoreGive(s_home_mx);
+        }
+        home_publish();
+        for (int i = 0; i < 30 && !s_home_now; i++) vTaskDelay(pdMS_TO_TICKS(1000));
+        s_home_now = false;
+    }
+}
+static bool home_get(const char *entity, altheon_home_item_t *it) {
+    bool ok = false;
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    for (int i = 0; i < s_home_n; i++) if (!strcmp(s_home[i].entity, entity)) { *it = s_home[i]; ok = true; break; }
+    xSemaphoreGive(s_home_mx);
+    return ok;
+}
+typedef struct { altheon_home_item_t it; char action[8]; float v; } home_job_t;
+static void home_job(void *arg) {
+    home_job_t *j = arg;
+    altheon_home_call(s_ha.base_url, s_ha.token, &j->it, j->action, j->v);
+    free(j); vTaskDelay(pdMS_TO_TICKS(1500)); s_home_now = true; vTaskDelete(NULL);
+}
+// A tap on the home page (runs in the UI task: do the network call elsewhere).
+static void on_device_tap(const char *entity, const char *action, float v, void *ctx) {
+    (void)ctx; home_job_t *j = calloc(1, sizeof *j);
+    if (!j || !home_get(entity, &j->it)) { free(j); return; }
+    snprintf(j->action, sizeof j->action, "%s", action); j->v = v;
+    if (xTaskCreate(home_job, "home_job", 6144, j, 4, NULL) != pdPASS) free(j);
+}
+// "Turn the heating on in the living room" / "set the bathroom heater to 22"
+static int tool_control_heater(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *room=cJSON_GetStringValue(cJSON_GetObjectItem(a,"room"));
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action"));
+    const cJSON *t=cJSON_GetObjectItem(a,"temperature");
+    altheon_home_item_t it; bool found=false;
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    const altheon_home_item_t *h=altheon_home_find(s_home,s_home_n,room,AH_HEATER);
+    if (h) { it=*h; found=true; }
+    xSemaphoreGive(s_home_mx);
+    if (!s_ha.token || !s_ha.token[0]) snprintf(out,n,"{\"ok\":false,\"note\":\"connect Home Assistant on the setup page first\"}");
+    else if (!found) snprintf(out,n,"{\"ok\":false,\"note\":\"no heater found%s%s\"}",room?" for ":"",room?room:"");
+    else {
+        bool off = act && !strcmp(act,"off");
+        const char *ac = off ? "off" : cJSON_IsNumber(t) ? "set" : "on";
+        float v = cJSON_IsNumber(t) ? (float)t->valuedouble : NAN;
+        esp_err_t e = altheon_home_call(s_ha.base_url, s_ha.token, &it, ac, v);
+        s_home_now = true;
+        snprintf(out,n,"{\"ok\":%s,\"heater\":\"%s\",\"action\":\"%s\"%s}",e==ESP_OK?"true":"false",it.name,ac,
+                 e==ESP_ERR_INVALID_ARG?",\"note\":\"that heater cannot do this (temperatures 5-30 °C)\"":"");
+    }
+    cJSON_Delete(a); return 0;
+}
+// "What's connected?" / "Is the heating on?"
+static int tool_home_devices(const char *args,char *out,size_t n,void *u){
+    (void)u; (void)args;
+    int k=snprintf(out,n,"{\"devices\":[");
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    for (int i=0;i<s_home_n && k<(int)n-120;i++){ char d[112]; altheon_home_describe(&s_home[i],d,sizeof d); k+=snprintf(out+k,n-k,"%s\"%s\"",i?",":"",d); }
+    xSemaphoreGive(s_home_mx);
+    if (s_bt_dev[0] && k<(int)n-80) k+=snprintf(out+k,n-k,"%s\"%s (Bluetooth, connected to the panel)\"",k>13?",":"",s_bt_dev);
+    snprintf(out+k,n-k,"]%s}", (!s_ha.token||!s_ha.token[0])?",\"note\":\"Home Assistant not connected: only the panel's own Bluetooth is known\"":"");
+    return 0;
 }
 static int tool_track_flight(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
@@ -773,7 +867,6 @@ static caregiver_cfg_t s_caregiver = { .alert_url="https://your-backend/alert",
 static cellular_cfg_t s_cell = { .uart=1,.tx_gpio=17,.rx_gpio=18,.baud=115200,
     .test_mode=true,.test_number="",   // set test_mode=false only after testing with your own phone
     .speak_to_call=my_tts_to_call };   // location_text/owner_name filled from settings at boot
-static altheon_ha_cfg_t s_ha;           // filled from settings at boot
 static altheon_webhook_cfg_t s_phone = { .post_url="https://your-bridge/send",
     .read_url="https://your-bridge/recent",.token="SECRET",.channel_tag="phone" };
 static altheon_webhook_cfg_t s_wa_bridge = { .post_url="https://your-bridge/send",
@@ -803,6 +896,9 @@ void app_main(void) {
     const char *dev_token = altheon_config_get("device_token", "");
     s_ha.base_url = altheon_config_get("ha_url", "http://homeassistant.local:8123");
     s_ha.token    = altheon_config_get("ha_token", "");
+    s_home_mx = xSemaphoreCreateMutex();
+    altheon_ui_set_device_cb(on_device_tap, NULL);
+    xTaskCreate(home_task, "home", 8192, NULL, 3, NULL);   // heaters + wireless devices on the home page
     s_cell.location_text = altheon_config_get("address", "");
     s_cell.owner_name    = altheon_config_get("home_name", "");
 
@@ -1116,6 +1212,14 @@ void app_main(void) {
         .params_schema="{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"},\"camera\":{\"type\":\"string\"}}}",
         .run=tool_set_backdrop };
     altheon_agent_register_tool(&t_bd);
+    static altheon_tool_t t_heat={ .name="control_heater",
+        .description="Control the home heating (thermostats, radiators, heater plugs via Home Assistant). room: words naming the heater or room (e.g. 'living room', 'bagno'); omit for the main one. action: on/off. temperature: target in °C (5-30).",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"room\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"on\",\"off\"]},\"temperature\":{\"type\":\"number\"}}}",
+        .run=tool_control_heater };
+    static altheon_tool_t t_devs={ .name="home_devices",
+        .description="List what is on the home page: heaters with temperatures, lights, switches, media players, and every wireless device connected (Wi-Fi or Bluetooth).",
+        .params_schema="{\"type\":\"object\",\"properties\":{}}", .run=tool_home_devices };
+    altheon_agent_register_tool(&t_heat); altheon_agent_register_tool(&t_devs);
     static altheon_tool_t t_flight={ .name="track_flight",
         .description="Track a flight live: where it is now, altitude, speed, heading, and its route (from/to). flight: a flight number as on the ticket (AZ610, FR 1234, U2 8123), a radio callsign (ITY610) or an aircraft registration (EI-DTB). Answer in plain words, describing the position by the nearest country/region/city you can infer from lat/lon. Data from the open adsb.lol network; if not found, the plane may be on the ground or over the ocean.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"flight\":{\"type\":\"string\"}},\"required\":[\"flight\"]}",

@@ -4,6 +4,8 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -16,7 +18,7 @@
 
 // --- command queue (producers on any task; applied on LVGL task) -------------
 typedef enum { CMD_STATUS, CMD_SKIN, CMD_NAME, CMD_MSG, CMD_EMERGENCY,
-               CMD_PAIRING, CMD_NET, CMD_AVATAR, CMD_BACKDROP } cmd_op_t;
+               CMD_PAIRING, CMD_NET, CMD_AVATAR, CMD_BACKDROP, CMD_DEVICES } cmd_op_t;
 typedef struct {
     cmd_op_t op;
     int      i;          // status / seconds
@@ -24,6 +26,11 @@ typedef struct {
     char     s2[96];     // secondary (pairing relay url)
 } ui_cmd_t;
 static uint8_t *s_bd_jpg; static size_t s_bd_len;   // handed over with atomic exchanges
+// Devices strip
+static altheon_home_item_t s_dev_new[ALTHEON_HOME_MAX], s_dev[ALTHEON_HOME_MAX];
+static int s_dev_new_n, s_dev_n; static volatile int s_dev_pending;
+static lv_obj_t *s_dev_row;
+static void (*s_dev_cb)(const char *, const char *, float, void *); static void *s_dev_ctx;
 
 static QueueHandle_t s_q;
 
@@ -113,11 +120,80 @@ static void apply_pairing(const char *relay, const char *code) {
     lv_label_set_text(s_pair_code, code);
 }
 
+static void dev_tap(lv_event_t *e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_dev_n || !s_dev_cb || !s_dev[i].controllable) return;
+    s_dev_cb(s_dev[i].entity, "toggle", NAN, s_dev_ctx);
+}
+static void dev_temp(lv_event_t *e) {
+    int code = (int)(intptr_t)lv_event_get_user_data(e), i = code >> 1;
+    if (i < 0 || i >= s_dev_n || !s_dev_cb || isnan(s_dev[i].target)) return;
+    float t = s_dev[i].target + ((code & 1) ? 0.5f : -0.5f);
+    if (t < 5 || t > 30) return;
+    s_dev[i].target = t;                                   // show it at once; the next refresh confirms
+    s_dev_cb(s_dev[i].entity, "set", t, s_dev_ctx);
+}
+static void build_devices(void) {
+    if (!s_dev_row) {
+        s_dev_row = lv_obj_create(s_main);
+        lv_obj_set_size(s_dev_row, 464, 86);
+        lv_obj_align(s_dev_row, LV_ALIGN_TOP_MID, 0, 318);
+        lv_obj_set_flex_flow(s_dev_row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_all(s_dev_row, 2, 0); lv_obj_set_style_pad_column(s_dev_row, 8, 0);
+        lv_obj_set_style_bg_opa(s_dev_row, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(s_dev_row, 0, 0);
+        lv_obj_set_scroll_dir(s_dev_row, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(s_dev_row, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_move_background(s_dev_row); lv_obj_move_foreground(s_emg); lv_obj_move_foreground(s_pair);
+    }
+    lv_obj_clean(s_dev_row);
+    if (!s_dev_n) { lv_obj_add_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_clear_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < s_dev_n; i++) {
+        const altheon_home_item_t *d = &s_dev[i];
+        bool heat = d->kind == AH_HEATER;
+        lv_obj_t *t = lv_obj_create(s_dev_row);
+        lv_obj_set_size(t, heat ? 128 : 104, 80);
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_radius(t, 14, 0); lv_obj_set_style_pad_all(t, 6, 0); lv_obj_set_style_border_width(t, 0, 0);
+        lv_obj_set_style_bg_color(t, d->on ? (heat ? lv_color_hex(0x5A2A12) : lv_color_hex(0x1C2C44)) : lv_color_hex(0x161A22), 0);
+        lv_obj_set_style_bg_opa(t, LV_OPA_80, 0);
+        lv_obj_add_event_cb(t, dev_tap, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        const char *sym = d->kind == AH_HEATER ? LV_SYMBOL_CHARGE : d->kind == AH_LIGHT ? LV_SYMBOL_EYE_OPEN :
+                          d->kind == AH_SWITCH ? LV_SYMBOL_POWER : d->kind == AH_MEDIA ? LV_SYMBOL_AUDIO :
+                          d->kind == AH_BT ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_WIFI;
+        lv_obj_t *n = lv_label_create(t);
+        char line[48]; snprintf(line, sizeof line, "%s %s", sym, d->name);
+        lv_label_set_text(n, line); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(n, heat ? 116 : 92); lv_obj_align(n, LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_set_style_text_color(n, lv_color_hex(0xE6EAF0), 0);
+        lv_obj_t *v = lv_label_create(t);
+        if (heat && !isnan(d->target)) snprintf(line, sizeof line, "%.1f° > %.1f°", isnan(d->temp) ? d->target : d->temp, d->target);
+        else snprintf(line, sizeof line, "%s", (d->kind == AH_WIFI || d->kind == AH_BT) ? "connected" : d->on ? (heat ? "heating" : "on") : "off");
+        lv_label_set_text(v, line); lv_obj_align(v, LV_ALIGN_TOP_LEFT, 0, 22);
+        lv_obj_set_style_text_color(v, lv_color_hex(heat && d->on ? 0xFFB27A : 0x8A94A6), 0);
+        if (heat && !isnan(d->target)) {
+            for (int k = 0; k < 2; k++) {
+                lv_obj_t *b = lv_btn_create(t); lv_obj_set_size(b, 50, 26);
+                lv_obj_align(b, k ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
+                lv_obj_set_style_radius(b, 10, 0); lv_obj_set_style_bg_color(b, lv_color_hex(0x2A3140), 0);
+                lv_obj_add_event_cb(b, dev_temp, LV_EVENT_CLICKED, (void *)(intptr_t)(i * 2 + k));
+                lv_obj_t *bl = lv_label_create(b); lv_label_set_text(bl, k ? LV_SYMBOL_PLUS : LV_SYMBOL_MINUS); lv_obj_center(bl);
+            }
+        }
+    }
+}
+
 static void apply(const ui_cmd_t *c) {
     switch (c->op) {
         case CMD_STATUS:    apply_status(c->i); break;
         case CMD_SKIN:      apply_skin(c->s); break;
         case CMD_AVATAR:    if (s_has_avatar) altheon_avatar_load(c->s, c->s2); break;
+        case CMD_DEVICES:
+            if (__atomic_load_n(&s_dev_pending, __ATOMIC_ACQUIRE)) {
+                memcpy(s_dev, s_dev_new, sizeof s_dev); s_dev_n = s_dev_new_n;
+                __atomic_store_n(&s_dev_pending, 0, __ATOMIC_RELEASE);   // copied: the next list may come in
+                build_devices();
+            } break;
         case CMD_BACKDROP: {
             uint8_t *j; size_t n;
             n = __atomic_load_n(&s_bd_len, __ATOMIC_ACQUIRE); j = __atomic_exchange_n(&s_bd_jpg, (uint8_t *)NULL, __ATOMIC_ACQ_REL);
@@ -275,6 +351,17 @@ static void post(cmd_op_t op, int i, const char *s) {
 }
 void altheon_ui_set_status(altheon_ui_status_t s) { post(CMD_STATUS, s, NULL); }
 void altheon_ui_set_skin(const char *skin_key)   { post(CMD_SKIN, 0, skin_key); }
+void altheon_ui_set_device_cb(void (*cb)(const char *, const char *, float, void *), void *ctx) { s_dev_cb = cb; s_dev_ctx = ctx; }
+void altheon_ui_set_devices(const altheon_home_item_t *items, int count) {
+    if (count > ALTHEON_HOME_MAX) count = ALTHEON_HOME_MAX;
+    if (count < 0) count = 0;
+    if (__atomic_load_n(&s_dev_pending, __ATOMIC_ACQUIRE)) return;    // last list not shown yet: skip this one
+    if (count) memcpy(s_dev_new, items, sizeof(altheon_home_item_t) * count);
+    s_dev_new_n = count;
+    __atomic_store_n(&s_dev_pending, 1, __ATOMIC_RELEASE);
+    ui_cmd_t c = { .op = CMD_DEVICES };
+    if (s_q) xQueueSend(s_q, &c, 0);
+}
 // Takes ownership of jpg (heap). NULL = plain background.
 void altheon_ui_set_backdrop(uint8_t *jpg, size_t len) {
     __atomic_store_n(&s_bd_len, len, __ATOMIC_RELEASE);

@@ -46,6 +46,12 @@ void altheon_ui_set_avatar(const char *skin, const char *character);
 // Home backdrop: a 480x480 JPEG of your home (blurred, people-free) behind the
 // avatar. Takes ownership of jpg (malloc'd); NULL = plain background.
 void altheon_ui_set_backdrop(uint8_t *jpg, size_t len);
+// Home page devices strip: heaters (tap = on/off, -/+ = temperature) and every
+// wireless device that is connected. Replaces the whole list; any task.
+#include "altheon_home.h"
+void altheon_ui_set_devices(const altheon_home_item_t *items, int count);
+// Tap on a device tile: action "toggle", or "set" with the new temperature.
+void altheon_ui_set_device_cb(void (*cb)(const char *entity, const char *action, float value, void *ctx), void *ctx);
 // Speaker loudness 0..1 while talking: moves the avatar's mouth.
 void altheon_ui_set_mouth_level(float level);
 // Show the active language; rtl=true for Arabic (mirrored layout).
