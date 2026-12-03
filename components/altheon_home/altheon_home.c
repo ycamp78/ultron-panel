@@ -82,8 +82,10 @@ const altheon_home_item_t *altheon_home_find(const altheon_home_item_t *it, int 
         if (!first) first = &it[i];
         if (!words || !*words) continue;
         char lw[64], ln[48]; size_t k;
-        for (k = 0; words[k] && k < sizeof lw - 1; k++) lw[k] = (char)tolower((unsigned char)words[k]); lw[k] = 0;
-        for (k = 0; it[i].name[k] && k < sizeof ln - 1; k++) ln[k] = (char)tolower((unsigned char)it[i].name[k]); ln[k] = 0;
+        for (k = 0; words[k] && k < sizeof lw - 1; k++) lw[k] = (char)tolower((unsigned char)words[k]);
+        lw[k] = 0;
+        for (k = 0; it[i].name[k] && k < sizeof ln - 1; k++) ln[k] = (char)tolower((unsigned char)it[i].name[k]);
+        ln[k] = 0;
         if (strstr(ln, lw) || strstr(lw, ln) || strstr(it[i].entity, lw)) return &it[i];
     }
     return (words && *words) ? NULL : first;
