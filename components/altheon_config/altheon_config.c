@@ -14,8 +14,9 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "home_name","address","region","home_lang","ha_url","ha_token","setup_pass",
                               "voice_engine","voice_altheon","voice_buddy","voice_bob","voice_faye","voice_maya","voice_cassie","stt_model",
                               "skin_altheon","skin_buddy","skin_bob","skin_faye","skin_maya","skin_cassie","altheon_style","fx_altheon",
-                              "el_key","el_voice","altheon_engine", NULL };
-#define NK 32
+                              "el_key","el_voice","altheon_engine",
+                              "el_buddy","el_bob","el_faye","el_maya","el_cassie", NULL };
+#define NK 37
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -94,7 +95,9 @@ int altheon_config_apply_form(const char *body) {
         }
         if (!strcmp(k, "altheon_style") && strcmp(v, "cold") && strcmp(v, "current")) continue;
         if (!strcmp(k, "altheon_engine") && strcmp(v, "designed") && strcmp(v, "openai")) continue;
-        if (!strcmp(k, "el_voice")) {           // ElevenLabs voice ID: letters/digits only
+        if (!strcmp(k, "el_voice") || (!strncmp(k, "el_", 3) && strcmp(k, "el_key"))) {
+            // ElevenLabs voice: "auto" (native voice per language), "openai", or a voice ID
+            if (!strcmp(v, "auto") || (strcmp(k, "el_voice") && !strcmp(v, "openai"))) { if (altheon_config_set(k, v) == ESP_OK) saved++; continue; }
             size_t L = strlen(v); bool ok = L >= 10 && L <= 40;
             for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q);
             if (!ok) continue;

@@ -19,16 +19,18 @@ int altheon_el_url(char *out, size_t n, const char *id) {
     return (w > 0 && (size_t)w < n) ? 0 : -1;
 }
 
-char *altheon_el_body(const char *text) {
+char *altheon_el_body(const char *text) { return altheon_el_body_ex(text, 1); }
+
+char *altheon_el_body_ex(const char *text, int tuned) {
     cJSON *r = cJSON_CreateObject();
     cJSON_AddStringToObject(r, "text", text ? text : "");
     cJSON_AddStringToObject(r, "model_id", ALTHEON_EL_MODEL);
     cJSON *vs = cJSON_AddObjectToObject(r, "voice_settings");
-    cJSON_AddNumberToObject(vs, "stability", ALTHEON_EL_STABILITY);
-    cJSON_AddNumberToObject(vs, "similarity_boost", ALTHEON_EL_SIMILARITY);
-    cJSON_AddNumberToObject(vs, "style", ALTHEON_EL_STYLE);
+    cJSON_AddNumberToObject(vs, "stability", tuned ? ALTHEON_EL_STABILITY : ALTHEON_EL_N_STABILITY);
+    cJSON_AddNumberToObject(vs, "similarity_boost", tuned ? ALTHEON_EL_SIMILARITY : ALTHEON_EL_N_SIMILARITY);
+    cJSON_AddNumberToObject(vs, "style", tuned ? ALTHEON_EL_STYLE : ALTHEON_EL_N_STYLE);
     cJSON_AddBoolToObject(vs, "use_speaker_boost", 1);
-    cJSON_AddNumberToObject(vs, "speed", ALTHEON_EL_SPEED);
+    cJSON_AddNumberToObject(vs, "speed", tuned ? ALTHEON_EL_SPEED : ALTHEON_EL_N_SPEED);
     char *j = cJSON_PrintUnformatted(r);
     cJSON_Delete(r);
     return j;

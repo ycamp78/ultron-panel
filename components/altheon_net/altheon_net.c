@@ -1,5 +1,6 @@
 // altheon_net.c — Wi-Fi manager, captive detection, provisioning, relay link.
 #include "altheon_net.h"
+#include "altheon_voices.h"   // ElevenLabs voice list for the setup page
 
 #include <string.h>
 #include <stdio.h>
@@ -282,6 +283,12 @@ esp_err_t altheon_net_on_beacon(const char *ssid, const char *pass, int priority
 
 // --- SoftAP provisioning page ------------------------------------------------
 #define SKIN_OPTS "<option value=''>keep current</option><option value=sentinel>Sentinel</option><option value=companion>Companion</option><option value=portrait>Portrait</option><option value=lumen>Lumen</option><option value=vector>Vector</option><option value=oracle>Oracle</option><option value=orb>Orb</option><option value=wireframe>Wireframe</option><option value=holo>Holo grid</option></select>"
+// ElevenLabs voices: one hidden list, copied into each character's menu by a line of script.
+#define EL_G(label) "</optgroup><optgroup label='" label "'>"
+#define EL_V(lang, g, name, id) "<option value=" id ">" name "</option>"
+#define EL_OPTS "<option value=''>keep current</option><option value=auto>Native voice for each language (default)</option>" \
+  "<option value=openai>OpenAI voice (below)</option>" ALTHEON_VOICE_LIST(EL_G, EL_V) "</optgroup>"
+#define EL_SEL(Name, who) "<label>" Name "</label><select class=el name=el_" who "></select>"
 #define VOICE_OPTS "<option value=''>keep current</option><option value=default>character default</option><option>cedar</option><option>marin</option><option>ballad</option><option>verse</option><option>coral</option><option>shimmer</option><option>sage</option><option>ash</option><option>echo</option><option>alloy</option></select>"
 static const char *FORM =
   "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -313,11 +320,20 @@ static const char *FORM =
   "<label>Voice engine</label><select name=voice_engine><option value=''>keep current</option>"
   "<option value=realtime>OpenAI Realtime (recommended)</option><option value=speech>/audio/speech server</option></select>"
   "<label>Altheon</label><select name=voice_altheon>" VOICE_OPTS
-  "<label>ElevenLabs key (for Altheon's custom voice, optional)</label><input name=el_key type=password autocomplete=off placeholder='sk_...'>"
-  "<label>Altheon custom voice (ElevenLabs voice ID)</label><input name=el_voice autocomplete=off placeholder='default: your Altheon voice (JItBv0c3SHGKxlTNEGSy)'>"
+  "<label>ElevenLabs key (for ElevenLabs voices, optional)</label><input name=el_key type=password autocomplete=off placeholder='sk_...'>"
+  "<label>Altheon custom voice (any ElevenLabs voice ID)</label><input name=el_voice autocomplete=off placeholder='default: your Altheon voice (JItBv0c3SHGKxlTNEGSy)'>"
   "<label>Altheon speaks with</label><select name=altheon_engine><option value=''>keep current</option><option value=designed>His custom voice (ElevenLabs)</option><option value=openai>The OpenAI voice chosen above</option></select>"
   "<label>Altheon delivery</label><select name=altheon_style><option value=''>keep current</option><option value=cold>Matched to your recording</option><option value=current>Current (calmer)</option></select>"
   "<label>Altheon chamber effect</label><select name=fx_altheon><option value=''>keep current</option><option value=off>Off</option><option value=on>On (depth + faint metallic room)</option></select>"
+  "<h2>ElevenLabs voices</h2><small>With an ElevenLabs key, each character answers in a native voice for whatever language you speak: "
+  "3 male and 3 female voices for each of the 12 languages, plus your own voices. Or pick one voice to keep in every language. "
+  "Without a key, or if ElevenLabs fails, the OpenAI voice is used.</small>"
+  "<select id=elsrc hidden>" EL_OPTS "</select>"
+  EL_SEL("Buddy","buddy") EL_SEL("Bob","bob") EL_SEL("Faye","faye") EL_SEL("Maya","maya") EL_SEL("Cassie","cassie")
+  "<label>Altheon (ElevenLabs)</label><select class=el name=el_voice></select>"
+  "<script>var t=document.getElementById('elsrc').innerHTML;document.querySelectorAll('select.el').forEach(function(s){s.innerHTML=t;"
+  "if(s.name=='el_voice'){s.options[1].text='Native voice for each language';s.options[2].remove()}})</script>"
+  "<h2>OpenAI voices</h2><small>Used when a character is set to the OpenAI voice, and as the backup.</small>"
   "<label>Buddy</label><select name=voice_buddy>" VOICE_OPTS
   "<label>Bob</label><select name=voice_bob>" VOICE_OPTS
   "<label>Faye</label><select name=voice_faye>" VOICE_OPTS

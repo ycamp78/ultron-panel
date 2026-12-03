@@ -312,7 +312,12 @@ out:
 
 // --- TTS via ElevenLabs (Altheon's custom voice) ---------------------------
 static char s_el_key[96], s_el_voice[48];
+static int s_el_tuned = 1;
 void altheon_audio_set_designed_voice(const char *api_key, const char *voice_id) {
+    altheon_audio_set_el_voice(api_key, voice_id, 1);
+}
+void altheon_audio_set_el_voice(const char *api_key, const char *voice_id, int tuned) {
+    s_el_tuned = tuned;
     if (api_key && *api_key && altheon_el_voice_id_valid(voice_id)) {
         snprintf(s_el_key, sizeof s_el_key, "%s", api_key);
         snprintf(s_el_voice, sizeof s_el_voice, "%s", voice_id);
@@ -321,7 +326,7 @@ void altheon_audio_set_designed_voice(const char *api_key, const char *voice_id)
 static esp_err_t speak_eleven(const char *text) {
     char url[200];
     if (!s_el_voice[0] || altheon_el_url(url, sizeof url, s_el_voice)) return ESP_ERR_INVALID_STATE;
-    char *body = altheon_el_body(text);
+    char *body = altheon_el_body_ex(text, s_el_tuned);
     if (!body) return ESP_ERR_NO_MEM;
     esp_http_client_config_t c = { .crt_bundle_attach = esp_crt_bundle_attach, .url = url,
                                    .method = HTTP_METHOD_POST, .timeout_ms = 20000, .buffer_size = 2048 };
@@ -364,9 +369,9 @@ esp_err_t altheon_audio_speak(const char *text) {
 }
 static esp_err_t speak_any(const char *text) {
     if (!text || !*text) return ESP_ERR_INVALID_ARG;
-    if (s_el_voice[0]) {                                       // Altheon's custom voice
+    if (s_el_voice[0]) {                                       // an ElevenLabs voice
         if (speak_eleven(text) == ESP_OK) return ESP_OK;
-        ESP_LOGW(TAG, "custom voice unavailable, using the OpenAI voice");
+        ESP_LOGW(TAG, "ElevenLabs voice unavailable, using the OpenAI voice");
     }
     if (AU.cfg.tts_rt_url && AU.cfg.tts_rt_url[0]) {
         esp_err_t r = speak_realtime(text);

@@ -18,6 +18,7 @@
 #include "altheon_detector_server.h"
 #include "altheon_audio.h"
 #include "altheon_rt.h"
+#include "altheon_voices.h"
 #include "altheon_stt.h"
 #define ALTHEON_AVATAR_NO_LVGL
 #include "altheon_avatar.h"
@@ -58,6 +59,8 @@ static void my_tts_speak(const char *text, void *ctx) {
 static void persona_speak(const char *text, const char *tts_lang, void *ctx){
     (void)tts_lang; my_tts_speak(text, ctx);  // TTS engine auto-detects; tag kept for engines that need it
 }
+static const altheon_persona_style_t *s_style;   // last applied style (defined with apply_voice)
+static void apply_voice(const altheon_persona_style_t *s);
 // Persona hook: language changed -> update STT hint + on-screen locale.
 static void on_lang_change(altheon_lang_id_t lang, const altheon_lang_desc_t *d, void *ctx){
     (void)lang; (void)ctx;
@@ -65,6 +68,7 @@ static void on_lang_change(altheon_lang_id_t lang, const altheon_lang_desc_t *d,
     // Locked mode: hint the chosen language for better accuracy.
     altheon_audio_set_stt_language(altheon_persona_auto_language() ? NULL : d->stt_tag);
     altheon_ui_set_language(d->name, d->rtl);
+    if (s_style) apply_voice(s_style);   // native voice for the new language
 }
 // STT detected the spoken language -> reply in it (automatic language mode).
 static bool s_lang_heard;   // did STT name a language for this utterance?
@@ -228,8 +232,6 @@ static int tool_set_skin(const char *args,char *out,size_t n,void *u){
     }
     cJSON_Delete(a); return 0;
 }
-static const altheon_persona_style_t *s_style;   // last applied style (defined with apply_voice)
-static void apply_voice(const altheon_persona_style_t *s);
 // The owner's own cloned voice in ElevenLabs ("Altheon"). A voice ID is not a
 // secret; the ElevenLabs key is still entered only on the setup page (NVS).
 // Another ID typed on the setup page overrides this.
@@ -249,15 +251,28 @@ static int tool_set_voice(const char *args,char *out,size_t n,void *u){
     altheon_persona_id_t p=altheon_persona_active();
     if (who) for (int i=0;i<ALTHEON_PERSONA_MAX;i++) if (!strcasecmp(who,PID[i])) p=(altheon_persona_id_t)i;
     int changed=0; const char *err=NULL;
-    bool to_designed = voice && (ci_has(voice,"custom")||ci_has(voice,"design")||ci_has(voice,"eleven")||ci_has(voice,"own")||ci_has(voice,"original"));
+    bool to_designed = voice && (ci_has(voice,"custom")||ci_has(voice,"design")||!strcasecmp(voice,"own")||ci_has(voice,"your own")||ci_has(voice,"his own")||ci_has(voice,"original"));
     if (to_designed) {
         if (p!=ALTHEON_PERSONA_ALTHEON) err="only Altheon has a custom voice";
         else if (!altheon_config_get("el_voice",ALTHEON_DEFAULT_EL_VOICE)[0] || !altheon_config_get("el_key","")[0]) err="no custom voice yet: add the ElevenLabs key on the setup page";
         else { altheon_config_set("altheon_engine","designed"); changed++; }
         voice=NULL;
     }
+    // ElevenLabs: "native"/"auto" = a native voice per language; a voice's name or ID = that voice
+    if (voice && !altheon_rt_voice_valid(voice) && strcasecmp(voice,"default")) {
+        const char *id = (ci_has(voice,"native")||ci_has(voice,"auto")||ci_has(voice,"language")) ? "auto" : altheon_voices_find(voice);
+        if (!id) err="unknown voice: an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'native', or an ElevenLabs voice name";
+        else if (!altheon_config_get("el_key","")[0]) err="add the ElevenLabs key on the setup page first";
+        else {
+            if (p==ALTHEON_PERSONA_ALTHEON) { altheon_config_set("el_voice",id); altheon_config_set("altheon_engine","designed"); }
+            else { char key[16]; snprintf(key,sizeof key,"el_%s",PID[p]); altheon_config_set(key,id); }
+            changed++;
+        }
+        voice=NULL;
+    }
     if (voice) {
         if (p==ALTHEON_PERSONA_ALTHEON) altheon_config_set("altheon_engine","openai");   // an OpenAI voice by name
+        else { char key[16]; snprintf(key,sizeof key,"el_%s",PID[p]); altheon_config_set(key,"openai"); }
         if (!strcasecmp(voice,"default")) voice="";
         else if (!altheon_rt_voice_valid(voice)) err="unknown voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar)";
         if (!err) { char key[24]; snprintf(key,sizeof key,"voice_%s",PID[p]); altheon_config_set(key, voice); changed++; }
@@ -310,6 +325,27 @@ static void ui_emergency_hook(const char *phase,int secs,void *ctx){ (void)ctx; 
 static const char *ALTHEON_STYLE_CURRENT =
     "Deep, low, resonant male voice. Calm, measured and unhurried, with precise diction and quiet, "
     "absolute confidence. Cool and composed, a touch of dry irony. Never shouts, never theatrical.";
+// ElevenLabs voice for a character in the language being spoken, or NULL for its
+// OpenAI voice. Default: Altheon speaks with his own custom voice in every
+// language; the others take a native voice for each language ("auto"): the first
+// of their gender, the next for the next character, so no two sound alike.
+static const char EL_GENDER[ALTHEON_PERSONA_MAX] = { 'm', 'm', 'm', 'f', 'f', 'f' };
+static const int  EL_SLOT[ALTHEON_PERSONA_MAX]   = {  2,   0,   1,   0,   1,   2  };
+static const char *el_voice_for(altheon_persona_id_t p) {
+    if (p >= ALTHEON_PERSONA_MAX) return NULL;
+    const char *set;
+    if (p == ALTHEON_PERSONA_ALTHEON) {
+        if (!strcmp(altheon_config_get("altheon_engine", "designed"), "openai")) return NULL;
+        set = altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE);
+    } else {
+        char key[16]; snprintf(key, sizeof key, "el_%s", PID[p]);
+        set = altheon_config_get(key, "auto");
+    }
+    if (!set[0] || !strcmp(set, "openai")) return NULL;
+    if (strcmp(set, "auto")) return altheon_voices_find(set);
+    const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
+    return altheon_voices_pick(d && d->stt_tag ? d->stt_tag : "en", EL_GENDER[p], EL_SLOT[p]);
+}
 // Voice, delivery and effect for the active character, read fresh from settings.
 static void apply_voice(const altheon_persona_style_t *s){
     if (!s) return;
@@ -322,10 +358,9 @@ static void apply_voice(const altheon_persona_style_t *s){
     altheon_audio_set_voice_style(v, style);
     altheon_audio_set_fx(p == ALTHEON_PERSONA_ALTHEON && !strcmp(altheon_config_get("fx_altheon", "off"), "on"));
     // Altheon's custom voice (ElevenLabs voice ID), unless switched back to OpenAI.
-    const char *elv = altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE);
-    bool designed = p == ALTHEON_PERSONA_ALTHEON && elv[0] &&
-                    strcmp(altheon_config_get("altheon_engine", "designed"), "openai") != 0;
-    altheon_audio_set_designed_voice(designed ? altheon_config_get("el_key", "") : NULL, designed ? elv : NULL);
+    const char *id = el_voice_for(p);
+    altheon_audio_set_el_voice(id ? altheon_config_get("el_key", "") : NULL, id,
+                               p == ALTHEON_PERSONA_ALTHEON && id && !strcmp(id, altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE)));
 }
 static void ui_apply_style(const altheon_persona_style_t *s,void *ctx){
     (void)ctx; altheon_ui_set_skin(s->skin_key); altheon_ui_set_persona_name(s->display_name);
@@ -1021,7 +1056,7 @@ void app_main(void) {
         .run=tool_set_skin };
     altheon_agent_register_tool(&t_skin);
     static altheon_tool_t t_voice={ .name="set_voice",
-        .description="Change a character's voice. voice: alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar, 'default', or for Altheon 'custom' (his custom ElevenLabs voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
+        .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",
         .run=tool_set_voice };
     altheon_agent_register_tool(&t_voice);

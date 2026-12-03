@@ -40,6 +40,8 @@ int main(void){
   CHECK(altheon_config_apply_form("altheon_style=current&fx_altheon=on&fx_altheon=loud&altheon_style=evil")==2 && !strcmp(altheon_config_get("altheon_style",""),"current") && !strcmp(altheon_config_get("fx_altheon",""),"on"),"Altheon delivery + chamber effect saved, bad values refused");
   CHECK(altheon_config_apply_form("el_key=sk_0123456789abcdefghijkl&el_voice=Ab12Cd34Ef56Gh78&altheon_engine=designed")==3,"ElevenLabs key, custom voice ID and engine saved");
   CHECK(altheon_config_apply_form("el_voice=..%2F..%2Fadmin&altheon_engine=fish&el_key=short")==0 && !strcmp(altheon_config_get("el_voice",""),"Ab12Cd34Ef56Gh78"),"bad voice ID / engine / key refused, previous kept");
+  CHECK(altheon_config_apply_form("el_buddy=auto&el_bob=openai&el_cassie=Dzlw1nIlAqiOOW6J7qo1&el_voice=auto")==4 && !strcmp(altheon_config_get("el_cassie",""),"Dzlw1nIlAqiOOW6J7qo1"),"per-character ElevenLabs voice: native, OpenAI or a fixed voice");
+  CHECK(altheon_config_apply_form("el_faye=..%2Fx&el_maya=hello&el_voice=openai")==0 && !strcmp(altheon_config_get("el_voice",""),"auto"),"bad character voices refused");
   { char mk[24]; altheon_config_masked("el_key",mk,sizeof mk); CHECK(!strstr(mk,"0123456789abcdef"),"ElevenLabs key never shown in logs"); }
   T_SUMMARY("config");
 }

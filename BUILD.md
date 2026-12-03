@@ -126,6 +126,22 @@ Altheon's personality was also rewritten: coldly brilliant, sardonic about human
 habits, philosophical when invited, fiercely protective of the household, and
 never sardonic when someone is upset, unwell, a child, or in an emergency.
 
+## Native voices in every language (v5.2)
+
+With the ElevenLabs key saved, every character answers in a native voice for
+whatever language you speak, and switches voice when you switch language.
+Each of the 12 languages has 3 male and 3 female voices (list:
+`components/altheon_audio/include/altheon_voices.h`), plus your own voices
+(Altheon, Denisa). By default Buddy and Faye take the first voice of their
+gender, Bob and Maya the second, Cassie the third, so no two characters
+sound alike. Altheon keeps his own voice in every language.
+
+Change it on the setup page under **ElevenLabs voices** (native per language,
+one fixed voice for every language, or the OpenAI voice), or by voice:
+"Cassie, use the Chiara voice", "Bob, use native voices", "Faye, use the
+marin voice". Voice Library voices need a paid ElevenLabs plan for API use;
+on the free plan, or if ElevenLabs fails, the OpenAI voice is used.
+
 ## Altheon matched to your performance (v5.1)
 
 Altheon's delivery now follows your own recorded performance (3 Dec 2026):

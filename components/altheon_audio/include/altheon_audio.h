@@ -79,6 +79,9 @@ void altheon_audio_set_fx(bool on);
 // Speak with Altheon's custom ElevenLabs voice (NULL/"" = off). Falls back
 // to the OpenAI voice if ElevenLabs can't be reached.
 void altheon_audio_set_designed_voice(const char *api_key, const char *voice_id);
+// Any ElevenLabs voice for the active character; tuned=1 uses Altheon's settings.
+// NULL key or ID = OpenAI voice. Falls back to OpenAI if ElevenLabs fails.
+void altheon_audio_set_el_voice(const char *api_key, const char *voice_id, int tuned);
 void altheon_audio_set_level_cb(void (*cb)(float level, void *ctx), void *ctx);
 // Speech-to-text language hint (ISO code, e.g. "it"). NULL/"" = auto-detect.
 void altheon_audio_set_stt_language(const char *stt_tag);
