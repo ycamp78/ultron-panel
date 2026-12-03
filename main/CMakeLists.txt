@@ -18,6 +18,7 @@ idf_component_register(
         ultron_career
         ultron_circle
         ultron_config
+        ultron_avatar
         nvs_flash
         json
 )
