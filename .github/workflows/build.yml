@@ -28,10 +28,10 @@ jobs:
         id: ver
         run: echo "version=$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Build firmware (ESP-IDF v5.5, ESP32-S3)
+      - name: Build firmware (ESP-IDF v5.4, ESP32-S3)
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: v5.5
+          esp_idf_version: v5.4
           target: esp32s3
           path: '.'
           command: >-
