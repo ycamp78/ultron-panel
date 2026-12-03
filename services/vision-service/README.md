@@ -34,3 +34,12 @@ Event objects match the firmware enum (`0 FALL, 1 MEDICAL, 2 INTRUDER, 3 DISTRES
 - **Your own cameras only.** It connects to the RTSP URLs you configure — nothing is discovered or scraped.
 - The **fall heuristic is intentionally simple**; treat it as a prompt to look, not a guarantee. For anything safety-critical use a proper pose/fall model and keep a human in the loop (the firmware already does: verify → caregiver → emergency).
 - Face embeddings live in `gallery.pkl` on your own machine. Protect it; it's biometric data.
+
+## Home backdrop
+
+`GET /backdrop[?camera=id]` (same Bearer token) returns a 480x480 JPEG of your
+home for the panel's background: a frame taken only when no face and no body is
+in view, heavily blurred and dimmed, so it gives the feel of the room, not its
+details. The panel fetches it as soon as it can reach this service, then every
+30 minutes. It never leaves your network. Turn it off on the panel's setup page
+("Home behind the avatar") or by voice ("plain background").

@@ -36,6 +36,15 @@ int altheon_avatar_clip_len(const uint8_t *pack, size_t pack_len, const char *cl
 // Which clip/frame to show next: talking = the speaker has been loud in the last
 // moments. Returns the next frame index in *clip_talk/*frame (loops each clip).
 void altheon_avatar_live_step(bool talking, int idle_len, int talk_len, bool *clip_talk, int *frame);
+// Home backdrop: a blurred, people-free picture of your home from one of your
+// cameras fills the screen behind the avatar, and the edge of the face melts
+// into it. ring_alpha: 255 inside r_in, fading to 0 at r_out (size x size).
+void altheon_avatar_ring_alpha(uint8_t *alpha, int size, int r_in, int r_out);
+// out = fg where alpha 255, bg where 0, mixed between (RGB565, n pixels; swap =
+// bytes are swapped as LVGL expects with LV_COLOR_16_SWAP).
+void altheon_avatar_feather565(uint16_t *fg, const uint16_t *bg, const uint8_t *alpha, int n, int swap);
+// Darken an RGB565 picture (k 0..256) so text on top stays readable.
+void altheon_avatar_dim565(uint16_t *px, int n, int k, int swap);
 // Which frame to show: level = speaker loudness 0..1, blinking = in a blink.
 int altheon_avatar_pick_frame(float level, bool blinking);
 // Blink scheduler: returns true while a blink is on screen. now_ms monotonic.
@@ -50,6 +59,9 @@ bool altheon_avatar_create(lv_obj_t *parent);
 // Decode a skin for a character. Falls back to the character's own skin.
 bool altheon_avatar_load(const char *skin, const char *who);
 void altheon_avatar_tick(uint32_t now_ms);          // call every ~30 ms
+// Set the home backdrop from a JPEG (any size, shown 480x480 behind everything);
+// NULL = back to plain. avatar_x/y = where the avatar sits on screen.
+bool altheon_avatar_set_backdrop(const uint8_t *jpg, size_t len, int avatar_x, int avatar_y);
 #endif
 void altheon_avatar_set_level(float level);         // any task (speaker loudness)
 

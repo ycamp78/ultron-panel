@@ -106,6 +106,29 @@ def fall_heuristic(top, right, bottom, left, frame_h):
     return low_in_frame and w > 1.3 * h
 
 
+_HOG = None
+def people_in(frame):
+    """True if a person's body is visible (not just a face): HOG people detector."""
+    global _HOG
+    if _HOG is None:
+        _HOG = cv2.HOGDescriptor(); _HOG.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+    small = cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1])))
+    rects, _w = _HOG.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
+    return len(rects) > 0
+
+
+def make_backdrop(frame, size=480):
+    """Home backdrop for the panel: square, soft-focus, slightly dimmed JPEG.
+    Heavily blurred on purpose: it gives the feel of the room, not its details."""
+    h, w = frame.shape[:2]
+    s = min(h, w); y0, x0 = (h - s) // 2, (w - s) // 2
+    sq = cv2.resize(frame[y0:y0 + s, x0:x0 + s], (size, size), interpolation=cv2.INTER_AREA)
+    sq = cv2.GaussianBlur(sq, (0, 0), sigmaX=size / 40)
+    sq = cv2.convertScaleAbs(sq, alpha=0.85, beta=0)
+    ok, jpg = cv2.imencode(".jpg", sq, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+    return jpg.tobytes() if ok else None
+
+
 class CameraWorker(threading.Thread):
     def __init__(self, cam, gallery, bus, cfg):
         super().__init__(daemon=True)
@@ -114,6 +137,8 @@ class CameraWorker(threading.Thread):
         self.bus = bus
         self.cfg = cfg
         self.last_capture = None  # latest frame, for enrollment
+        self.last_empty = None    # latest frame with nobody in view, for the home backdrop
+        self.last_empty_t = 0.0
         self._lock = threading.Lock()
         self.stop_flag = False
 
@@ -162,12 +187,21 @@ class CameraWorker(threading.Thread):
                                "camera_id": self.cam["id"], "person_id": pid or "",
                                "detail": "possible fall (heuristic)"})
         _ = saw_known
+        if not locs and not people_in(frame):            # nobody in view: keep it for the backdrop
+            with self._lock:
+                self.last_empty = frame.copy()
+                self.last_empty_t = time.time()
+
+    def backdrop(self):
+        with self._lock:
+            return None if self.last_empty is None else self.last_empty.copy()
 
 
 class Handler(BaseHTTPRequestHandler):
     bus: EventBus = None
     gallery: Gallery = None
     workers: dict = {}
+    backdrop_camera: str = ""
 
     def _auth(self):
         return self.headers.get("Authorization", "") == f"Bearer {TOKEN}"
@@ -187,6 +221,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"events": Handler.bus.drain()})
         if self.path == "/health":
             return self._json(200, {"ok": True, "cv": _HAVE_CV})
+        if self.path == "/backdrop" or self.path.startswith("/backdrop?"):
+            # GET /backdrop[?camera=id]: blurred picture of the home with nobody in it
+            from urllib.parse import urlparse, parse_qs
+            want = parse_qs(urlparse(self.path).query).get("camera", [Handler.backdrop_camera or ""])[0]
+            ws = [Handler.workers[want]] if want in Handler.workers else list(Handler.workers.values())
+            frames = [w.backdrop() for w in ws]
+            frame = next((f for f in frames if f is not None), None)
+            if frame is None or not _HAVE_CV:
+                return self._json(404, {"error": "no people-free picture yet"})
+            jpg = make_backdrop(frame)
+            if not jpg:
+                return self._json(500, {"error": "encode failed"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(jpg)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(jpg)
+            return
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -234,6 +287,7 @@ def main():
         workers[cam["id"]] = w
         w.start()
     Handler.bus, Handler.gallery, Handler.workers = bus, gallery, workers
+    Handler.backdrop_camera = cfg.get("backdrop_camera", "")
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))

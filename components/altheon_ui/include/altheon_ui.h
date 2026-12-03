@@ -43,6 +43,9 @@ void altheon_ui_set_skin(const char *skin_key);     // persona skin / color them
 void altheon_ui_set_persona_name(const char *name);
 // Living avatar: show `skin` (see ALTHEON_SKINS) for `character` ("bob"...).
 void altheon_ui_set_avatar(const char *skin, const char *character);
+// Home backdrop: a 480x480 JPEG of your home (blurred, people-free) behind the
+// avatar. Takes ownership of jpg (malloc'd); NULL = plain background.
+void altheon_ui_set_backdrop(uint8_t *jpg, size_t len);
 // Speaker loudness 0..1 while talking: moves the avatar's mouth.
 void altheon_ui_set_mouth_level(float level);
 // Show the active language; rtl=true for Arabic (mirrored layout).

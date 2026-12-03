@@ -23,6 +23,10 @@ static atomic_int s_level_milli;                           // speaker level x100
 static bool s_live; static char s_who[9];
 static int s_idle_len, s_talk_len, s_lframe, s_lback; static bool s_ltalk;
 static uint32_t s_lnext, s_loud_until;
+// Home backdrop (480x480 RGB565) and the part of it behind the avatar.
+#define BD 480
+static uint16_t *s_bd, *s_bd_av; static uint8_t *s_ring; static lv_img_dsc_t s_bd_dsc;
+static char s_skin[13];
 
 static void breathe(void *obj, int32_t v) { lv_img_set_zoom(obj, (uint16_t)v); }
 
@@ -61,12 +65,16 @@ static bool decode(const char *skin, const char *who, int frame, uint16_t *dst) 
         .flags = { .swap_color_bytes = LV_COLOR_16_SWAP },
     };
     esp_jpeg_image_output_t o;
-    return esp_jpeg_decode(&cfg, &o) == ESP_OK && o.width == ALTHEON_AVATAR_SIZE;
+    if (esp_jpeg_decode(&cfg, &o) != ESP_OK || o.width != ALTHEON_AVATAR_SIZE) return false;
+    if (s_bd_av && s_ring) altheon_avatar_feather565(dst, s_bd_av, s_ring, PX, LV_COLOR_16_SWAP);  // melt into the home
+    return true;
 }
 
 bool altheon_avatar_load(const char *skin, const char *who) {
     if (!s_pack || !s_img) return false;
     s_live = false;
+    snprintf(s_skin, sizeof s_skin, "%s", skin ? skin : "");
+    if (who && who != s_who) snprintf(s_who, sizeof s_who, "%s", who);
     if (!skin || !strcmp(skin, "live")) {                     // real video, if this character has it
         s_idle_len = altheon_avatar_clip_len(s_pack, s_pack_len, "live_idle", who);
         s_talk_len = altheon_avatar_clip_len(s_pack, s_pack_len, "live_talk", who);
@@ -83,16 +91,7 @@ bool altheon_avatar_load(const char *skin, const char *who) {
     for (int t = 0; t < 2; t++) {
         int ok = 1;
         for (int f = 0; f < ALTHEON_AVATAR_FRAMES && ok; f++) {
-            const uint8_t *jpg; size_t len;
-            if (!cand[t] || altheon_avatar_pack_find(s_pack, s_pack_len, cand[t], who, f, &jpg, &len)) { ok = 0; break; }
-            esp_jpeg_image_cfg_t cfg = {
-                .indata = (uint8_t *)jpg, .indata_size = len,
-                .outbuf = (uint8_t *)s_buf[f], .outbuf_size = PX * 2,
-                .out_format = JPEG_IMAGE_FORMAT_RGB565, .out_scale = JPEG_IMAGE_SCALE_0,
-                .flags = { .swap_color_bytes = LV_COLOR_16_SWAP },
-            };
-            esp_jpeg_image_output_t o;
-            if (esp_jpeg_decode(&cfg, &o) != ESP_OK || o.width != ALTHEON_AVATAR_SIZE) ok = 0;
+            if (!cand[t] || !decode(cand[t], who, f, s_buf[f])) ok = 0;
         }
         if (ok) {
             s_shown = -1; lv_img_cache_invalidate_src(NULL);
@@ -126,4 +125,44 @@ void altheon_avatar_tick(uint32_t now) {
     bool blink = altheon_avatar_blink(now, &s_next_blink, &s_blink_end, esp_random());
     int f = altheon_avatar_pick_frame(lv, blink);
     if (f != s_shown) { lv_img_set_src(s_img, &s_dsc[f]); s_shown = f; }
+}
+
+bool altheon_avatar_set_backdrop(const uint8_t *jpg, size_t len, int ax, int ay) {
+    if (!s_img) return false;
+    lv_obj_t *scr = lv_obj_get_screen(s_img);
+    if (!jpg || !len) {                                         // back to plain
+        lv_obj_set_style_bg_img_src(scr, NULL, 0);
+        heap_caps_free(s_bd_av); s_bd_av = NULL;
+    } else {
+        if (!s_bd) s_bd = heap_caps_malloc(BD * BD * 2, MALLOC_CAP_SPIRAM);
+        if (!s_bd_av) s_bd_av = heap_caps_malloc(PX * 2, MALLOC_CAP_SPIRAM);
+        if (!s_ring) { s_ring = heap_caps_malloc(PX, MALLOC_CAP_SPIRAM);
+                       if (s_ring) altheon_avatar_ring_alpha(s_ring, ALTHEON_AVATAR_SIZE, 96, 119); }
+        if (!s_bd || !s_bd_av || !s_ring) return false;
+        esp_jpeg_image_cfg_t cfg = {
+            .indata = (uint8_t *)jpg, .indata_size = len, .outbuf = (uint8_t *)s_bd, .outbuf_size = BD * BD * 2,
+            .out_format = JPEG_IMAGE_FORMAT_RGB565, .out_scale = JPEG_IMAGE_SCALE_0,
+            .flags = { .swap_color_bytes = LV_COLOR_16_SWAP },
+        };
+        esp_jpeg_image_output_t o;
+        if (esp_jpeg_decode(&cfg, &o) != ESP_OK || o.width != BD || o.height != BD) {
+            ESP_LOGW(TAG, "backdrop must be a %dx%d JPEG", BD, BD); return false;
+        }
+        altheon_avatar_dim565(s_bd, BD * BD, 150, LV_COLOR_16_SWAP);          // keep text readable
+        for (int y = 0; y < ALTHEON_AVATAR_SIZE; y++) {
+            int sy = ay + y; if (sy < 0) sy = 0; if (sy >= BD) sy = BD - 1;
+            for (int x = 0; x < ALTHEON_AVATAR_SIZE; x++) {
+                int sx = ax + x; if (sx < 0) sx = 0; if (sx >= BD) sx = BD - 1;
+                s_bd_av[y * ALTHEON_AVATAR_SIZE + x] = s_bd[sy * BD + sx];
+            }
+        }
+        s_bd_dsc.header.cf = LV_IMG_CF_TRUE_COLOR; s_bd_dsc.header.w = BD; s_bd_dsc.header.h = BD;
+        s_bd_dsc.data_size = BD * BD * 2; s_bd_dsc.data = (const uint8_t *)s_bd;
+        lv_img_cache_invalidate_src(&s_bd_dsc);
+        lv_obj_set_style_bg_img_src(scr, &s_bd_dsc, 0);
+        ESP_LOGI(TAG, "home backdrop set");
+    }
+    char sk[13], w[9]; snprintf(sk, sizeof sk, "%s", s_skin); snprintf(w, sizeof w, "%s", s_who);
+    if (w[0]) altheon_avatar_load(sk[0] ? sk : NULL, w);           // redraw the face against it
+    return true;
 }

@@ -170,3 +170,14 @@ default). Frames are made from one portrait per character with
 `tools/avatars/make_real.py`, then added to the pack with
 `tools/avatars/add_real.py`. Until a character has one, the drawn face is shown.
 "Bob, show your drawn face" switches back.
+
+## Your home behind the avatar (v5.4)
+
+As soon as the panel reaches your camera service (setup page: **Home cameras**,
+address and token of `services/vision-service`), it shows a soft, blurred
+picture of your home behind the avatar, and the edge of the face melts into it.
+The picture is only taken when nobody is in view (no face and no body
+detected), is heavily blurred so it gives the feel of the room rather than its
+details, refreshes every 30 minutes to follow daylight, and never leaves your
+network. Choose the camera ("cam_living") on the setup page or by voice
+("use the living room behind you"); "plain background" turns it off.

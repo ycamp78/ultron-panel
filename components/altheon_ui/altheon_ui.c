@@ -3,6 +3,7 @@
 #include "altheon_bsp.h"
 
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -15,13 +16,14 @@
 
 // --- command queue (producers on any task; applied on LVGL task) -------------
 typedef enum { CMD_STATUS, CMD_SKIN, CMD_NAME, CMD_MSG, CMD_EMERGENCY,
-               CMD_PAIRING, CMD_NET, CMD_AVATAR } cmd_op_t;
+               CMD_PAIRING, CMD_NET, CMD_AVATAR, CMD_BACKDROP } cmd_op_t;
 typedef struct {
     cmd_op_t op;
     int      i;          // status / seconds
     char     s[96];      // skin / name / message / phase / net status / code
     char     s2[96];     // secondary (pairing relay url)
 } ui_cmd_t;
+static uint8_t *s_bd_jpg; static size_t s_bd_len;   // handed over with atomic exchanges
 
 static QueueHandle_t s_q;
 
@@ -116,6 +118,12 @@ static void apply(const ui_cmd_t *c) {
         case CMD_STATUS:    apply_status(c->i); break;
         case CMD_SKIN:      apply_skin(c->s); break;
         case CMD_AVATAR:    if (s_has_avatar) altheon_avatar_load(c->s, c->s2); break;
+        case CMD_BACKDROP: {
+            uint8_t *j; size_t n;
+            n = __atomic_load_n(&s_bd_len, __ATOMIC_ACQUIRE); j = __atomic_exchange_n(&s_bd_jpg, (uint8_t *)NULL, __ATOMIC_ACQ_REL);
+            if (s_has_avatar) altheon_avatar_set_backdrop(c->i ? j : NULL, n, (480 - ALTHEON_AVATAR_SIZE) / 2, 20);
+            free(j);
+        } break;
         case CMD_NAME:      lv_label_set_text(s_name_lbl, c->s); break;
         case CMD_MSG:       lv_label_set_text(s_msg_lbl, c->s); break;
         case CMD_EMERGENCY: apply_emergency(c->s, c->i); break;
@@ -267,6 +275,14 @@ static void post(cmd_op_t op, int i, const char *s) {
 }
 void altheon_ui_set_status(altheon_ui_status_t s) { post(CMD_STATUS, s, NULL); }
 void altheon_ui_set_skin(const char *skin_key)   { post(CMD_SKIN, 0, skin_key); }
+// Takes ownership of jpg (heap). NULL = plain background.
+void altheon_ui_set_backdrop(uint8_t *jpg, size_t len) {
+    __atomic_store_n(&s_bd_len, len, __ATOMIC_RELEASE);
+    uint8_t *old = __atomic_exchange_n(&s_bd_jpg, jpg, __ATOMIC_ACQ_REL);
+    free(old);
+    ui_cmd_t c = { .op = CMD_BACKDROP, .i = jpg != NULL };
+    if (s_q) xQueueSend(s_q, &c, 0);
+}
 void altheon_ui_set_avatar(const char *skin, const char *character) {
     ui_cmd_t c = { .op = CMD_AVATAR };
     snprintf(c.s, sizeof c.s, "%s", skin ? skin : "");

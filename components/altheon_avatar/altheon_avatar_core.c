@@ -94,3 +94,38 @@ void altheon_avatar_live_step(bool talking, int idle_len, int talk_len, bool *cl
     int len = want ? talk_len : idle_len;
     *frame = len ? (*frame + 1) % len : 0;
 }
+
+void altheon_avatar_ring_alpha(uint8_t *a, int size, int r_in, int r_out) {
+    float c = (size - 1) / 2.0f;
+    for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+        float dx = x - c, dy = y - c, d2 = dx * dx + dy * dy, v;
+        if (d2 <= (float)r_in * r_in) v = 255;
+        else if (d2 >= (float)r_out * r_out) v = 0;
+        else { float d = 0; for (float lo = r_in, hi = r_out, t = 0; t < 12; t++) { float m = (lo + hi) / 2; if (m * m < d2) lo = m; else hi = m; d = m; }
+               float t = (d - r_in) / (float)(r_out - r_in); v = 255 * (1 - t * t * (3 - 2 * t)); }   // smoothstep
+        a[y * size + x] = (uint8_t)(v + .5f);
+    }
+}
+
+static inline uint16_t sw(uint16_t v, int swap) { return swap ? (uint16_t)((v >> 8) | (v << 8)) : v; }
+
+void altheon_avatar_feather565(uint16_t *fg, const uint16_t *bg, const uint8_t *a, int n, int swap) {
+    for (int i = 0; i < n; i++) {
+        unsigned k = a[i];
+        if (k == 255) continue;
+        uint16_t f = sw(fg[i], swap), b = sw(bg[i], swap);
+        if (k == 0) { fg[i] = bg[i]; continue; }
+        unsigned r = (((f >> 11) & 31) * k + ((b >> 11) & 31) * (255 - k)) / 255;
+        unsigned g = (((f >> 5) & 63) * k + ((b >> 5) & 63) * (255 - k)) / 255;
+        unsigned bl = ((f & 31) * k + (b & 31) * (255 - k)) / 255;
+        fg[i] = sw((uint16_t)((r << 11) | (g << 5) | bl), swap);
+    }
+}
+
+void altheon_avatar_dim565(uint16_t *px, int n, int k, int swap) {
+    for (int i = 0; i < n; i++) {
+        uint16_t v = sw(px[i], swap);
+        unsigned r = ((v >> 11) & 31) * k >> 8, g = ((v >> 5) & 63) * k >> 8, b = (v & 31) * k >> 8;
+        px[i] = sw((uint16_t)((r << 11) | (g << 5) | b), swap);
+    }
+}

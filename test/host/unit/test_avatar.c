@@ -44,5 +44,12 @@ int main(void){
   { int ni=altheon_avatar_clip_len(pk,L,"live_idle","altheon"), nt=altheon_avatar_clip_len(pk,L,"live_talk","altheon");
     printf("   (pack: altheon idle %d, talk %d frames)\n",ni,nt);
     CHECK(altheon_avatar_clip_len(pk,L,"live_idle","nobody")==0 && altheon_avatar_clip_len(NULL,0,"live_idle","altheon")==0,"no clip = 0 frames, missing pack safe"); }
+  printf("== Home backdrop ==\n");
+  { static uint8_t a[240*240]; altheon_avatar_ring_alpha(a,240,96,119);
+    CHECK(a[120*240+120]==255 && a[0]==0 && a[120*240+0]==0 && a[120*240+120+105]>0 && a[120*240+120+105]<255,"centre solid, corners show the home, edge fades");
+    uint16_t fg[3]={0xFFFF,0xFFFF,0xFFFF}, bg[3]={0,0,0}; uint8_t al[3]={255,0,128};
+    altheon_avatar_feather565(fg,bg,al,3,0);
+    CHECK(fg[0]==0xFFFF && fg[1]==0 && fg[2]!=0 && fg[2]!=0xFFFF,"blend: face / home / halfway");
+    uint16_t sw1[1]={0xFFFF}; altheon_avatar_dim565(sw1,1,128,1); CHECK(sw1[0]!=0xFFFF && sw1[0]!=0,"backdrop dimmed (byte-swapped too)"); }
   T_SUMMARY("avatar");
 }

@@ -341,6 +341,12 @@ static const char *FORM =
   "<label>Cassie</label><select name=voice_cassie>" VOICE_OPTS
   "<label>Speech recognition model</label><select name=stt_model><option value=''>keep current</option>"
   "<option value=gpt-transcribe>gpt-transcribe (recommended)</option><option value=whisper-1>whisper-1 (retires 26 Feb 2027)</option></select>"
+  "<h2>Home cameras</h2><small>Your own camera service (services/vision-service). When it is connected, a blurred picture of your home, "
+  "taken only when nobody is in view, appears behind the avatar. It stays on your home network.</small>"
+  "<label>Camera service address</label><input name=vision_url placeholder='http://192.168.1.10:8099'>"
+  "<label>Camera service token</label><input name=vision_token type=password autocomplete=off>"
+  "<label>Home behind the avatar</label><select name=backdrop><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
+  "<label>Take it from camera (id, optional)</label><input name=backdrop_cam placeholder='cam_living'>"
   "<h2>Avatars</h2><small>Each character's living face. Any character can wear any skin.</small>"
   "<label>Altheon</label><select name=skin_altheon>" SKIN_OPTS
   "<label>Buddy</label><select name=skin_buddy>" SKIN_OPTS

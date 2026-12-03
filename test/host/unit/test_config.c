@@ -42,6 +42,8 @@ int main(void){
   CHECK(altheon_config_apply_form("el_voice=..%2F..%2Fadmin&altheon_engine=fish&el_key=short")==0 && !strcmp(altheon_config_get("el_voice",""),"Ab12Cd34Ef56Gh78"),"bad voice ID / engine / key refused, previous kept");
   CHECK(altheon_config_apply_form("el_buddy=auto&el_bob=openai&el_cassie=Dzlw1nIlAqiOOW6J7qo1&el_voice=auto")==4 && !strcmp(altheon_config_get("el_cassie",""),"Dzlw1nIlAqiOOW6J7qo1"),"per-character ElevenLabs voice: native, OpenAI or a fixed voice");
   CHECK(altheon_config_apply_form("el_faye=..%2Fx&el_maya=hello&el_voice=openai")==0 && !strcmp(altheon_config_get("el_voice",""),"auto"),"bad character voices refused");
+  CHECK(altheon_config_apply_form("vision_url=http%3A%2F%2F192.168.1.10%3A8099%2F&backdrop=off&backdrop_cam=cam_living")==3 && !strcmp(altheon_config_get("vision_url",""),"http://192.168.1.10:8099"),"camera service address, backdrop on/off and camera saved");
+  CHECK(altheon_config_apply_form("vision_url=ftp%3A%2F%2Fx&backdrop=maybe&backdrop_cam=..%2Fx")==0 && altheon_config_apply_form("vision_url=http%3A%2F%2Fh%2Fevil%2Fpath")==0,"bad camera settings refused");
   { char mk[24]; altheon_config_masked("el_key",mk,sizeof mk); CHECK(!strstr(mk,"0123456789abcdef"),"ElevenLabs key never shown in logs"); }
   T_SUMMARY("config");
 }

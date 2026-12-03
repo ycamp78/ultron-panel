@@ -1,6 +1,7 @@
 // altheon_detector_server.c — poll the Python vision service for events.
 #include "altheon_detector_server.h"
 #include <string.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "esp_log.h"
@@ -101,4 +102,47 @@ static int srv_enroll(const char *person_id, const char *camera_id, void *user) 
 altheon_face_enroller_t altheon_enroller_server(altheon_server_detector_cfg_t *cfg) {
     altheon_face_enroller_t en = { .capture = srv_enroll, .user = cfg };
     return en;
+}
+
+int altheon_vision_base_url(const char *ev, char *out, size_t n) {
+    if (!ev || !out || strncmp(ev, "http", 4)) return -1;
+    const char *p = strstr(ev, "://"); p = p ? strchr(p + 3, '/') : NULL;
+    size_t L = p ? (size_t)(p - ev) : strlen(ev);
+    if (L + 1 > n) return -1;
+    memcpy(out, ev, L); out[L] = 0; return 0;
+}
+
+uint8_t *altheon_vision_fetch_backdrop(const char *base, const char *token, const char *camera, size_t *len) {
+    if (!base || !len) return NULL;
+    char url[200];
+    if (camera && *camera) {
+        for (const char *q = camera; *q; q++) if (!isalnum((unsigned char)*q) && *q != '_' && *q != '-') return NULL;
+        snprintf(url, sizeof url, "%s/backdrop?camera=%s", base, camera);
+    } else snprintf(url, sizeof url, "%s/backdrop", base);
+    esp_http_client_config_t c = { .url = url, .method = HTTP_METHOD_GET, .timeout_ms = 10000 };
+    if (!strncmp(url, "https", 5)) c.crt_bundle_attach = esp_crt_bundle_attach;
+    esp_http_client_handle_t h = esp_http_client_init(&c);
+    if (!h) return NULL;
+    if (token) { char a[320]; snprintf(a, sizeof a, "Bearer %s", token); esp_http_client_set_header(h, "Authorization", a); }
+    uint8_t *buf = NULL; size_t n = 0, cap = 0;
+    if (esp_http_client_open(h, 0) == ESP_OK) {
+        esp_http_client_fetch_headers(h);
+        if (esp_http_client_get_status_code(h) == 200) {
+            int r;
+            do {
+                if (n + 4096 > cap) {
+                    if (cap >= 512 * 1024) { free(buf); buf = NULL; n = 0; break; }      // too big: refuse
+                    uint8_t *nb = realloc(buf, cap = cap ? cap * 2 : 32 * 1024);
+                    if (!nb) { free(buf); buf = NULL; n = 0; break; }
+                    buf = nb;
+                }
+                r = esp_http_client_read(h, (char *)buf + n, 4096);
+                if (r > 0) n += r;
+            } while (r > 0);
+        }
+    }
+    esp_http_client_close(h); esp_http_client_cleanup(h);
+    if (buf && (n < 4 || buf[0] != 0xFF || buf[1] != 0xD8)) { free(buf); buf = NULL; n = 0; }   // JPEG only
+    *len = n;
+    return buf;
 }

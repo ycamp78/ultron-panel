@@ -13,3 +13,7 @@ cameras:
     zone: entrance
     care_zone: false
     secured_zone: true     # unknown face here -> intruder event
+
+# Home backdrop for the panel (GET /backdrop): a blurred, people-free picture of
+# your home behind the avatar. Which camera to use (empty = the first with one).
+backdrop_camera: ""

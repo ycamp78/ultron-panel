@@ -15,8 +15,9 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "voice_engine","voice_altheon","voice_buddy","voice_bob","voice_faye","voice_maya","voice_cassie","stt_model",
                               "skin_altheon","skin_buddy","skin_bob","skin_faye","skin_maya","skin_cassie","altheon_style","fx_altheon",
                               "el_key","el_voice","altheon_engine",
-                              "el_buddy","el_bob","el_faye","el_maya","el_cassie", NULL };
-#define NK 37
+                              "el_buddy","el_bob","el_faye","el_maya","el_cassie",
+                              "vision_url","vision_token","backdrop","backdrop_cam", NULL };
+#define NK 41
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -104,6 +105,16 @@ int altheon_config_apply_form(const char *body) {
         }
         if (!strcmp(k, "el_key") && (strlen(v) < 20 || strchr(v, ' '))) continue;
         if (!strcmp(k, "fx_altheon") && strcmp(v, "on") && strcmp(v, "off")) continue;
+        if (!strcmp(k, "backdrop") && strcmp(v, "on") && strcmp(v, "off")) continue;
+        if (!strcmp(k, "vision_url")) {                // http(s)://host[:port], no path, no spaces
+            size_t L = strlen(v); while (L && v[L-1] == '/') v[--L] = 0;
+            if (strncmp(v, "http://", 7) && strncmp(v, "https://", 8)) continue;
+            if (strchr(v, ' ') || strchr(strstr(v, "://") + 3, '/')) continue;
+        }
+        if (!strcmp(k, "backdrop_cam")) {
+            bool ok = strlen(v) < 24; for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q) || *q == '_' || *q == '-';
+            if (!ok) continue;
+        }
         if (!strcmp(k, "stt_model")) {                 // model id only: letters, digits, . _ -
             bool ok = strlen(v) < 48;
             for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q) || *q=='.' || *q=='_' || *q=='-';

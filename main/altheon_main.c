@@ -4,6 +4,7 @@
 // engine are YOUR platform code, shown here as the hooks each component needs.
 
 #include <string.h>
+#include <ctype.h>
 #include <strings.h>
 #include <stdio.h>
 #include "esp_log.h"
@@ -215,6 +216,40 @@ static void show_avatar_for(altheon_persona_id_t p){
 static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_mouth_level(lv); }
 // "Bob, wear the wireframe skin" / "give Cassie the holo grid" / "back to your own face"
 // "Where is flight AZ610?" — live position from open ADS-B data (adsb.lol).
+// Home backdrop: as soon as the camera (vision) service answers, show a blurred,
+// people-free picture of the home behind the avatar; refresh every 30 minutes
+// so it follows daylight. Setting "backdrop" = off turns it off.
+static altheon_server_detector_cfg_t s_vision;   // defined with its defaults further down
+static volatile bool s_backdrop_now;
+static void backdrop_task(void *arg) {
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(15000));                     // let Wi-Fi come up
+    bool shown = false;
+    for (;;) {
+        bool on = strcmp(altheon_config_get("backdrop", "on"), "off") != 0;
+        char base[160];
+        if (!on) { if (shown) { altheon_ui_set_backdrop(NULL, 0); shown = false; } }
+        else if (!altheon_vision_base_url(s_vision.events_url, base, sizeof base)) {
+            size_t n = 0;
+            uint8_t *j = altheon_vision_fetch_backdrop(base, s_vision.token, altheon_config_get("backdrop_cam", ""), &n);
+            if (j) { altheon_ui_set_backdrop(j, n); shown = true; ESP_LOGI(TAG, "home backdrop updated (%u bytes)", (unsigned)n); }
+        }
+        for (int i = 0; i < (shown ? 1800 : 120) && !s_backdrop_now; i++) vTaskDelay(pdMS_TO_TICKS(1000));
+        s_backdrop_now = false;
+    }
+}
+// "Use my living room behind you" / "plain background"
+static int tool_set_backdrop(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const cJSON *on=cJSON_GetObjectItem(a,"on");
+    const char *cam=cJSON_GetStringValue(cJSON_GetObjectItem(a,"camera"));
+    if (cJSON_IsBool(on)) altheon_config_set("backdrop", cJSON_IsTrue(on)?"on":"off");
+    if (cam) { bool ok=strlen(cam)<24; for(const char *q=cam;*q&&ok;q++) ok=isalnum((unsigned char)*q)||*q=='_'||*q=='-';
+               if (ok) altheon_config_set("backdrop_cam", cam); }
+    s_backdrop_now = true;
+    snprintf(out,n,"{\"ok\":true,\"backdrop\":\"%s\",\"camera\":\"%s\"}",altheon_config_get("backdrop","on"),altheon_config_get("backdrop_cam","any"));
+    cJSON_Delete(a); return 0;
+}
 static int tool_track_flight(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
     const char *f=cJSON_GetStringValue(cJSON_GetObjectItem(a,"flight"));
@@ -893,6 +928,15 @@ void app_main(void) {
     altheon_persona_set_default_role(have_cameras ? ALTHEON_ROLE_GUEST : ALTHEON_ROLE_PRIMARY);
     altheon_vision_set_presence_cb(on_presence, NULL); // face recog -> speaker
     // Face recognition + enrollment run in the Python vision service:
+    {   // vision service address + token from the setup page (defaults: the example values)
+        static char ev[160], en[160];
+        const char *vb = altheon_config_get("vision_url", "");
+        if (vb[0]) { snprintf(ev, sizeof ev, "%s/events", vb); snprintf(en, sizeof en, "%s/enroll", vb);
+                     s_vision.events_url = ev; s_vision.enroll_url = en; have_cameras = true;
+                     altheon_persona_set_default_role(ALTHEON_ROLE_GUEST); }
+        const char *vt = altheon_config_get("vision_token", ""); if (vt[0]) s_vision.token = vt;
+    }
+    xTaskCreate(backdrop_task, "backdrop", 6144, NULL, 3, NULL);   // home picture behind the avatar
     altheon_detector_t vdet = altheon_detector_server(&s_vision);
     altheon_face_enroller_t venr = altheon_enroller_server(&s_vision);
     altheon_vision_set_detector(&vdet);
@@ -1067,6 +1111,11 @@ void app_main(void) {
         .params_schema="{\"type\":\"object\",\"properties\":{\"skin\":{\"type\":\"string\"},\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]}},\"required\":[\"skin\"]}",
         .run=tool_set_skin };
     altheon_agent_register_tool(&t_skin);
+    static altheon_tool_t t_bd={ .name="set_backdrop",
+        .description="The home backdrop: a blurred picture of the user's own home, from one of their cameras, shown behind the avatar so the character feels at home. on: true/false. camera: which camera id to take it from (e.g. cam_living). It refreshes every 30 minutes and is only taken when nobody is in view; it never leaves the home network.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"},\"camera\":{\"type\":\"string\"}}}",
+        .run=tool_set_backdrop };
+    altheon_agent_register_tool(&t_bd);
     static altheon_tool_t t_flight={ .name="track_flight",
         .description="Track a flight live: where it is now, altitude, speed, heading, and its route (from/to). flight: a flight number as on the ticket (AZ610, FR 1234, U2 8123), a radio callsign (ITY610) or an aircraft registration (EI-DTB). Answer in plain words, describing the position by the nearest country/region/city you can infer from lat/lon. Data from the open adsb.lol network; if not found, the plane may be on the ground or over the ocean.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"flight\":{\"type\":\"string\"}},\"required\":[\"flight\"]}",

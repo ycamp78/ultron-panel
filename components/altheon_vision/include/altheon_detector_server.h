@@ -1,5 +1,7 @@
 // altheon_detector_server.h — detector that polls the Python vision service.
 #pragma once
+#include <stddef.h>
+#include <stdint.h>
 
 #include "altheon_vision.h"
 
@@ -20,6 +22,14 @@ altheon_detector_t altheon_detector_server(altheon_server_detector_cfg_t *cfg);
 
 // Build an enroller that POSTs /enroll (set via altheon_vision_set_enroller).
 altheon_face_enroller_t altheon_enroller_server(altheon_server_detector_cfg_t *cfg);
+
+// Home backdrop: GET <base>/backdrop[?camera=id] -> a 480x480 JPEG of the home,
+// blurred and taken only when nobody is in view (see the vision service).
+// base = the service address, e.g. "http://192.168.1.10:8099". Returns a malloc'd
+// JPEG (caller frees) or NULL.
+uint8_t *altheon_vision_fetch_backdrop(const char *base, const char *token, const char *camera, size_t *len);
+// "http://host:8099/events" -> "http://host:8099" (strip the last path part).
+int altheon_vision_base_url(const char *events_url, char *out, size_t n);
 
 #ifdef __cplusplus
 }
