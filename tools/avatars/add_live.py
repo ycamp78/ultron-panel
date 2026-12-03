@@ -2,6 +2,7 @@
 # usage: python3 add_live.py <clips.json> <avatars.bin in> <avatars.bin out> <work_dir>
 # clips.json: {"altheon": {"idle": "a.mp4", "talk": "b.mp4", "crop": [x, y, side]}, ...}
 #   crop = square (in the video's own pixels) around the face, same for both clips.
+# Optional "mouth": per talking frame, how open the mouth is (0..1), for lip sync.
 # Each clip -> 240x240 JPEG frames at 10 fps, the end cross-faded into the start
 # so it loops without a jump. Stored as skins "live_idle" / "live_talk".
 import json, struct, subprocess, sys, pathlib, io
@@ -38,6 +39,8 @@ for who, c in cfg.items():
         if not c.get(clip): continue
         for fi, data in enumerate(frames(c[clip], c["crop"], SECS[clip], f"{who}_{clip}")):
             ents.append((f"live_{clip}".encode(), who.encode(), fi, data)); added += 1
+    if c.get("mouth") and c.get("talk"):          # lip sync: how open the mouth is in each talking frame (0..255)
+        ents.append((b"live_mouth", who.encode(), 0, bytes(max(0, min(255, round(v * 255))) for v in c["mouth"])))
 out = b"UAV1" + struct.pack("<HH", len(ents), size)
 base = HDR + ENT * len(ents); blob = b""
 for skin, who, fi, data in ents:

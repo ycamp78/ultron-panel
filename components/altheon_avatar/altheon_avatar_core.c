@@ -129,3 +129,18 @@ void altheon_avatar_dim565(uint16_t *px, int n, int k, int swap) {
         px[i] = sw((uint16_t)((r << 11) | (g << 5) | b), swap);
     }
 }
+
+int altheon_avatar_lip_pick(const uint8_t *open, int n, int cur, float level) {
+    if (!open || n <= 0) return 0;
+    if (cur < 0 || cur >= n) cur = 0;
+    float t = level * 1.6f; if (t > 1) t = 1; if (t < 0) t = 0;      // speech rarely reaches full scale
+    int target = (int)(t * 255 + .5f), best = (cur + 1) % n; int bs = 1 << 30;
+    for (int d = -2; d <= 5; d++) {
+        if (!d) continue;
+        int i = ((cur + d) % n + n) % n;
+        int diff = open[i] > target ? open[i] - target : target - open[i];
+        int sc = diff * 4 + (d < 0 ? 120 : 0) + (d > 1 ? (d - 1) * 8 : 0);   // prefer moving forward, one step
+        if (sc < bs) { bs = sc; best = i; }
+    }
+    return best;
+}

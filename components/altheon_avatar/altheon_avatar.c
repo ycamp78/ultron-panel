@@ -23,6 +23,7 @@ static atomic_int s_level_milli;                           // speaker level x100
 static bool s_live; static char s_who[9];
 static int s_idle_len, s_talk_len, s_lframe, s_lback; static bool s_ltalk;
 static uint32_t s_lnext, s_loud_until;
+static const uint8_t *s_mouth; static int s_mouth_n;      // lip sync table for the talking clip
 // Home backdrop (480x480 RGB565) and the part of it behind the avatar.
 #define BD 480
 static uint16_t *s_bd, *s_bd_av; static uint8_t *s_ring; static lv_img_dsc_t s_bd_dsc;
@@ -81,6 +82,9 @@ bool altheon_avatar_load(const char *skin, const char *who) {
         if ((s_idle_len || s_talk_len) && decode(s_idle_len ? "live_idle" : "live_talk", who, 0, s_buf[0])) {
             snprintf(s_who, sizeof s_who, "%s", who ? who : "");
             s_live = true; s_ltalk = !s_idle_len; s_lframe = 0; s_lback = 1; s_lnext = 0;
+            size_t ml = 0; s_mouth = NULL; s_mouth_n = 0;
+            if (!altheon_avatar_pack_find(s_pack, s_pack_len, "live_mouth", who, 0, &s_mouth, &ml) && (int)ml == s_talk_len) s_mouth_n = (int)ml;
+            else s_mouth = NULL;
             lv_img_cache_invalidate_src(NULL); lv_img_set_src(s_img, &s_dsc[0]); s_shown = 0;
             ESP_LOGI(TAG, "%s: living video (%d + %d frames)", s_who, s_idle_len, s_talk_len);
             return true;
@@ -115,8 +119,12 @@ void altheon_avatar_tick(uint32_t now) {
     if (s_live) {
         if (lv > 0.05f) s_loud_until = now + 450;                // keep talking through short pauses
         if ((int32_t)(now - s_lnext) < 0) return;
-        s_lnext = now + 1000 / ALTHEON_AVATAR_LIVE_FPS;
-        altheon_avatar_live_step((int32_t)(s_loud_until - now) > 0, s_idle_len, s_talk_len, &s_ltalk, &s_lframe);
+        bool talking = (int32_t)(s_loud_until - now) > 0;
+        s_lnext = now + 1000 / (talking ? 12 : ALTHEON_AVATAR_LIVE_FPS);       // a little faster while speaking
+        if (talking && s_mouth) {                                 // lip sync: the frame whose mouth matches the voice
+            if (!s_ltalk) { s_ltalk = true; s_lframe = 0; }
+            s_lframe = altheon_avatar_lip_pick(s_mouth, s_mouth_n, s_lframe, lv);
+        } else altheon_avatar_live_step(talking, s_idle_len, s_talk_len, &s_ltalk, &s_lframe);
         if (decode(s_ltalk ? "live_talk" : "live_idle", s_who, s_lframe, s_buf[s_lback])) {
             lv_img_set_src(s_img, &s_dsc[s_lback]); s_shown = s_lback; s_lback ^= 1;
         }

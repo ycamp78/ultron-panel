@@ -51,5 +51,13 @@ int main(void){
     altheon_avatar_feather565(fg,bg,al,3,0);
     CHECK(fg[0]==0xFFFF && fg[1]==0 && fg[2]!=0 && fg[2]!=0xFFFF,"blend: face / home / halfway");
     uint16_t sw1[1]={0xFFFF}; altheon_avatar_dim565(sw1,1,128,1); CHECK(sw1[0]!=0xFFFF && sw1[0]!=0,"backdrop dimmed (byte-swapped too)"); }
+  printf("== Lip sync ==\n");
+  { uint8_t op[10]={0,40,120,250,200,60,10,180,90,30}; int f=0;
+    f=altheon_avatar_lip_pick(op,10,0,0.9f); CHECK(f==3 || f==4,"loud voice -> an open-mouth frame just ahead");
+    int g=altheon_avatar_lip_pick(op,10,3,0.0f); CHECK(op[g]<=60,"silence -> a closed-mouth frame nearby");
+    int ok=1,cur=0; for(int k=0;k<40;k++){int nx=altheon_avatar_lip_pick(op,10,cur,(k%3)/2.0f); int d=((nx-cur)%10+10)%10; if(!(d>=1&&d<=5)&&!(d>=8)) ok=0; cur=nx;}
+    CHECK(ok,"always a small step (no jumps across the clip)");
+    CHECK(altheon_avatar_lip_pick(NULL,0,0,.5f)==0,"no table: safe"); }
+  { const uint8_t *mo; size_t ml; CHECK(!altheon_avatar_pack_find(pk,L,"live_mouth","bob",0,&mo,&ml) && (int)ml==altheon_avatar_clip_len(pk,L,"live_talk","bob"),"pack: Bob's mouth table matches his talking clip"); }
   T_SUMMARY("avatar");
 }

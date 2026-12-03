@@ -45,6 +45,10 @@ void altheon_avatar_ring_alpha(uint8_t *alpha, int size, int r_in, int r_out);
 void altheon_avatar_feather565(uint16_t *fg, const uint16_t *bg, const uint8_t *alpha, int n, int swap);
 // Darken an RGB565 picture (k 0..256) so text on top stays readable.
 void altheon_avatar_dim565(uint16_t *px, int n, int k, int swap);
+// Lip sync: open[i] = how open the mouth is in talking frame i (0..255, from the
+// pack's "live_mouth" entry). Picks the next frame near cur whose mouth best
+// matches the voice level now (0..1), moving forward through the clip.
+int altheon_avatar_lip_pick(const uint8_t *open, int n, int cur, float level);
 // Which frame to show: level = speaker loudness 0..1, blinking = in a blink.
 int altheon_avatar_pick_frame(float level, bool blinking);
 // Blink scheduler: returns true while a blink is on screen. now_ms monotonic.

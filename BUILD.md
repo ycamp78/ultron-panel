@@ -222,3 +222,12 @@ Bob now speaks with the owner's own ElevenLabs voice "bob" (voice ID
 `4x9rHVmxhXN4vFcpLFYv`) in all 12 languages, like Altheon. To go back to a
 native voice per language: setup page, ElevenLabs voices, Bob, "Native voice
 for each language", or say "Bob, use native voices".
+
+## Lip sync (v5.8)
+
+While a character speaks, the panel no longer just plays the talking clip: it
+picks, frame by frame, the talking frame whose mouth opening matches the voice
+coming out of the speaker at that moment (12 frames a second), moving forward
+through the clip so the head moves naturally. Silence = mouth closed. The
+mouth openings are measured once per clip (`tools/avatars/add_live.py`,
+"mouth" in clips.json) and stored in avatars.bin.
