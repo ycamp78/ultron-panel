@@ -107,14 +107,18 @@ def fall_heuristic(top, right, bottom, left, frame_h):
 
 
 _HOG = None
-def people_in(frame):
-    """True if a person's body is visible (not just a face): HOG people detector."""
+def people_count(frame):
+    """How many bodies are visible (HOG people detector)."""
     global _HOG
     if _HOG is None:
         _HOG = cv2.HOGDescriptor(); _HOG.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
     small = cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1])))
     rects, _w = _HOG.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
-    return len(rects) > 0
+    return len(rects)
+
+
+def people_in(frame):
+    return people_count(frame) > 0
 
 
 def make_backdrop(frame, size=480):
@@ -139,6 +143,8 @@ class CameraWorker(threading.Thread):
         self.last_capture = None  # latest frame, for enrollment
         self.last_empty = None    # latest frame with nobody in view, for the home backdrop
         self.last_empty_t = 0.0
+        self.occ_count = -1       # people in view, for the heating (count only, no identity)
+        self.occ_sent = 0.0
         self._lock = threading.Lock()
         self.stop_flag = False
 
@@ -187,7 +193,14 @@ class CameraWorker(threading.Thread):
                                "camera_id": self.cam["id"], "person_id": pid or "",
                                "detail": "possible fall (heuristic)"})
         _ = saw_known
-        if not locs and not people_in(frame):            # nobody in view: keep it for the backdrop
+        bodies = people_count(frame)
+        count = max(len(locs), bodies)
+        now = time.time()
+        if count != self.occ_count or now - self.occ_sent > 60:   # on change, plus a heartbeat
+            self.bus.push({"type": "occupancy", "camera_id": self.cam["id"],
+                           "zone": self.cam.get("zone", ""), "count": count})
+            self.occ_count, self.occ_sent = count, now
+        if not locs and not bodies:                       # nobody in view: keep it for the backdrop
             with self._lock:
                 self.last_empty = frame.copy()
                 self.last_empty_t = time.time()

@@ -136,8 +136,8 @@ static void dev_temp(lv_event_t *e) {
 static void build_devices(void) {
     if (!s_dev_row) {
         s_dev_row = lv_obj_create(s_main);
-        lv_obj_set_size(s_dev_row, 464, 86);
-        lv_obj_align(s_dev_row, LV_ALIGN_TOP_MID, 0, 318);
+        lv_obj_set_size(s_dev_row, 464, 102);
+        lv_obj_align(s_dev_row, LV_ALIGN_TOP_MID, 0, 314);
         lv_obj_set_flex_flow(s_dev_row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_all(s_dev_row, 2, 0); lv_obj_set_style_pad_column(s_dev_row, 8, 0);
         lv_obj_set_style_bg_opa(s_dev_row, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(s_dev_row, 0, 0);
@@ -152,7 +152,7 @@ static void build_devices(void) {
         const altheon_home_item_t *d = &s_dev[i];
         bool heat = d->kind == AH_HEATER;
         lv_obj_t *t = lv_obj_create(s_dev_row);
-        lv_obj_set_size(t, heat ? 128 : 104, 80);
+        lv_obj_set_size(t, heat ? 136 : 104, 96);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_radius(t, 14, 0); lv_obj_set_style_pad_all(t, 6, 0); lv_obj_set_style_border_width(t, 0, 0);
         lv_obj_set_style_bg_color(t, d->on ? (heat ? lv_color_hex(0x5A2A12) : lv_color_hex(0x1C2C44)) : lv_color_hex(0x161A22), 0);
@@ -171,6 +171,16 @@ static void build_devices(void) {
         else snprintf(line, sizeof line, "%s", (d->kind == AH_WIFI || d->kind == AH_BT) ? "connected" : d->on ? (heat ? "heating" : "on") : "off");
         lv_label_set_text(v, line); lv_obj_align(v, LV_ALIGN_TOP_LEFT, 0, 22);
         lv_obj_set_style_text_color(v, lv_color_hex(heat && d->on ? 0xFFB27A : 0x8A94A6), 0);
+        if (heat && (d->people >= 0 || d->mode)) {              // why this temperature
+            lv_obj_t *m = lv_label_create(t);
+            char who[24] = "";
+            if (d->people > 0) snprintf(who, sizeof who, "%d %s", d->people, d->people == 1 ? "person" : "people");
+            else if (d->people == 0) snprintf(who, sizeof who, "empty");
+            snprintf(line, sizeof line, "%s%s%s", who, who[0] && d->mode ? " - " : "",
+                     d->mode == 'c' ? "comfort" : d->mode == 'e' ? "eco" : d->mode == 'a' ? "away" : d->mode == 'm' ? "manual" : "");
+            lv_label_set_text(m, line); lv_obj_align(m, LV_ALIGN_TOP_LEFT, 0, 40);
+            lv_obj_set_style_text_color(m, lv_color_hex(d->people > 0 ? 0x7FD6A0 : 0x8A94A6), 0);
+        }
         if (heat && !isnan(d->target)) {
             for (int k = 0; k < 2; k++) {
                 lv_obj_t *b = lv_btn_create(t); lv_obj_set_size(b, 50, 26);

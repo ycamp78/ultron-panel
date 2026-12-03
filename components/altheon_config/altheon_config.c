@@ -16,8 +16,9 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "skin_altheon","skin_buddy","skin_bob","skin_faye","skin_maya","skin_cassie","altheon_style","fx_altheon",
                               "el_key","el_voice","altheon_engine",
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
-                              "vision_url","vision_token","backdrop","backdrop_cam", NULL };
-#define NK 41
+                              "vision_url","vision_token","backdrop","backdrop_cam",
+                              "heat_auto","heat_comfort","heat_eco","heat_away", NULL };
+#define NK 45
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -106,6 +107,11 @@ int altheon_config_apply_form(const char *body) {
         if (!strcmp(k, "el_key") && (strlen(v) < 20 || strchr(v, ' '))) continue;
         if (!strcmp(k, "fx_altheon") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strcmp(k, "backdrop") && strcmp(v, "on") && strcmp(v, "off")) continue;
+        if (!strcmp(k, "heat_auto") && strcmp(v, "on") && strcmp(v, "off")) continue;
+        if (!strncmp(k, "heat_", 5) && strcmp(k, "heat_auto")) {   // temperatures: 7..30 °C
+            char *e; double d = strtod(v, &e);
+            if (e == v || *e || d < 7 || d > 30) continue;
+        }
         if (!strcmp(k, "vision_url")) {                // http(s)://host[:port], no path, no spaces
             size_t L = strlen(v); while (L && v[L-1] == '/') v[--L] = 0;
             if (strncmp(v, "http://", 7) && strncmp(v, "https://", 8)) continue;

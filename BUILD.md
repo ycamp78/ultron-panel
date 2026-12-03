@@ -198,3 +198,20 @@ Home Assistant (setup page: Home Assistant URL + long-lived token):
 
 By voice: "turn on the heating in the living room", "set the bathroom heater
 to 22", "what's connected?".
+
+## Heating that follows people (v5.6)
+
+The living-room thermostat (and any other room's) now follows the people the
+cameras see in that room:
+
+- someone in the room (or seen in the last 15 minutes) -> **comfort** (21 °C)
+- room empty, someone else at home -> **eco** (18 °C)
+- nobody at home (no one on any camera, no phone on the Wi-Fi) -> **away** (16 °C)
+- a temperature you set by hand (tile -/+ or voice) is kept for 2 hours
+- never below 7 °C (frost protection)
+
+The vision service sends only a head count per camera (no identity) for this.
+Cameras are matched to heaters by room name in the 12 languages (camera zone
+"living" = "Living room" = "Salotto"). Temperatures and on/off: setup page,
+**Heating**. The home-page tile shows the room temperature, the set point, how
+many people are in the room and why (comfort / eco / away / manual).

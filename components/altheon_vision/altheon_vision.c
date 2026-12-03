@@ -30,6 +30,8 @@ static struct {
     bool has_detector;
     void (*presence_cb)(const char *person_id, const char *camera_id, void *ctx);
     void *presence_ctx;
+    void (*occ_cb)(const char *zone, int people, void *ctx);
+    void *occ_ctx;
     altheon_face_enroller_t enroller;
     bool has_enroller;
     track_t tracks[ALTHEON_MAX_CAMERAS * 2];
@@ -192,6 +194,18 @@ esp_err_t altheon_vision_report_presence(const char *person_id, const char *came
         ESP_LOGI(TAG, "presence: %s not a known member", person_id);
     }
     if (V.presence_cb) V.presence_cb(person_id, camera_id ? camera_id : "", V.presence_ctx);
+    return ESP_OK;
+}
+
+esp_err_t altheon_vision_set_occupancy_cb(void (*cb)(const char *, int, void *), void *ctx) {
+    V.occ_cb = cb; V.occ_ctx = ctx; return ESP_OK;
+}
+
+esp_err_t altheon_vision_report_occupancy(const char *camera_id, const char *zone, int people) {
+    if (people < 0) return ESP_ERR_INVALID_ARG;
+    const altheon_camera_t *c = camera_id ? find_cam(camera_id) : NULL;
+    const char *z = (c && c->zone[0]) ? c->zone : (zone && *zone ? zone : camera_id);   // registered zone wins
+    if (V.occ_cb && z) V.occ_cb(z, people, V.occ_ctx);
     return ESP_OK;
 }
 

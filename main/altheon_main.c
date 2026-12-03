@@ -5,6 +5,8 @@
 
 #include <string.h>
 #include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <ctype.h>
 #include <strings.h>
 #include <stdio.h>
@@ -12,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_timer.h"
 #include "cJSON.h"
 #include "altheon_bsp.h"
 
@@ -168,6 +171,7 @@ static const char *cfg_relay(void){ return altheon_config_get("relay_url", ""); 
 // Bluetooth audio (headset/speaker/car) status.
 static char s_bt_dev[32];                 // the panel's own Bluetooth connection (headphones, car...)
 static volatile bool s_home_now;          // refresh the home page devices right away
+static SemaphoreHandle_t s_home_mx;
 static void on_bt_state(altheon_bt_state_t s, const altheon_bt_device_t *d, void *ctx){
     (void)ctx; ESP_LOGI(TAG, "[BT] state=%d dev=%s", s, d?d->name:"");
     if (s == ALTHEON_BT_CONNECTED && d) snprintf(s_bt_dev, sizeof s_bt_dev, "%s", d->name[0] ? d->name : d->addr);
@@ -263,7 +267,70 @@ static int tool_set_backdrop(const char *args,char *out,size_t n,void *u){
 // panel's own Bluetooth connection.
 static altheon_ha_cfg_t s_ha;           // Home Assistant (filled from settings at boot)
 static altheon_home_item_t s_home[ALTHEON_HOME_MAX]; static int s_home_n;
-static SemaphoreHandle_t s_home_mx;
+// Occupancy per camera zone (from the vision service) and manual temperature holds.
+typedef struct { char zone[24]; int people; int64_t seen_ms; } zone_occ_t;
+static zone_occ_t s_occ[ALTHEON_MAX_CAMERAS];
+typedef struct { char entity[48]; int64_t at_ms; float target; } heat_hold_t;
+static heat_hold_t s_hold[8];
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static void on_occupancy(const char *zone, int people, void *ctx) {
+    (void)ctx; int free_i = -1;
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    for (int i = 0; i < ALTHEON_MAX_CAMERAS; i++) {
+        if (!s_occ[i].zone[0]) { if (free_i < 0) free_i = i; continue; }
+        if (!strcmp(s_occ[i].zone, zone)) { free_i = i; break; }
+    }
+    if (free_i >= 0) {
+        zone_occ_t *o = &s_occ[free_i];
+        int was = o->zone[0] ? o->people : 0;
+        snprintf(o->zone, sizeof o->zone, "%s", zone); o->people = people;
+        if (people > 0) o->seen_ms = now_ms();
+        if ((was > 0) != (people > 0)) s_home_now = true;          // someone came in / the room emptied
+    }
+    xSemaphoreGive(s_home_mx);
+}
+static void heat_hold_set(const char *entity, float t) {
+    int k = 0; int64_t oldest = INT64_MAX;
+    for (int i = 0; i < 8; i++) {
+        if (!strcmp(s_hold[i].entity, entity)) { k = i; break; }
+        if (s_hold[i].at_ms < oldest) { oldest = s_hold[i].at_ms; k = i; }
+    }
+    snprintf(s_hold[k].entity, sizeof s_hold[k].entity, "%s", entity); s_hold[k].at_ms = now_ms(); s_hold[k].target = t;
+}
+static altheon_heat_cfg_t heat_cfg(void) {
+    altheon_heat_cfg_t c = { .on = strcmp(altheon_config_get("heat_auto", "on"), "off") != 0,
+        .comfort = strtof(altheon_config_get("heat_comfort", "21"), NULL), .eco = strtof(altheon_config_get("heat_eco", "18"), NULL),
+        .away = strtof(altheon_config_get("heat_away", "16"), NULL), .empty_min = 15, .hold_min = 120 };
+    return c;
+}
+// Decide each heater's temperature from who is where; send only real changes.
+static void heat_follow_people(altheon_home_item_t *it, int n) {
+    altheon_heat_cfg_t c = heat_cfg();
+    int64_t t = now_ms(); bool home = false;
+    for (int i = 0; i < n; i++) if (it[i].phone) home = true;
+    for (int z = 0; z < ALTHEON_MAX_CAMERAS; z++) if (s_occ[z].zone[0] && s_occ[z].seen_ms && t - s_occ[z].seen_ms < 30 * 60000LL) home = true;
+    for (int i = 0; i < n; i++) {
+        altheon_home_item_t *h = &it[i];
+        if (h->kind != AH_HEATER || isnan(h->target)) continue;          // thermostats only
+        long seen = -1; int people = -1;
+        for (int z = 0; z < ALTHEON_MAX_CAMERAS; z++)
+            if (s_occ[z].zone[0] && altheon_heat_zone_match(h, s_occ[z].zone)) {
+                people = people < 0 ? s_occ[z].people : people + s_occ[z].people;
+                if (s_occ[z].seen_ms) { long ago = (long)(t - s_occ[z].seen_ms); if (seen < 0 || ago < seen) seen = s_occ[z].people > 0 ? 0 : ago; }
+            }
+        h->people = (signed char)(people > 99 ? 99 : people);
+        long manual = -1; float mt = NAN;
+        for (int k = 0; k < 8; k++) if (!strcmp(s_hold[k].entity, h->entity) && s_hold[k].at_ms) { manual = (long)(t - s_hold[k].at_ms); mt = s_hold[k].target; }
+        if (!c.on || people < 0) { h->mode = manual >= 0 && manual < c.hold_min * 60000L ? 'm' : 0; continue; }   // no camera for this room
+        float want = altheon_heat_target(&c, seen, home, manual, mt, &h->mode);
+        if (h->mode != 'm' && (fabsf(want - h->target) >= 0.25f || !h->on)) {
+            if (altheon_home_call(s_ha.base_url, s_ha.token, h, "set", want) == ESP_OK) {
+                ESP_LOGI(TAG, "heating %s -> %.1f (%s)", h->name, want, h->mode == 'c' ? "people in the room" : h->mode == 'e' ? "room empty" : "nobody home");
+                h->target = want; h->on = true;
+            }
+        }
+    }
+}
 static void home_publish(void) {
     altheon_home_item_t all[ALTHEON_HOME_MAX]; int n = 0;
     xSemaphoreTake(s_home_mx, portMAX_DELAY);
@@ -282,6 +349,7 @@ static void home_task(void *arg) {
     for (;;) {
         altheon_home_item_t got[ALTHEON_HOME_MAX]; int n = 0;
         if (s_ha.token && s_ha.token[0] && altheon_home_refresh(s_ha.base_url, s_ha.token, got, ALTHEON_HOME_MAX, &n) == ESP_OK) {
+            heat_follow_people(got, n);
             xSemaphoreTake(s_home_mx, portMAX_DELAY); memcpy(s_home, got, sizeof got); s_home_n = n; xSemaphoreGive(s_home_mx);
         }
         home_publish();
@@ -307,6 +375,7 @@ static void on_device_tap(const char *entity, const char *action, float v, void 
     (void)ctx; home_job_t *j = calloc(1, sizeof *j);
     if (!j || !home_get(entity, &j->it)) { free(j); return; }
     snprintf(j->action, sizeof j->action, "%s", action); j->v = v;
+    if (!strcmp(action, "set")) heat_hold_set(entity, v);        // by hand: keep it for 2 hours
     if (xTaskCreate(home_job, "home_job", 6144, j, 4, NULL) != pdPASS) free(j);
 }
 // "Turn the heating on in the living room" / "set the bathroom heater to 22"
@@ -320,13 +389,18 @@ static int tool_control_heater(const char *args,char *out,size_t n,void *u){
     const altheon_home_item_t *h=altheon_home_find(s_home,s_home_n,room,AH_HEATER);
     if (h) { it=*h; found=true; }
     xSemaphoreGive(s_home_mx);
-    if (!s_ha.token || !s_ha.token[0]) snprintf(out,n,"{\"ok\":false,\"note\":\"connect Home Assistant on the setup page first\"}");
+    if (act && !strncmp(act,"auto_",5)) {
+        altheon_config_set("heat_auto", !strcmp(act,"auto_on")?"on":"off"); s_home_now = true;
+        snprintf(out,n,"{\"ok\":true,\"heating_follows_people\":%s}", !strcmp(act,"auto_on")?"true":"false");
+    }
+    else if (!s_ha.token || !s_ha.token[0]) snprintf(out,n,"{\"ok\":false,\"note\":\"connect Home Assistant on the setup page first\"}");
     else if (!found) snprintf(out,n,"{\"ok\":false,\"note\":\"no heater found%s%s\"}",room?" for ":"",room?room:"");
     else {
         bool off = act && !strcmp(act,"off");
         const char *ac = off ? "off" : cJSON_IsNumber(t) ? "set" : "on";
         float v = cJSON_IsNumber(t) ? (float)t->valuedouble : NAN;
         esp_err_t e = altheon_home_call(s_ha.base_url, s_ha.token, &it, ac, v);
+        if (e == ESP_OK && !strcmp(ac, "set")) heat_hold_set(it.entity, v);
         s_home_now = true;
         snprintf(out,n,"{\"ok\":%s,\"heater\":\"%s\",\"action\":\"%s\"%s}",e==ESP_OK?"true":"false",it.name,ac,
                  e==ESP_ERR_INVALID_ARG?",\"note\":\"that heater cannot do this (temperatures 5-30 °C)\"":"");
@@ -1023,6 +1097,7 @@ void app_main(void) {
     bool have_cameras = ALTHEON_DEMO_DATA;   // set true once your vision service + cameras run
     altheon_persona_set_default_role(have_cameras ? ALTHEON_ROLE_GUEST : ALTHEON_ROLE_PRIMARY);
     altheon_vision_set_presence_cb(on_presence, NULL); // face recog -> speaker
+    altheon_vision_set_occupancy_cb(on_occupancy, NULL); // people per room -> heating
     // Face recognition + enrollment run in the Python vision service:
     {   // vision service address + token from the setup page (defaults: the example values)
         static char ev[160], en[160];
@@ -1213,8 +1288,8 @@ void app_main(void) {
         .run=tool_set_backdrop };
     altheon_agent_register_tool(&t_bd);
     static altheon_tool_t t_heat={ .name="control_heater",
-        .description="Control the home heating (thermostats, radiators, heater plugs via Home Assistant). room: words naming the heater or room (e.g. 'living room', 'bagno'); omit for the main one. action: on/off. temperature: target in °C (5-30).",
-        .params_schema="{\"type\":\"object\",\"properties\":{\"room\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"on\",\"off\"]},\"temperature\":{\"type\":\"number\"}}}",
+        .description="Control the home heating (thermostats via Home Assistant). By default heating follows people: comfort temperature when the cameras see someone in the room, eco when it is empty, away when nobody is home; a temperature set here is kept for 2 hours. room: words naming the room (e.g. 'living room', 'salotto'); omit for the main one. action: on/off, or auto_on/auto_off to switch following people. temperature: target in °C (5-30).",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"room\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"on\",\"off\",\"auto_on\",\"auto_off\"]},\"temperature\":{\"type\":\"number\"}}}",
         .run=tool_control_heater };
     static altheon_tool_t t_devs={ .name="home_devices",
         .description="List what is on the home page: heaters with temperatures, lights, switches, media players, and every wireless device connected (Wi-Fi or Bluetooth).",

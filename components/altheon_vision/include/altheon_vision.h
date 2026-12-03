@@ -88,6 +88,11 @@ esp_err_t altheon_vision_set_presence_cb(
 // The face-recognition detector calls this when it identifies who is present.
 esp_err_t altheon_vision_report_presence(const char *person_id, const char *camera_id);
 
+// Occupancy: how many people a camera sees now (anyone, known or not; no
+// identity). Drives the heating. zone = the camera's registered zone.
+esp_err_t altheon_vision_set_occupancy_cb(void (*cb)(const char *zone, int people, void *ctx), void *ctx);
+esp_err_t altheon_vision_report_occupancy(const char *camera_id, const char *zone, int people);
+
 // Face enrollment. The model-side enroller captures a face from the camera and
 // persists its embedding under person_id (store in flash/NVS so it survives a
 // reboot). Return 0 on success.

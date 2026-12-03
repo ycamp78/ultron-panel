@@ -54,6 +54,11 @@ static int srv_poll(const altheon_detector_t *self, altheon_vision_event_t *out,
         cJSON *conf = cJSON_GetObjectItem(e, "confidence");
         const char *detail = jstr(e, "detail");
 
+        if (cJSON_IsString(type) && strcmp(type->valuestring, "occupancy") == 0) {
+            const cJSON *cnt = cJSON_GetObjectItem(e, "count");
+            if (cJSON_IsNumber(cnt)) altheon_vision_report_occupancy(cam ? cam : "", jstr(e, "zone"), cnt->valueint);
+            continue;
+        }
         if (cJSON_IsString(type) && strcmp(type->valuestring, "presence") == 0) {
             // Drive persona recognition, not a safety event.
             altheon_vision_report_presence(pid ? pid : "", cam ? cam : "");

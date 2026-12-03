@@ -46,7 +46,7 @@ int altheon_home_parse(const char *js, altheon_home_item_t *out, int max) {
             const cJSON *at = cJSON_GetObjectItem(e, "attributes");
             if (!id || !st || !strcmp(st, "unavailable")) continue;
             const char *fn = jstr(at, "friendly_name"); if (!fn) fn = strchr(id, '.') ? strchr(id, '.') + 1 : id;
-            altheon_home_item_t it = { .temp = NAN, .target = NAN };
+            altheon_home_item_t it = { .temp = NAN, .target = NAN, .people = -1 };
             bool take = false;
             if (!strncmp(id, "climate.", 8) || !strncmp(id, "water_heater.", 13)) {
                 it.kind = AH_HEATER; take = true; it.controllable = true;
@@ -64,6 +64,8 @@ int altheon_home_parse(const char *js, altheon_home_item_t *out, int max) {
                 const char *src = jstr(at, "source_type");
                 it.kind = (src && !strncmp(src, "bluetooth", 9)) ? AH_BT : AH_WIFI;   // router / ping = Wi-Fi
                 take = true; it.on = true; it.controllable = false;
+                static const char *const PH[] = { "phone", "iphone", "pixel", "galaxy", "telefon", "cell", "watch", "mobile", NULL };
+                it.phone = (src && !strcmp(src, "gps")) || has_word(id, PH) || has_word(fn, PH);
             }
             if (!take || rank(&it, id) != pass) continue;
             snprintf(it.entity, sizeof it.entity, "%s", id);
@@ -115,9 +117,56 @@ int altheon_home_service(const altheon_home_item_t *it, const char *action, floa
 
 int altheon_home_describe(const altheon_home_item_t *it, char *out, size_t n) {
     static const char *const K[] = { "heater", "light", "switch", "media", "Wi-Fi device", "Bluetooth device" };
-    if (it->kind == AH_HEATER && !isnan(it->target))
-        return snprintf(out, n, "%s (heater): %s, %.1f°C now, set to %.1f°C", it->name, it->on ? "heating" : "off",
-                        isnan(it->temp) ? it->target : it->temp, it->target);
+    if (it->kind == AH_HEATER && !isnan(it->target)) {
+        const char *why = it->mode == 'c' ? ", people in the room: comfort" : it->mode == 'e' ? ", room empty: eco" :
+                          it->mode == 'a' ? ", nobody home: away" : it->mode == 'm' ? ", set by hand (kept 2 h)" : "";
+        int k = snprintf(out, n, "%s (heater): %s, %.1f°C now, set to %.1f°C%s", it->name, it->on ? "heating" : "off",
+                         isnan(it->temp) ? it->target : it->temp, it->target, why);
+        if (it->people >= 0 && k > 0 && (size_t)k < n) k += snprintf(out + k, n - k, ", %d %s in view", it->people, it->people == 1 ? "person" : "people");
+        return k;
+    }
     if (it->kind == AH_WIFI || it->kind == AH_BT) return snprintf(out, n, "%s (%s): connected", it->name, K[it->kind]);
     return snprintf(out, n, "%s (%s): %s", it->name, K[it->kind], it->on ? "on" : "off");
+}
+
+float altheon_heat_target(const altheon_heat_cfg_t *c, long seen, bool home, long manual, float mt, char *mode) {
+    float t; char m;
+    if (manual >= 0 && manual < (long)c->hold_min * 60000L && !isnan(mt)) { t = mt; m = 'm'; }
+    else if (seen >= 0 && seen < (long)c->empty_min * 60000L)          { t = c->comfort; m = 'c'; }
+    else if (home)                                                        { t = c->eco; m = 'e'; }
+    else                                                                  { t = c->away; m = 'a'; }
+    if (t < 7) t = 7;                      // never below frost protection
+    if (t > 30) t = 30;
+    if (mode) *mode = m;
+    return roundf(t * 2) / 2;
+}
+
+// Room names in the 12 languages, so "Living room" matches a camera zone "salotto".
+static const char *const ROOMS[][8] = {
+    { "living", "salotto", "soggiorno", "salon", "wohnzimmer", "σαλόνι", "sala", "гостин" },
+    { "kitchen", "cucina", "cuisine", "cocina", "küche", "κουζίνα", "cozinha", "кухн" },
+    { "bed", "camera", "chambre", "dormitorio", "schlafzimmer", "υπνοδωμάτιο", "quarto", "спальн" },
+    { "bath", "bagno", "salle de bain", "baño", "bad", "μπάνιο", "banheiro", "ванн" },
+    { "office", "studio", "bureau", "oficina", "büro", "γραφείο", "escritório", "кабинет" },
+    { "kid", "bambin", "enfant", "niño", "kinder", "παιδ", "criança", "детск" },
+};
+static int room_of(const char *s) {
+    char low[96]; size_t i = 0;
+    for (; s && s[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)s[i]);
+    low[i] = 0;
+    for (int r = 0; r < (int)(sizeof ROOMS / sizeof ROOMS[0]); r++)
+        for (int w = 0; w < 8 && ROOMS[r][w]; w++) if (strstr(low, ROOMS[r][w])) return r;
+    return -1;
+}
+bool altheon_heat_zone_match(const altheon_home_item_t *h, const char *zone) {
+    if (!h || !zone || !*zone) return false;
+    int a = room_of(h->name), b = room_of(zone);
+    if (a < 0) a = room_of(h->entity);
+    if (a >= 0 && a == b) return true;
+    char lz[32], ln[48]; size_t i;
+    for (i = 0; zone[i] && i < sizeof lz - 1; i++) lz[i] = (char)tolower((unsigned char)zone[i]);
+    lz[i] = 0;
+    for (i = 0; h->name[i] && i < sizeof ln - 1; i++) ln[i] = (char)tolower((unsigned char)h->name[i]);
+    ln[i] = 0;
+    return strstr(ln, lz) || strstr(h->entity, lz);
 }

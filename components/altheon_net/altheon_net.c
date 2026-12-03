@@ -347,6 +347,12 @@ static const char *FORM =
   "<label>Camera service token</label><input name=vision_token type=password autocomplete=off>"
   "<label>Home behind the avatar</label><select name=backdrop><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
   "<label>Take it from camera (id, optional)</label><input name=backdrop_cam placeholder='cam_living'>"
+  "<h2>Heating</h2><small>The heaters follow the people your cameras see: comfort when someone is in the room, "
+  "eco when the room is empty, away when nobody is home. A temperature you set by hand is kept for 2 hours.</small>"
+  "<label>Heating follows people</label><select name=heat_auto><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
+  "<label>Comfort (someone in the room) °C</label><input name=heat_comfort inputmode=decimal placeholder='21'>"
+  "<label>Eco (room empty) °C</label><input name=heat_eco inputmode=decimal placeholder='18'>"
+  "<label>Away (nobody home) °C</label><input name=heat_away inputmode=decimal placeholder='16'>"
   "<h2>Avatars</h2><small>Each character's living face. Any character can wear any skin.</small>"
   "<label>Altheon</label><select name=skin_altheon>" SKIN_OPTS
   "<label>Buddy</label><select name=skin_buddy>" SKIN_OPTS

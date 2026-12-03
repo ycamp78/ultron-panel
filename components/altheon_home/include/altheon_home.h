@@ -23,7 +23,29 @@ typedef struct {
     bool  on;                    // heating / on / connected
     float temp, target;          // heaters: current and set temperature (NAN if unknown)
     bool  controllable;          // can be switched from the panel
+    signed char people;          // heaters: people seen in this room now (-1 = no camera for it)
+    bool  phone;                 // a phone / watch at home (counts as someone at home)
+    char  mode;                  // heaters: 'c' comfort, 'e' eco (room empty), 'a' away, 'm' manual hold, 0 none
 } altheon_home_item_t;
+
+// --- Heating that follows people -------------------------------------------
+// Each heater follows the people the cameras see in its room:
+//   people in the room (or seen in the last empty_min minutes) -> comfort
+//   room empty but someone at home                             -> eco
+//   nobody at home (no one seen, no phone on the Wi-Fi)       -> away
+// A temperature set by hand (tile -/+ or voice) is kept for hold_min minutes.
+typedef struct {
+    bool  on;                    // automatic heating on
+    float comfort, eco, away;    // °C (default 21 / 18 / 16)
+    int   empty_min;             // room counts as empty after this long (default 15)
+    int   hold_min;              // manual temperature kept this long (default 120)
+} altheon_heat_cfg_t;
+// Which temperature a heater should have now, and why ('c','e','a','m').
+// room_seen_ms_ago: last time a person was seen in its room (<0 = never / no camera).
+float altheon_heat_target(const altheon_heat_cfg_t *c, long room_seen_ms_ago, bool anyone_home,
+                          long manual_ms_ago, float manual_target, char *mode);
+// Does a camera zone ("living", "salotto", "kitchen") belong to this heater?
+bool altheon_heat_zone_match(const altheon_home_item_t *heater, const char *zone);
 
 // Parse Home Assistant's /api/states answer: heaters first, then lights,
 // switches, media players and connected wireless devices. Returns the count.

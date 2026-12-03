@@ -33,5 +33,21 @@ int main(void){
   CHECK(altheon_home_service(&evil,"on",NAN,p,sizeof p,&b)<0,"odd entity ids refused");
   char d[112]; altheon_home_describe(c,d,sizeof d); CHECK(strstr(d,"heating") && strstr(d,"21.0"),"described for the agent");
   CHECK(altheon_home_parse("nope",it,24)==0 && altheon_home_parse(NULL,it,24)==0,"broken answer -> nothing");
+  printf("== Heating follows people ==\n");
+  { altheon_heat_cfg_t c={.on=true,.comfort=21,.eco=18,.away=16,.empty_min=15,.hold_min=120}; char m;
+    CHECK(altheon_heat_target(&c,0,true,-1,NAN,&m)==21 && m=='c',"people in the room -> comfort 21");
+    CHECK(altheon_heat_target(&c,10*60000L,true,-1,NAN,&m)==21 && m=='c',"left 10 min ago -> still comfort (no flicker)");
+    CHECK(altheon_heat_target(&c,20*60000L,true,-1,NAN,&m)==18 && m=='e',"room empty 20 min, someone home -> eco 18");
+    CHECK(altheon_heat_target(&c,-1,false,-1,NAN,&m)==16 && m=='a',"nobody home -> away 16");
+    CHECK(altheon_heat_target(&c,0,true,30*60000L,23,&m)==23 && m=='m',"set by hand 30 min ago -> kept");
+    CHECK(altheon_heat_target(&c,0,true,3*3600000L,23,&m)==21 && m=='c',"hand setting expires after 2 h");
+    altheon_heat_cfg_t cold=c; cold.away=3; CHECK(altheon_heat_target(&cold,-1,false,-1,NAN,&m)==7,"never below frost protection 7");
+    altheon_home_item_t lr={.name="Living room",.entity="climate.living_room"}, sal={.name="Salotto",.entity="climate.salotto"}, k={.name="Kitchen",.entity="climate.k"};
+    CHECK(altheon_heat_zone_match(&lr,"living") && altheon_heat_zone_match(&sal,"living") && altheon_heat_zone_match(&lr,"salotto"),"camera zone 'living' = Living room = Salotto");
+    CHECK(!altheon_heat_zone_match(&k,"living") && altheon_heat_zone_match(&k,"cucina") && !altheon_heat_zone_match(&k,""),"kitchen only follows kitchen cameras");
+    lr.kind=AH_HEATER; lr.target=21; lr.temp=19.5; lr.on=true; lr.people=2; lr.mode='c'; char d2[160]; altheon_home_describe(&lr,d2,sizeof d2);
+    CHECK(strstr(d2,"comfort") && strstr(d2,"2 people"),"agent hears why: 2 people, comfort"); }
+  { const char *P="[{\"entity_id\":\"device_tracker.marco_iphone\",\"state\":\"home\",\"attributes\":{\"friendly_name\":\"Marco iPhone\",\"source_type\":\"router\"}},{\"entity_id\":\"device_tracker.tv\",\"state\":\"home\",\"attributes\":{\"friendly_name\":\"Smart TV\",\"source_type\":\"router\"}}]";
+    altheon_home_item_t q[4]; int nq=altheon_home_parse(P,q,4); CHECK(nq==2 && q[0].phone && !q[1].phone,"a phone at home counts as someone home; the TV doesn't"); }
   T_SUMMARY("home");
 }
