@@ -39,7 +39,8 @@ int main(void){
     altheon_avatar_live_step(true,40,40,&t,&f); CHECK(t && f==0,"starts speaking: talk clip from the top");
     for(int i=0;i<40;i++) altheon_avatar_live_step(true,40,40,&t,&f); CHECK(t && f==0,"talk clip loops");
     altheon_avatar_live_step(false,40,40,&t,&f); CHECK(!t && f==0,"stops: back to the idle clip");
-    altheon_avatar_live_step(true,40,0,&t,&f); CHECK(!t,"no talk clip: stays on idle"); }
+    altheon_avatar_live_step(true,40,0,&t,&f); CHECK(!t,"no talk clip: stays on idle");
+    t=true; f=7; altheon_avatar_live_step(false,0,40,&t,&f); CHECK(t && f==0,"no listening clip: holds the first talking frame, mouth still"); }
   { int ni=altheon_avatar_clip_len(pk,L,"live_idle","altheon"), nt=altheon_avatar_clip_len(pk,L,"live_talk","altheon");
     printf("   (pack: altheon idle %d, talk %d frames)\n",ni,nt);
     CHECK(altheon_avatar_clip_len(pk,L,"live_idle","nobody")==0 && altheon_avatar_clip_len(NULL,0,"live_idle","altheon")==0,"no clip = 0 frames, missing pack safe"); }

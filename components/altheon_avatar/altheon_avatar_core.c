@@ -87,7 +87,7 @@ int altheon_avatar_clip_len(const uint8_t *pk, size_t L, const char *clip, const
 
 void altheon_avatar_live_step(bool talking, int idle_len, int talk_len, bool *clip_talk, int *frame) {
     bool want = talking && talk_len > 0;
-    if (!idle_len && talk_len) want = true;
+    if (!want && !idle_len) { *clip_talk = true; *frame = 0; return; }   // no listening clip: hold still
     if (want != *clip_talk) {                    // switch clip: start it from the top
         *clip_talk = want; *frame = 0; return;
     }
