@@ -1,0 +1,19 @@
+<!-- Add these keys to the app's Info.plist. iOS requires declaring the URL
+     schemes you intend to open, and background modes for push/refresh polling. -->
+<key>LSApplicationQueriesSchemes</key>
+<array>
+    <string>whatsapp</string>
+    <string>instagram</string>
+    <string>tel</string>
+    <string>sms</string>
+</array>
+
+<key>UIBackgroundModes</key>
+<array>
+    <string>fetch</string>
+    <string>remote-notification</string>
+</array>
+
+<!-- To wake the bridge promptly, send a silent push (APNs content-available)
+     from your Ultron relay when a command is queued, then call bridge.poll()
+     in the push handler. Polling alone works while the app is foregrounded. -->

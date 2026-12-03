@@ -1,0 +1,6 @@
+## Waveshare's official BSP for ESP32-S3-Touch-LCD-4B (pins, ST7701, GT911,
+## TCA9554, ES8311, ES7210). Pulled automatically on the first build.
+dependencies:
+  idf: ">=5.3"
+  waveshare/esp32_s3_touch_lcd_4b: "^2.0.0"
+  lvgl/lvgl: "~8.3.0"

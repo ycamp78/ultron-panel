@@ -1,0 +1,7 @@
+#pragma once
+#include "esp_err.h"
+typedef const char *esp_event_base_t;
+typedef void (*esp_event_handler_t)(void*,esp_event_base_t,int32_t,void*);
+#define ESP_EVENT_ANY_ID -1
+extern esp_event_base_t IP_EVENT;
+enum{IP_EVENT_STA_GOT_IP,IP_EVENT_STA_LOST_IP};

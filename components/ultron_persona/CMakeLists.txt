@@ -1,0 +1,6 @@
+idf_component_register(
+    SRCS "ultron_persona.c"
+    INCLUDE_DIRS "include"
+    REQUIRES esp_timer
+    # When you wire the real wake-word engine, add: esp-sr
+)

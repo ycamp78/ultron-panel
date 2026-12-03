@@ -1,0 +1,15 @@
+bind: 0.0.0.0
+port: 8099
+process_interval_s: 0.5
+
+cameras:
+  - id: cam_living
+    url: rtsp://user:pass@192.168.1.50/live
+    zone: living
+    care_zone: true        # watch for falls here
+    secured_zone: false
+  - id: cam_door
+    url: rtsp://user:pass@192.168.1.51/live
+    zone: entrance
+    care_zone: false
+    secured_zone: true     # unknown face here -> intruder event

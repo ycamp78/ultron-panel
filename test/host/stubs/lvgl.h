@@ -1,0 +1,41 @@
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+typedef struct _lv_obj_t lv_obj_t; typedef struct _lv_event_t lv_event_t; typedef struct _lv_disp_t lv_disp_t;
+typedef struct _lv_timer_t lv_timer_t; typedef struct { int dummy; } lv_font_t; typedef lv_disp_t lv_display_t;
+typedef struct { uint16_t full; } lv_color_t; typedef int16_t lv_coord_t; typedef uint8_t lv_opa_t;
+typedef void (*lv_event_cb_t)(lv_event_t*);
+typedef void (*lv_timer_cb_t)(lv_timer_t*);
+enum { LV_ALIGN_CENTER, LV_ALIGN_TOP_MID, LV_ALIGN_BOTTOM_MID, LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_RIGHT, LV_ALIGN_LEFT_MID, LV_ALIGN_RIGHT_MID };
+enum { LV_EVENT_ALL, LV_EVENT_CLICKED, LV_EVENT_VALUE_CHANGED, LV_EVENT_PRESSED, LV_EVENT_SHORT_CLICKED, LV_EVENT_LONG_PRESSED };
+enum { LV_LABEL_LONG_WRAP, LV_LABEL_LONG_DOT };
+enum { LV_OBJ_FLAG_HIDDEN=1, LV_OBJ_FLAG_CLICKABLE=2, LV_OBJ_FLAG_SCROLLABLE=16 };
+enum { LV_PART_MAIN=0, LV_PART_INDICATOR=0x20000, LV_PART_KNOB=0x30000 };
+enum { LV_TEXT_ALIGN_CENTER=2, LV_TEXT_ALIGN_LEFT=1 };
+#define LV_RADIUS_CIRCLE 0x7FFF
+#define LV_OPA_COVER 255
+#define LV_OPA_TRANSP 0
+#define LV_SIZE_CONTENT 2001
+#define LV_PCT(x) (x)
+#define LV_STATE_DEFAULT 0
+lv_color_t lv_color_hex(uint32_t); lv_obj_t *lv_scr_act(void); lv_obj_t *lv_obj_create(lv_obj_t*); lv_obj_t *lv_label_create(lv_obj_t*);
+lv_obj_t *lv_arc_create(lv_obj_t*); lv_obj_t *lv_btn_create(lv_obj_t*); lv_obj_t *lv_qrcode_create(lv_obj_t*,lv_coord_t,lv_color_t,lv_color_t);
+lv_obj_t *lv_event_get_target(lv_event_t*); void *lv_event_get_user_data(lv_event_t*);
+lv_timer_t *lv_timer_create(lv_timer_cb_t,uint32_t,void*);
+extern const lv_font_t lv_font_montserrat_14, lv_font_montserrat_16, lv_font_montserrat_20, lv_font_montserrat_24, lv_font_montserrat_28, lv_font_montserrat_32, lv_font_montserrat_48;
+bool lvgl_port_lock(uint32_t); void lvgl_port_unlock(void);
+// image + animation subset (living avatars)
+#define LV_COLOR_16_SWAP 0
+enum { LV_IMG_CF_TRUE_COLOR = 4 };
+#define LV_OPA_50 127
+#define LV_ANIM_REPEAT_INFINITE 0xFFFF
+typedef struct { struct { uint32_t cf:5, always_zero:3, reserved:2, w:11, h:11; } header; uint32_t data_size; const uint8_t *data; } lv_img_dsc_t;
+typedef void (*lv_anim_exec_xcb_t)(void *, int32_t);
+typedef struct { void *var; lv_anim_exec_xcb_t cb; int32_t a, b; uint32_t t; } lv_anim_t;
+typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *);
+int32_t lv_anim_path_ease_in_out(const lv_anim_t *);
+void lv_anim_init(lv_anim_t*); void lv_anim_set_var(lv_anim_t*, void*); void lv_anim_set_exec_cb(lv_anim_t*, lv_anim_exec_xcb_t);
+void lv_anim_set_values(lv_anim_t*, int32_t, int32_t); void lv_anim_set_time(lv_anim_t*, uint32_t); void lv_anim_set_playback_time(lv_anim_t*, uint32_t);
+void lv_anim_set_repeat_count(lv_anim_t*, uint16_t); void lv_anim_set_path_cb(lv_anim_t*, lv_anim_path_cb_t); void *lv_anim_start(const lv_anim_t*);
+lv_obj_t *lv_img_create(lv_obj_t*); void lv_img_set_src(lv_obj_t*, const void*); void lv_img_set_zoom(lv_obj_t*, uint16_t);
+void lv_img_cache_invalidate_src(const void*); void lv_obj_center(lv_obj_t*); uint32_t lv_tick_get(void);

@@ -1,0 +1,4 @@
+pyyaml>=6.0
+opencv-python>=4.8
+numpy>=1.24
+face_recognition>=1.3   # pulls in dlib; needs cmake + a C++ toolchain to build

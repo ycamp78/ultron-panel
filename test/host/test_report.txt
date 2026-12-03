@@ -1,0 +1,22 @@
+### 1. Compile check: all firmware C sources vs ESP-IDF stub headers
+   28 files, 0 errors, 0 cross-component API mismatches
+### 2. Persona + languages (incl. automatic language)
+persona: 62 passed, 0 failed
+### 3. Network auto-switch + free hotspot fallback
+net: 15 passed, 0 failed
+### 4. Voice tools from main.c
+tools: 18 passed, 0 failed
+### 5. Career assistant (profile, job search, CV rules)
+career: 21 passed, 0 failed
+### 5b. Settings store + setup page
+config: 14 passed, 0 failed
+### 6. Emergency: region policy + 10-person circle + assisted calls
+emergency: 33 passed, 0 failed
+### 7. Relay server (live HTTP)
+relay: 48 passed, 0 failed
+### 8. Python services syntax
+   OK home_agent.py
+   OK relay.py
+   OK vision_service.py
+
+ALL SUITES PASSED

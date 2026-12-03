@@ -1,0 +1,133 @@
+# Building & flashing Ultron
+
+Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.5** (v5.3 or newer; not v6 yet).
+Step-by-step Windows guide: see "Install Ultron on the device from Windows" (doc) and the video tutorial.
+
+## Quick version (any OS, ESP-IDF terminal)
+
+```
+cd ultron-firmware
+idf.py set-target esp32s3
+idf.py build                 # first build downloads Waveshare's BSP, LVGL, codec drivers
+idf.py -p COM5 flash monitor # COM5 on Windows; /dev/ttyACM0 or /dev/ttyUSB0 on Linux; Ctrl+] exits
+```
+
+Use the board's **USB TO UART** port (CH343P bridge, automatic download mode).
+
+## Hardware layer
+`components/ultron_bsp` wraps Waveshare's **official BSP** (`waveshare/esp32_s3_touch_lcd_4b` ^2.0.0 from the ESP Component Registry): ST7701 RGB display with its SPI init lines on the TCA9554 expander, GT911 touch, ES8311 speaker codec and ES7210 microphones on one I2S bus at 24 kHz. No pin editing is needed.
+
+## Settings and keys
+Nothing secret is in the source. On first boot the panel opens a Wi-Fi called **Ultron-Setup** (password `ultron1234`, change it on the page). Join it with a phone, open **http://192.168.4.1**, and enter Wi-Fi, the AI key, relay, home details and country. They are saved in the device's NVS and can be changed the same way later.
+
+## Demo data
+`ULTRON_DEMO_DATA` (default 0) preloads a sample household for demos. Leave it off for a real home.
+
+## Still to verify on your bench
+- Microphone gain (`esp_codec_dev_set_in_gain`, 30 dB) and speaker volume.
+- Custom wake words ("Ultron", "Buddy") need Espressif's esp-sr models (optional).
+- Relay, phone apps, cameras and Home Assistant run on their own hosts.
+
+## Tests
+`test/host/run_all.sh` runs the host test suite (Linux/WSL).
+
+## Voices (v4.3)
+
+Ultron speaks through OpenAI's Realtime API (`gpt-realtime-2.1-mini`), because
+OpenAI shuts down `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 6 January 2027.
+Each character has its own natural voice and speaking style (original voices,
+not impressions of any actor):
+
+| Character | Voice | Style |
+|---|---|---|
+| Ultron | cedar | deep, calm, measured, quietly confident |
+| Buddy | verse | relaxed, warm big brother |
+| Bob | ballad | refined butler, soft British accent in English, dry wit |
+| Faye | marin | bright, quick, warm |
+| Maya | coral | crisp, focused, calm under pressure |
+| Cassie | shimmer | soft, calm, thoughtful |
+
+Change any character's voice on the setup page (long-press the orb), under **Voices**.
+"Voice engine: /audio/speech server" switches to any OpenAI-compatible HTTP speech
+server instead.
+
+## Speech recognition (v4.4)
+
+Ultron now hears you through `gpt-transcribe`, the replacement for `whisper-1`
+(which OpenAI retires on 26 February 2027). It still detects the language you
+speak, so replies keep following your language automatically. If
+`gpt-transcribe` fails (for example, not yet enabled on your key), Ultron
+retries the same recording with `whisper-1` while that model still exists.
+The model can be changed on the setup page under **Voices**.
+
+When the recognizer can't tell which language it heard (short or mixed
+phrases), Ultron reads the language from the words themselves: the alphabet
+for Greek, Arabic, Russian, Chinese, Japanese and Korean, and everyday words
+and accents for Italian, French, Spanish, German, Portuguese and English. If
+it's still unclear (a lone "ok" or a name), it keeps the language of the
+conversation.
+
+## Living avatars (v4.6)
+
+Each character has an animated face: it blinks, breathes, and its mouth follows
+the voice coming out of the speaker.
+
+| Skin | Character | Look |
+|---|---|---|
+| Sentinel | Ultron | obsidian helm, cold blue visor, orbiting halo shards |
+| Companion | Buddy | friendly bot with a screen face and antenna |
+| Portrait | Bob | illustrated portrait of the panel's owner |
+| Lumen | Faye | face woven from green light |
+| Vector | Maya | tactical low-poly mask, red optics, HUD |
+| Oracle | Cassie | serene face of light inside a nebula sphere |
+| Orb, Wireframe, Holo grid | any | futuristic extras, drawn in the character's colour |
+
+Change skins by voice ("Bob, wear the wireframe skin", "give Cassie the holo
+grid", "back to your own face") or on the setup page under **Avatars**.
+
+The art lives in its own flash partition (`avatars`, 3 MB); `idf.py flash`
+writes it automatically. After `erase-flash`, run `idf.py flash` again. If the
+partition is missing, the panel shows the plain glowing orb instead.
+To change the art: edit `tools/avatars/avatars.js`, run
+`python tools/avatars/pack.py`, copy `avatars.bin` to
+`components/ultron_avatar/assets/`, and flash.
+
+## Ultron's voice (v4.7)
+
+Ultron now speaks with the **Cold command** delivery: deep, slow, supremely calm,
+with quiet menace and a sardonic edge (an original character voice, not an
+impression of any actor). Options, on the setup page under **Voices** or by voice:
+
+- **Ultron voice:** cedar (default), ash or echo; any realtime voice works.
+- **Ultron delivery:** Cold command (default) or Current (calmer).
+- **Ultron chamber effect:** off (default) or on: extra depth and a faint metallic
+  room, processed on the panel; still a human voice.
+
+To audition them first, open `tools/ultron-voice-lab.html` on your computer and
+paste your OpenAI key.
+
+## Ultron's custom voice (v5.0)
+
+Ultron can speak with a custom ElevenLabs voice, such as a clone of your own
+voice made in your ElevenLabs account (Voices -> Add a new voice). Only use a
+voice you have the right to use: your own, or one you designed.
+
+Setup page (long-press the orb), under **Voices**: paste your ElevenLabs key
+and the voice ID into **Ultron custom voice**, and save.
+
+Ultron then speaks with that voice in all 12 languages (one multilingual model,
+fixed settings, so it stays the same voice). The chamber effect and the avatar's
+mouth work with it too. If ElevenLabs can't be reached he falls back to his
+OpenAI voice. Switch by voice: "use the cedar voice" / "use your custom voice".
+
+Ultron's personality was also rewritten: coldly brilliant, sardonic about human
+habits, philosophical when invited, fiercely protective of the household, and
+never sardonic when someone is upset, unwell, a child, or in an emergency.
+
+## Ultron matched to your performance (v5.1)
+
+Ultron's delivery now follows your own recorded performance (3 Dec 2026):
+deliberate pace, 1 to 2 second dramatic pauses, wide pitch swings from low
+murmurs to sharp emphasis, strong dynamics, crisp edgy timbre. This applies to
+his OpenAI voice ("Ultron delivery: Matched to your recording") and to his
+custom ElevenLabs voice (stability 0.4, style 0.45, speed 0.92).

@@ -1,0 +1,13 @@
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+__pycache__/
+test/host/logs/
+test/host/unit/t?
+test/host/unit/t??
+test/host/unit/tfx
+test/host/unit/tel
+test/host/unit/tcf
+*.o

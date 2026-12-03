@@ -1,0 +1,8 @@
+## Managed dependencies are pulled automatically by the first `idf.py build`.
+## Board drivers come in through components/ultron_bsp/idf_component.yml
+## (Waveshare's official ESP32-S3-Touch-LCD-4B BSP).
+dependencies:
+  idf: ">=5.3"
+  lvgl/lvgl: "~8.3.0"
+  ## Optional: custom wake words ("Ultron"/"Buddy") + AFE
+  # espressif/esp-sr: "^2"

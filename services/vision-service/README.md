@@ -1,0 +1,36 @@
+# Ultron vision service
+
+The face-recognition / fall-detection brain for the cameras. Runs **off the ESP32** — on a mini-PC, NAS, or Raspberry Pi 4/5 — because the board can't decode RTSP and run recognition. It watches *your own* cameras and tells Ultron who's present and when something's wrong.
+
+## What it does
+
+- **Presence** — recognizes enrolled household members → posts `{"type":"presence","person_id":...}`. Ultron adapts its persona to who's there.
+- **Intruder** — an unknown face in a `secured_zone` → `INTRUDER` event.
+- **Fall** — a rough heuristic in `care_zone` → `FALL` event. **Placeholder** — swap in a pose model (MoveNet/BlazePose) for real use.
+- **Enrollment** — `/enroll` captures a face from a camera and learns it (the firmware's "introduce" flow calls this).
+
+## Run
+
+```bash
+pip install -r requirements.txt            # dlib needs cmake + a C++ toolchain
+export ULTRON_VISION_TOKEN=some-secret
+python vision_service.py                   # reads config.yaml
+```
+
+## API (firmware polls these)
+
+| Method | Path | Body / result |
+|--------|------|---------------|
+| GET | `/events` | `{"events":[...]}` — drains the queue |
+| POST | `/enroll` | `{"person_id":"sara","camera":"cam_living"}` → learns the face |
+| GET | `/health` | `{"ok":true,"cv":true}` |
+
+All require `Authorization: Bearer <ULTRON_VISION_TOKEN>`.
+
+Event objects match the firmware enum (`0 FALL, 1 MEDICAL, 2 INTRUDER, 3 DISTRESS, 4 ASSISTANCE`), plus `{"type":"presence",...}`. The firmware's `ultron_detector_server` adapter polls `/events`, forwards safety events into `ultron_vision` (which debounces) and presence into `ultron_persona_set_speaker`.
+
+## Scope & honesty
+
+- **Your own cameras only.** It connects to the RTSP URLs you configure — nothing is discovered or scraped.
+- The **fall heuristic is intentionally simple**; treat it as a prompt to look, not a guarantee. For anything safety-critical use a proper pose/fall model and keep a human in the loop (the firmware already does: verify → caregiver → emergency).
+- Face embeddings live in `gallery.pkl` on your own machine. Protect it; it's biometric data.

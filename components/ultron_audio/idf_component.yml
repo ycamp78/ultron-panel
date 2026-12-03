@@ -1,0 +1,4 @@
+## Realtime voices (OpenAI gpt-realtime-2.1-mini) need a WebSocket client.
+dependencies:
+  idf: ">=5.3"
+  espressif/esp_websocket_client: "^1.4"
