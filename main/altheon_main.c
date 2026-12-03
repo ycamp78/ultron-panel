@@ -230,6 +230,10 @@ static int tool_set_skin(const char *args,char *out,size_t n,void *u){
 }
 static const altheon_persona_style_t *s_style;   // last applied style (defined with apply_voice)
 static void apply_voice(const altheon_persona_style_t *s);
+// The owner's own cloned voice in ElevenLabs ("Altheon"). A voice ID is not a
+// secret; the ElevenLabs key is still entered only on the setup page (NVS).
+// Another ID typed on the setup page overrides this.
+#define ALTHEON_DEFAULT_EL_VOICE "JItBv0c3SHGKxlTNEGSy"
 static bool ci_has(const char *h, const char *n){            // case-insensitive "contains" (portable)
     size_t L=strlen(n);
     for (; *h; h++) if (!strncasecmp(h,n,L)) return true;
@@ -248,7 +252,7 @@ static int tool_set_voice(const char *args,char *out,size_t n,void *u){
     bool to_designed = voice && (ci_has(voice,"custom")||ci_has(voice,"design")||ci_has(voice,"eleven")||ci_has(voice,"own")||ci_has(voice,"original"));
     if (to_designed) {
         if (p!=ALTHEON_PERSONA_ALTHEON) err="only Altheon has a custom voice";
-        else if (!altheon_config_get("el_voice","")[0] || !altheon_config_get("el_key","")[0]) err="no custom voice yet: add the ElevenLabs key and voice ID on the setup page";
+        else if (!altheon_config_get("el_voice",ALTHEON_DEFAULT_EL_VOICE)[0] || !altheon_config_get("el_key","")[0]) err="no custom voice yet: add the ElevenLabs key on the setup page";
         else { altheon_config_set("altheon_engine","designed"); changed++; }
         voice=NULL;
     }
@@ -318,7 +322,7 @@ static void apply_voice(const altheon_persona_style_t *s){
     altheon_audio_set_voice_style(v, style);
     altheon_audio_set_fx(p == ALTHEON_PERSONA_ALTHEON && !strcmp(altheon_config_get("fx_altheon", "off"), "on"));
     // Altheon's custom voice (ElevenLabs voice ID), unless switched back to OpenAI.
-    const char *elv = altheon_config_get("el_voice", "");
+    const char *elv = altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE);
     bool designed = p == ALTHEON_PERSONA_ALTHEON && elv[0] &&
                     strcmp(altheon_config_get("altheon_engine", "designed"), "openai") != 0;
     altheon_audio_set_designed_voice(designed ? altheon_config_get("el_key", "") : NULL, designed ? elv : NULL);

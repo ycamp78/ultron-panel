@@ -314,7 +314,7 @@ static const char *FORM =
   "<option value=realtime>OpenAI Realtime (recommended)</option><option value=speech>/audio/speech server</option></select>"
   "<label>Altheon</label><select name=voice_altheon>" VOICE_OPTS
   "<label>ElevenLabs key (for Altheon's custom voice, optional)</label><input name=el_key type=password autocomplete=off placeholder='sk_...'>"
-  "<label>Altheon custom voice (ElevenLabs voice ID)</label><input name=el_voice autocomplete=off placeholder='your voice ID from ElevenLabs'>"
+  "<label>Altheon custom voice (ElevenLabs voice ID)</label><input name=el_voice autocomplete=off placeholder='default: your Altheon voice (JItBv0c3SHGKxlTNEGSy)'>"
   "<label>Altheon speaks with</label><select name=altheon_engine><option value=''>keep current</option><option value=designed>His custom voice (ElevenLabs)</option><option value=openai>The OpenAI voice chosen above</option></select>"
   "<label>Altheon delivery</label><select name=altheon_style><option value=''>keep current</option><option value=cold>Matched to your recording</option><option value=current>Current (calmer)</option></select>"
   "<label>Altheon chamber effect</label><select name=fx_altheon><option value=''>keep current</option><option value=off>Off</option><option value=on>On (depth + faint metallic room)</option></select>"

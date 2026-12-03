@@ -112,8 +112,10 @@ Altheon can speak with a custom ElevenLabs voice, such as a clone of your own
 voice made in your ElevenLabs account (Voices -> Add a new voice). Only use a
 voice you have the right to use: your own, or one you designed.
 
-Setup page (long-press the orb), under **Voices**: paste your ElevenLabs key
-and the voice ID into **Altheon custom voice**, and save.
+The owner's cloned voice "Altheon" (ElevenLabs voice ID `JItBv0c3SHGKxlTNEGSy`) is built in
+as the default. Setup page (hold the avatar 2 s), under **Voices**: paste your
+ElevenLabs key and save. Another voice ID typed into **Altheon custom voice**
+overrides the default.
 
 Altheon then speaks with that voice in all 12 languages (one multilingual model,
 fixed settings, so it stays the same voice). The chamber effect and the avatar's
