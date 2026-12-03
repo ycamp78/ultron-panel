@@ -12,7 +12,8 @@
 //            character of the same gender, so no two characters sound alike
 //   "openai" the character's OpenAI voice
 //   <id>     one fixed voice, e.g. one of "My voices", in every language
-// Altheon keeps his own custom voice (el_voice) unless set otherwise.
+// Altheon keeps his own custom voice (el_voice) and Bob his ("bob", made by the
+// owner) unless set otherwise.
 #pragma once
 #include <stddef.h>
 #ifdef __cplusplus
@@ -25,6 +26,7 @@ extern "C" {
   G("My voices") \
   V("*", 'm', "Altheon (your voice)", "JItBv0c3SHGKxlTNEGSy") \
   V("*", 'f', "Denisa", "I4sNkypeJT2BEJ9vU2QH") \
+  V("*", 'm', "Bob (your voice)", "4x9rHVmxhXN4vFcpLFYv") \
   G("Italiano") \
   V("it", 'm', "MarcoTrox", "W71zT1VwIFFx3mMGH2uZ") \
   V("it", 'm', "GianP", "SpoXt7BywHwFLisCTpQ3") \

@@ -215,3 +215,10 @@ Cameras are matched to heaters by room name in the 12 languages (camera zone
 "living" = "Living room" = "Salotto"). Temperatures and on/off: setup page,
 **Heating**. The home-page tile shows the room temperature, the set point, how
 many people are in the room and why (comfort / eco / away / manual).
+
+## Bob's own voice (v5.7)
+
+Bob now speaks with the owner's own ElevenLabs voice "bob" (voice ID
+`4x9rHVmxhXN4vFcpLFYv`) in all 12 languages, like Altheon. To go back to a
+native voice per language: setup page, ElevenLabs voices, Bob, "Native voice
+for each language", or say "Bob, use native voices".

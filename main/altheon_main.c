@@ -451,6 +451,7 @@ static int tool_set_skin(const char *args,char *out,size_t n,void *u){
 // secret; the ElevenLabs key is still entered only on the setup page (NVS).
 // Another ID typed on the setup page overrides this.
 #define ALTHEON_DEFAULT_EL_VOICE "JItBv0c3SHGKxlTNEGSy"
+#define ALTHEON_DEFAULT_BOB_VOICE "4x9rHVmxhXN4vFcpLFYv"   // the owner's own "bob" voice (ElevenLabs)
 static bool ci_has(const char *h, const char *n){            // case-insensitive "contains" (portable)
     size_t L=strlen(n);
     for (; *h; h++) if (!strncasecmp(h,n,L)) return true;
@@ -554,7 +555,7 @@ static const char *el_voice_for(altheon_persona_id_t p) {
         set = altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE);
     } else {
         char key[16]; snprintf(key, sizeof key, "el_%s", PID[p]);
-        set = altheon_config_get(key, "auto");
+        set = altheon_config_get(key, p == ALTHEON_PERSONA_BOB ? ALTHEON_DEFAULT_BOB_VOICE : "auto");
     }
     if (!set[0] || !strcmp(set, "openai")) return NULL;
     if (strcmp(set, "auto")) return altheon_voices_find(set);
