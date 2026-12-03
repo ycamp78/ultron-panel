@@ -26,27 +26,27 @@ def feather(w, h, cxx, cyy, rx, ry, soft):
 def blink(a):
     a = a.copy(); H, W = a.shape[:2]
     for (x, y) in (E1, E2):
-        rx, ry = EW*.62, EW*.36
+        rx, ry = EW*.52, EW*.27
         # eyelid skin: the band just above the eye, stretched down over it
-        y0 = int(y - ry*2.0); y1 = int(y - ry*1.05)
+        y0 = int(y - ry*2.6); y1 = int(y - ry*1.15)
         x0, x1 = int(x - rx*1.2), int(x + rx*1.2)
         band = a[y0:y1, x0:x1]
-        lid = np.asarray(Image.fromarray(band.astype(np.uint8)).resize((x1-x0, int(ry*2.6)), Image.BICUBIC)).astype(np.float32)
+        lid = np.asarray(Image.fromarray(band.astype(np.uint8)).resize((x1-x0, int(ry*2.6)), Image.BICUBIC)).astype(np.float32)*0.93
         ly0 = int(y - ry*1.3)
-        m = feather(x1-x0, lid.shape[0], (x1-x0)/2, ry*1.3, rx*1.05, ry*1.25, .35)[..., None]
+        m = feather(x1-x0, lid.shape[0], (x1-x0)/2, ry*1.35, rx*1.0, ry*1.05, .22)[..., None]
         reg = a[ly0:ly0+lid.shape[0], x0:x1]
-        a[ly0:ly0+lid.shape[0], x0:x1] = reg*(1-m) + lid*m*0.97
+        a[ly0:ly0+lid.shape[0], x0:x1] = reg*(1-m) + lid*m
         # lash line where the lids meet
         L = Image.new("L", (W, H), 0); d = ImageDraw.Draw(L)
-        d.arc((x-rx*.95, y-ry*1.1, x+rx*.95, y+ry*.9), 15, 165, fill=255, width=max(2, int(ry*.28)))
-        L = np.asarray(L.filter(ImageFilter.GaussianBlur(ry*.12))).astype(np.float32)[..., None]/255*.75
+        d.arc((x-rx*.92, y-ry*1.0, x+rx*.92, y+ry*.55), 15, 165, fill=255, width=max(2, int(ry*.22)))
+        L = np.asarray(L.filter(ImageFilter.GaussianBlur(max(.8, ry*.07)))).astype(np.float32)[..., None]/255*.85
         a = a*(1-L) + np.array([35, 25, 22], np.float32)*L
     return a
 
 def mouth(a, amt):
     H, W = a.shape[:2]; a = a.copy()
     x, y = M; half = MW/2
-    open_px = amt * MW * .32
+    open_px = amt * MW * .24
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     across = np.clip(1 - ((xx-x)/(half*1.05))**2, 0, 1) ** .7           # strongest in the middle
     below = yy > y
@@ -58,10 +58,10 @@ def mouth(a, amt):
     # mouth interior where pixels were pulled from above the lip line
     gap = below & (yy - y < open_px*across) & (across > 0)
     t = np.clip((yy - y)/np.maximum(open_px*across, 1), 0, 1)
-    inner = np.stack([60-25*t, 22-10*t, 24-10*t], -1)
+    inner = np.stack([48-30*t, 18-10*t, 18-10*t], -1)
     if amt > .5:                                                          # upper teeth for a wider mouth
-        teeth = (t < .22) & (np.abs(xx-x) < half*.55)
-        inner = np.where(teeth[..., None], np.array([205, 195, 185], np.float32), inner)
+        tw = np.clip(1 - t/.2, 0, 1) * np.clip(1 - (np.abs(xx-x)/(half*.6))**2, 0, 1) * .55
+        inner = inner*(1-tw[..., None]) + np.array([175, 165, 155], np.float32)*tw[..., None]
     g = gap.astype(np.float32)
     g = np.asarray(Image.fromarray((g*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(1, MW*.02)))).astype(np.float32)[..., None]/255
     return a2*(1-g) + inner*g
