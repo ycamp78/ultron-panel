@@ -87,7 +87,7 @@ static void apply_emergency(const char *phase, int secs) {
     lv_label_set_text(s_emg_title, title);
 
     if (secs > 0) {
-        char b[8]; snprintf(b, sizeof(b), "%d", secs);
+        char b[12]; snprintf(b, sizeof(b), "%d", secs);
         lv_label_set_text(s_emg_secs, b);
         lv_arc_set_value(s_emg_arc, secs);
         lv_obj_clear_flag(s_emg_arc, LV_OBJ_FLAG_HIDDEN);
