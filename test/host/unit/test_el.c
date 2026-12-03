@@ -1,13 +1,13 @@
-// Ultron custom voice (ElevenLabs): request building + settings.
+// Altheon custom voice (ElevenLabs): request building + settings.
 #include "fakes.h"
-#include "../../../components/ultron_audio/ultron_el.c"
+#include "../../../components/altheon_audio/altheon_el.c"
 int main(void){
   printf("== Custom voice (ElevenLabs) ==\n");
   char u[200];
-  CHECK(!ultron_el_url(u,sizeof u,"AbC123xyz0QwErTy") && !strcmp(u,"https://api.elevenlabs.io/v1/text-to-speech/AbC123xyz0QwErTy/stream?output_format=pcm_24000"),"streaming URL, raw PCM 24 kHz (matches the speaker)");
-  CHECK(ultron_el_url(u,sizeof u,"short")<0 && ultron_el_url(u,sizeof u,"abc/../../v1/user")<0 && ultron_el_url(u,sizeof u,"AbC123xyz0?x=1")<0,"bad or injected voice IDs refused");
-  CHECK(ultron_el_url(u,20,"AbC123xyz0QwErTy")<0,"tiny buffer refused");
-  char *b=ultron_el_body("Buonasera. \"Ogni\" porta è chiusa.\n☾");
+  CHECK(!altheon_el_url(u,sizeof u,"AbC123xyz0QwErTy") && !strcmp(u,"https://api.elevenlabs.io/v1/text-to-speech/AbC123xyz0QwErTy/stream?output_format=pcm_24000"),"streaming URL, raw PCM 24 kHz (matches the speaker)");
+  CHECK(altheon_el_url(u,sizeof u,"short")<0 && altheon_el_url(u,sizeof u,"abc/../../v1/user")<0 && altheon_el_url(u,sizeof u,"AbC123xyz0?x=1")<0,"bad or injected voice IDs refused");
+  CHECK(altheon_el_url(u,20,"AbC123xyz0QwErTy")<0,"tiny buffer refused");
+  char *b=altheon_el_body("Buonasera. \"Ogni\" porta è chiusa.\n☾");
   cJSON *j=cJSON_Parse(b);
   CHECK(j && !strcmp(cJSON_GetObjectItem(j,"text")->valuestring,"Buonasera. \"Ogni\" porta è chiusa.\n☾"),"text with quotes, accents, newline and symbols kept intact");
   CHECK(!strcmp(cJSON_GetObjectItem(j,"model_id")->valuestring,"eleven_multilingual_v2") && !cJSON_GetObjectItem(j,"language_code"),"one multilingual model, no per-language switch: same voice in every language");

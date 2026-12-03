@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install Ultron</title>
+<title>Install Altheon</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
 <style>
 /* VOICE: calm, one task, no jargon
    IDEA: the panel's own screen: dark glass, blue light
    PICTURE: the big Install button inside a glowing ring
-   COLOUR and TYPE: near-black, Ultron blue, white; Figtree
+   COLOUR and TYPE: near-black, Altheon blue, white; Figtree
    LAYOUT: title, the button, three numbered steps, Windows download below */
 :root{--bg:#06080c;--ink:#eef2f7;--dim:#95a1b2;--acc:#3d7bff;--line:#1e2633}
 *{box-sizing:border-box;min-width:0}
@@ -29,7 +29,7 @@ a{color:#8fb4ff}
 .warn{border-color:#6b3a2a;background:#1a0f0b}
 .v{color:var(--dim);font-size:14px;text-align:center;margin-top:26px}
 </style></head><body><main>
-<h1>Install Ultron</h1>
+<h1>Install Altheon</h1>
 <p class="sub">Plug the panel into this computer and click the button.</p>
 
 <div class="ring">
@@ -43,25 +43,25 @@ a{color:#8fb4ff}
 <ol>
   <li><b>Plug in the panel</b> with a USB-C data cable, into the port marked <b>USB TO UART</b>.</li>
   <li><b>Click Install firmware</b>, pick the port that says <b>USB-Enhanced-SERIAL CH343</b> (or USB Serial), then <b>Install</b>. It takes about 2 minutes. Your settings are kept.</li>
-  <li><b>When it restarts</b>, join the Wi-Fi <b>Ultron-Setup</b> on your phone and fill in the setup page (it opens by itself, or go to 192.168.4.1).</li>
+  <li><b>When it restarts</b>, join the Wi-Fi <b>Altheon-Setup</b> on your phone and fill in the setup page (it opens by itself, or go to 192.168.4.1).</li>
 </ol>
 
 <div class="card">
   <h2>Prefer a Windows download?</h2>
-  <p>Download, unzip, plug in the panel, double-click <b>Install Ultron</b>.</p>
+  <p>Download, unzip, plug in the panel, double-click <b>Install Altheon</b>.</p>
   <a class="btn" id="win" href="#" style="display:inline-block;font-size:18px;text-decoration:none">Download Windows installer</a>
 </div>
 <div class="card">
   <h2>No port shows up?</h2>
   <p>Try another cable (some only charge) and the other USB port on the computer. On older Windows, install the <a href="https://www.wch-ic.com/downloads/CH343SER_ZIP.html">CH343 USB driver</a>, then try again. Still nothing: hold <b>BOOT</b>, tap <b>RESET</b>, release <b>BOOT</b>, and click Install again.</p>
 </div>
-<p class="v">Ultron firmware {{VERSION}}</p>
+<p class="v">Altheon firmware {{VERSION}}</p>
 </main>
 <script>
 { // Windows installer link on this site's GitHub Releases page
   const owner=location.hostname.split('.')[0], repo=location.pathname.split('/').filter(Boolean)[0]||'';
   const a=document.getElementById('win');
-  if(location.hostname.endsWith('github.io')&&repo) a.href=`https://github.com/${owner}/${repo}/releases/latest/download/Ultron-Windows-Installer.zip`;
+  if(location.hostname.endsWith('github.io')&&repo) a.href=`https://github.com/${owner}/${repo}/releases/latest/download/Altheon-Windows-Installer.zip`;
   else a.removeAttribute('href');
 }
 </script></body></html>

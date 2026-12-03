@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Ultron relay — the small cloud hub that ties everything together so Ultron works
+Altheon relay — the small cloud hub that ties everything together so Altheon works
 from anywhere (hotspot, hotel) with no port-forwarding.
 
 It brokers between three kinds of client, all of which connect OUTBOUND to it:
-  * the Ultron device  (ultron_net long-polls /poll, posts results)
+  * the Altheon device  (altheon_net long-polls /poll, posts results)
   * the phone bridges  (pair, pull /commands, relay /incoming)
   * the home-agent      (long-polls /home/poll, runs LAN commands, posts results)
 
@@ -29,18 +29,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 # --- config (env/secret in production) --------------------------------------
-DEVICE_TOKEN = os.environ.get("ULTRON_DEVICE_TOKEN", "device-token")
-HOME_TOKEN   = os.environ.get("ULTRON_HOME_TOKEN", "home-token")
-ADMIN_TOKEN  = os.environ.get("ULTRON_ADMIN_TOKEN", "admin-token")
-PORT         = int(os.environ.get("ULTRON_RELAY_PORT", "8080"))
+DEVICE_TOKEN = os.environ.get("ALTHEON_DEVICE_TOKEN", "device-token")
+HOME_TOKEN   = os.environ.get("ALTHEON_HOME_TOKEN", "home-token")
+ADMIN_TOKEN  = os.environ.get("ALTHEON_ADMIN_TOKEN", "admin-token")
+PORT         = int(os.environ.get("ALTHEON_RELAY_PORT", "8080"))
 
 # Emergency circle telephony (Twilio-compatible REST). Unset -> dry-run mode:
 # calls/SMS are recorded in CIRCLE_LOG instead of placed (for tests/demos).
 TW_SID       = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TW_TOKEN     = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TW_FROM      = os.environ.get("TWILIO_FROM_NUMBER", "")
-PUBLIC_URL   = os.environ.get("ULTRON_PUBLIC_URL", "https://relay.yourdomain.com")
-CIRCLE_KEY   = os.environ.get("ULTRON_CIRCLE_KEY", secrets.token_urlsafe(16))  # guards TwiML webhooks
+PUBLIC_URL   = os.environ.get("ALTHEON_PUBLIC_URL", "https://relay.yourdomain.com")
+CIRCLE_KEY   = os.environ.get("ALTHEON_CIRCLE_KEY", secrets.token_urlsafe(16))  # guards TwiML webhooks
 MAX_CIRCLE   = 10
 # Short emergency codes in every supported region: the circle may never dial them.
 EMERGENCY_CODES = {"112", "911", "999", "000", "110", "119", "120", "122", "118", "113", "115",
@@ -49,16 +49,16 @@ EMERGENCY_CODES = {"112", "911", "999", "000", "110", "119", "120", "122", "118"
 
 # Circle call modes:
 #   conference  — everyone dialed at once into one phone conference (default)
-#   individual  — everyone dialed at once, each on a PRIVATE call with Ultron's AI
-#   whatsapp    — each person gets a private WhatsApp chat with Ultron (buttons + AI replies)
+#   individual  — everyone dialed at once, each on a PRIVATE call with Altheon's AI
+#   whatsapp    — each person gets a private WhatsApp chat with Altheon (buttons + AI replies)
 #   zoom        — an instant Zoom meeting; link (and US phone call-out) sent to each person
 CIRCLE_MODES = ("conference", "individual", "whatsapp", "zoom")
-LLM_URL      = os.environ.get("ULTRON_LLM_URL", "")          # OpenAI-compatible /chat/completions
-LLM_KEY      = os.environ.get("ULTRON_LLM_KEY", "")
-LLM_MODEL    = os.environ.get("ULTRON_LLM_MODEL", "gpt-4o-mini")
+LLM_URL      = os.environ.get("ALTHEON_LLM_URL", "")          # OpenAI-compatible /chat/completions
+LLM_KEY      = os.environ.get("ALTHEON_LLM_KEY", "")
+LLM_MODEL    = os.environ.get("ALTHEON_LLM_MODEL", "gpt-4o-mini")
 WA_TOKEN     = os.environ.get("WHATSAPP_TOKEN", "")          # WhatsApp Cloud API
 WA_PHONE_ID  = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
-WA_TEMPLATE  = os.environ.get("WHATSAPP_ALERT_TEMPLATE", "ultron_emergency_alert")
+WA_TEMPLATE  = os.environ.get("WHATSAPP_ALERT_TEMPLATE", "altheon_emergency_alert")
 WA_VERIFY    = os.environ.get("WHATSAPP_VERIFY_TOKEN", secrets.token_urlsafe(12))
 WA_SECRET    = os.environ.get("WHATSAPP_APP_SECRET", "")     # verifies webhook signatures
 ZOOM_ACCOUNT = os.environ.get("ZOOM_ACCOUNT_ID", "")         # Server-to-Server OAuth app
@@ -70,11 +70,11 @@ MAX_TURNS    = 8                                             # private AI exchan
 # Job search (Adzuna-compatible). Unset -> /jobs answers 503 "not configured".
 JOBS_APP_ID  = os.environ.get("ADZUNA_APP_ID", "")
 JOBS_APP_KEY = os.environ.get("ADZUNA_APP_KEY", "")
-JOBS_COUNTRY = os.environ.get("ULTRON_JOBS_COUNTRY", "it")
+JOBS_COUNTRY = os.environ.get("ALTHEON_JOBS_COUNTRY", "it")
 
 # --- state (in-memory; replace with Redis for real use) ----------------------
 phone_cmds   = defaultdict(deque)   # device_id -> commands for the phone bridge
-device_inbox = deque()              # commands pushed to the Ultron device
+device_inbox = deque()              # commands pushed to the Altheon device
 home_inbox   = deque()             # commands for the home-agent
 results      = deque(maxlen=500)    # results posted back (device/home)
 incoming     = deque(maxlen=500)    # inbound messages relayed from phones
@@ -139,7 +139,7 @@ def ask_ai(circle, member, question):
     going = [m.get("name") for m in circle["members"] if m.get("status") == "going"]
     facts = circle.get("context", "")
     updates = " ".join(circle.get("updates", [])[-5:])
-    system = (f"You are Ultron, a home assistant coordinating an emergency for {circle.get('home','the resident')}. "
+    system = (f"You are Altheon, a home assistant coordinating an emergency for {circle.get('home','the resident')}. "
               f"You are on a PRIVATE call or chat with {member.get('name')} only. Facts: {facts} {updates} "
               f"People on their way: {', '.join(going) or 'nobody yet'}. "
               "Answer briefly and factually in the person's language. Never invent medical facts. "
@@ -185,11 +185,11 @@ def zoom_token():
 def start_zoom(conf, circle):
     if not (ZOOM_ACCOUNT and ZOOM_CLIENT and ZOOM_SECRET):
         meeting = {"id": f"dry-{conf}", "join_url": f"https://zoom.us/j/dry-run-{conf}"}
-        CIRCLE_LOG.append({"dry_run": "zoom_meeting", "topic": f"Ultron emergency: {circle.get('home','')}"})
+        CIRCLE_LOG.append({"dry_run": "zoom_meeting", "topic": f"Altheon emergency: {circle.get('home','')}"})
     else:
         tok = zoom_token()
         meeting = http_json("https://api.zoom.us/v2/users/me/meetings",
-                            {"topic": f"Ultron emergency: {circle.get('home','')}", "type": 1,
+                            {"topic": f"Altheon emergency: {circle.get('home','')}", "type": 1,
                              "settings": {"join_before_host": True, "waiting_room": False}},
                             {"Authorization": f"Bearer {tok}"})
     circle["zoom"] = {"id": meeting.get("id"), "join_url": meeting.get("join_url")}
@@ -279,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         body = self._body()
 
-        # Admin: mint a short-lived pairing code to show on Ultron's screen.
+        # Admin: mint a short-lived pairing code to show on Altheon's screen.
         if path == "/admin/pairing-code":
             if self.headers.get("Authorization") != f"Bearer {ADMIN_TOKEN}":
                 return self._send(401, {"error": "unauthorized"})
@@ -310,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # ── Auto-switch beacon ────────────────────────────────────────────────
         # Phone sends this automatically whenever its Wi-Fi network changes AND
-        # the user has enabled "Auto-share with Ultron" in the companion app.
+        # the user has enabled "Auto-share with Altheon" in the companion app.
         # The user gave consent at the time they enabled that setting — the
         # beacon itself is NOT an additional consent prompt; it's the automatic
         # follow-through of a standing consent.
@@ -319,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
         #   • ssid     — network the phone just joined
         #   • pass     — password (blank string if the phone has consent-share enabled
         #                but no password was stored from a prior manual share)
-        #   • priority — ULTRON_NET_PRIO_HOME(100) / KNOWN(50) / HOTSPOT(10)
+        #   • priority — ALTHEON_NET_PRIO_HOME(100) / KNOWN(50) / HOTSPOT(10)
         #                the phone sets HOTSPOT when tethering, KNOWN otherwise.
         #
         # The relay simply forwards it as {"type":"network_beacon",...} to the
@@ -371,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "a person's phone number is required"})
             circle_invites[_digits(phone)] = {"name": body.get("name", ""), "lang": body.get("lang", "en"),
                                               "phone": phone}
-            text = (f"{body.get('home') or 'Someone'} added you to their Ultron emergency circle. "
+            text = (f"{body.get('home') or 'Someone'} added you to their Altheon emergency circle. "
                     f"If something happens you'll get a group call. Reply YES to agree, NO to decline.")
             telephony("Messages.json", {"To": phone, "From": TW_FROM or "dry-run", "Body": text})
             return self._send(200, {"invited": True})
@@ -379,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
         # Start: reach every member at once, by the chosen mode.
         if path == "/circle/start":
             members = body.get("members") or []
-            conf = str(body.get("conference") or f"ultron-{int(time.time())}")
+            conf = str(body.get("conference") or f"altheon-{int(time.time())}")
             mode = body.get("mode", "conference")
             if mode not in CIRCLE_MODES:
                 return self._send(400, {"error": f"mode must be one of {', '.join(CIRCLE_MODES)}"})
@@ -412,7 +412,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"conference": conf, "dialing": len(members), "circle_mode": mode,
                                     "mode": "live" if (TW_SID or WA_TOKEN or ZOOM_ACCOUNT) else "dry_run", **extra})
 
-        # Update: Ultron speaks to everyone on the call.
+        # Update: Altheon speaks to everyone on the call.
         if path == "/circle/update":
             conf = body.get("conference", "")
             if conf not in circles:
@@ -453,13 +453,13 @@ class Handler(BaseHTTPRequestHandler):
                 CIRCLE_LOG.append({"dry_run": "announce", "conference": conf, "text": text})
             return self._send(200, {"announced": True})
 
-        # Ultron device -> queue a command for the phone bridge (send/call).
+        # Altheon device -> queue a command for the phone bridge (send/call).
         if path == "/send":
             dev = body.get("device_id", "default")
             phone_cmds[dev].append(body)
             return self._send(200, {"queued": True})
 
-        # Ultron device -> ask home-agent to run a LAN action (pause/camera/HA).
+        # Altheon device -> ask home-agent to run a LAN action (pause/camera/HA).
         if path == "/home":
             home_inbox.append(body)
             return self._send(200, {"queued": True})
@@ -469,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
             results.append({"at": time.time(), **body})
             return self._send(200, {"ok": True})
 
-        # Phone -> relay an inbound message to Ultron.
+        # Phone -> relay an inbound message to Altheon.
         if path == "/incoming":
             incoming.append({"at": time.time(), **body})
             device_inbox.append({"type": "incoming_message", **body})
@@ -484,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
-        # Ultron device long-poll for remote commands.
+        # Altheon device long-poll for remote commands.
         if path == "/poll":
             if self.headers.get("Authorization") != f"Bearer {DEVICE_TOKEN}":
                 return self._send(401, {"error": "unauthorized"})
@@ -630,7 +630,7 @@ class Handler(BaseHTTPRequestHandler):
             parts.append(f'<Redirect>{turn}</Redirect>')
             return self._send_xml(twiml(*parts))
 
-        # 1. Member answers: Ultron's brief in their language, then a choice.
+        # 1. Member answers: Altheon's brief in their language, then a choice.
         if path == "/twiml/circle":
             return self._send_xml(twiml(
                 f'<Say language="{lang}">{xml_escape(m.get("text", ""))}</Say>',
@@ -639,7 +639,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"<Dial><Conference>{conf_x}</Conference></Dial>"))
 
         # 2. Their answer: 1/yes = going, 2/no = cannot, anything else = a
-        #    question for Ultron's agent. Then everyone is in one conference.
+        #    question for Altheon's agent. Then everyone is in one conference.
         if path == "/twiml/ack":
             digits = str(form.get("Digits", ""))
             speech = str(form.get("SpeechResult", "")).strip()
@@ -703,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    print(f"Ultron relay on :{PORT}")
+    print(f"Altheon relay on :{PORT}")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

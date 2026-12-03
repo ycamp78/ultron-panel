@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Ultron home-agent.
+Altheon home-agent.
 
 Runs on an always-on box AT HOME (the vision-service host, a Raspberry Pi, a
-NAS). It keeps an OUTBOUND long-poll to the relay, so when Ultron is away (hotel,
+NAS). It keeps an OUTBOUND long-poll to the relay, so when Altheon is away (hotel,
 hotspot) it can still control the home LAN — router device-pause, cameras, Home
 Assistant — with no port-forwarding or public IP at home.
 
-Flow:  remote Ultron --/home--> relay --/home/poll--> home-agent --> LAN action
+Flow:  remote Altheon --/home--> relay --/home/poll--> home-agent --> LAN action
        home-agent --/result--> relay --> (device result)
 
 Supported command types (extend freely):
@@ -20,8 +20,8 @@ import os
 import time
 import urllib.request
 
-RELAY = os.environ.get("ULTRON_RELAY", "https://relay.yourdomain.com")
-HOME_TOKEN = os.environ.get("ULTRON_HOME_TOKEN", "home-token")
+RELAY = os.environ.get("ALTHEON_RELAY", "https://relay.yourdomain.com")
+HOME_TOKEN = os.environ.get("ALTHEON_HOME_TOKEN", "home-token")
 
 # Home Assistant (the universal LAN hub). Point at your local HA.
 HA_URL = os.environ.get("HA_URL", "http://homeassistant.local:8123")
@@ -71,7 +71,7 @@ def post_result(obj):
 
 
 def main():
-    print(f"Ultron home-agent -> relay {RELAY} (HA {HA_URL})")
+    print(f"Altheon home-agent -> relay {RELAY} (HA {HA_URL})")
     while True:
         status, cmd = _req(f"{RELAY}/home/poll", "GET", HOME_TOKEN, timeout=40)
         if status == 200 and isinstance(cmd, dict) and cmd.get("type"):

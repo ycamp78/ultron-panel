@@ -1,4 +1,4 @@
-# Ultron default build config (ESP32-S3, 16MB flash, octal PSRAM).
+# Altheon default build config (ESP32-S3, 16MB flash, octal PSRAM).
 CONFIG_IDF_TARGET="esp32s3"
 
 # PSRAM (needed for the RGB framebuffer + LVGL buffers)
@@ -17,7 +17,7 @@ CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# Bluetooth: BLE + NimBLE host (for ultron_glasses). S3 has no Classic BT.
+# Bluetooth: BLE + NimBLE host (for altheon_glasses). S3 has no Classic BT.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 

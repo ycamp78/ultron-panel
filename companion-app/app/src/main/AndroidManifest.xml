@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ultron.bridge">
+    package="com.altheon.bridge">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -12,7 +12,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <application
-        android:label="Ultron Bridge"
+        android:label="Altheon Bridge"
         android:allowBackup="false">
 
         <activity android:name=".MainActivity" android:exported="true">
@@ -22,13 +22,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground HTTP server that receives commands from Ultron -->
+        <!-- Foreground HTTP server that receives commands from Altheon -->
         <service
             android:name=".BridgeService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Reads incoming message notifications and relays them to Ultron -->
+        <!-- Reads incoming message notifications and relays them to Altheon -->
         <service
             android:name=".NotificationRelayService"
             android:exported="false"
@@ -40,7 +40,7 @@
 
         <!-- Optional: auto-taps the send/call button in WhatsApp etc. -->
         <service
-            android:name=".UltronAccessibilityService"
+            android:name=".AltheonAccessibilityService"
             android:exported="false"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

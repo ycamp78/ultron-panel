@@ -1,4 +1,4 @@
-src=open(__import__('os').path.join(__import__('os').path.dirname(__file__),'../../main/ultron_main.c')).read()
+src=open(__import__('os').path.join(__import__('os').path.dirname(__file__),'../../main/altheon_main.c')).read()
 def grab(name):
     i=src.find('static int '+name+'('); d=0; j=src.find('{',i)
     for k in range(j,len(src)):

@@ -1,4 +1,4 @@
-// Ultron living avatars: original designs, one per character + 3 extra skins.
+// Altheon living avatars: original designs, one per character + 3 extra skins.
 // avatarSVG(skin, st, color) -> SVG string (viewBox 240x240, round).
 // st = { t: seconds, blink: 0 open .. 1 closed, mouth: 0 .. 1, glow: 0..1 }
 (function (root) {
@@ -12,8 +12,8 @@
   }
   function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
-  // ── ULTRON · "Sentinel": obsidian helm, one visor of cold blue light, orbiting halo shards
-  function ultron(st) {
+  // ── ALTHEON · "Sentinel": obsidian helm, one visor of cold blue light, orbiting halo shards
+  function altheon(st) {
     const g = 0.75 + 0.25 * st.glow, b = 1 - st.blink, m = st.mouth, t = st.t;
     const visH = K(2 + 9 * b);
     let halo = '';
@@ -258,7 +258,7 @@ ${eye(102)}${eye(138)}
   }
 
   const SKINS = {
-    sentinel: { name: 'Sentinel', fn: ultron, char: 'ultron' },
+    sentinel: { name: 'Sentinel', fn: altheon, char: 'altheon' },
     companion: { name: 'Companion', fn: buddy, char: 'buddy' },
     portrait: { name: 'Portrait', fn: bob, char: 'bob' },
     lumen: { name: 'Lumen', fn: faye, char: 'faye' },
@@ -269,5 +269,5 @@ ${eye(102)}${eye(138)}
     holo: { name: 'Holo grid', fn: grid, tint: true },
   };
   function avatarSVG(skin, st, color) { const s = SKINS[skin] || SKINS.orb; return s.fn(Object.assign({ t: 0, blink: 0, mouth: 0, glow: .5 }, st), color || '#3d7bff'); }
-  root.UltronAvatars = { SKINS, avatarSVG };
+  root.AltheonAvatars = { SKINS, avatarSVG };
 })(typeof window !== 'undefined' ? window : globalThis);

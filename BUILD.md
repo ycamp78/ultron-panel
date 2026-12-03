@@ -1,12 +1,12 @@
-# Building & flashing Ultron
+# Building & flashing Altheon
 
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
-Step-by-step Windows guide: see "Install Ultron on the device from Windows" (doc) and the video tutorial.
+Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
 ## Quick version (any OS, ESP-IDF terminal)
 
 ```
-cd ultron-firmware
+cd altheon-firmware
 idf.py set-target esp32s3
 idf.py build                 # first build downloads Waveshare's BSP, LVGL, codec drivers
 idf.py -p COM5 flash monitor # COM5 on Windows; /dev/ttyACM0 or /dev/ttyUSB0 on Linux; Ctrl+] exits
@@ -15,17 +15,17 @@ idf.py -p COM5 flash monitor # COM5 on Windows; /dev/ttyACM0 or /dev/ttyUSB0 on 
 Use the board's **USB TO UART** port (CH343P bridge, automatic download mode).
 
 ## Hardware layer
-`components/ultron_bsp` wraps Waveshare's **official BSP** (`waveshare/esp32_s3_touch_lcd_4b` ^2.0.0 from the ESP Component Registry): ST7701 RGB display with its SPI init lines on the TCA9554 expander, GT911 touch, ES8311 speaker codec and ES7210 microphones on one I2S bus at 24 kHz. No pin editing is needed.
+`components/altheon_bsp` wraps Waveshare's **official BSP** (`waveshare/esp32_s3_touch_lcd_4b` ^2.0.0 from the ESP Component Registry): ST7701 RGB display with its SPI init lines on the TCA9554 expander, GT911 touch, ES8311 speaker codec and ES7210 microphones on one I2S bus at 24 kHz. No pin editing is needed.
 
 ## Settings and keys
-Nothing secret is in the source. On first boot the panel opens a Wi-Fi called **Ultron-Setup** (password `ultron1234`, change it on the page). Join it with a phone, open **http://192.168.4.1**, and enter Wi-Fi, the AI key, relay, home details and country. They are saved in the device's NVS and can be changed the same way later.
+Nothing secret is in the source. On first boot the panel opens a Wi-Fi called **Altheon-Setup** (password `altheon1234`, change it on the page). Join it with a phone, open **http://192.168.4.1**, and enter Wi-Fi, the AI key, relay, home details and country. They are saved in the device's NVS and can be changed the same way later.
 
 ## Demo data
-`ULTRON_DEMO_DATA` (default 0) preloads a sample household for demos. Leave it off for a real home.
+`ALTHEON_DEMO_DATA` (default 0) preloads a sample household for demos. Leave it off for a real home.
 
 ## Still to verify on your bench
 - Microphone gain (`esp_codec_dev_set_in_gain`, 30 dB) and speaker volume.
-- Custom wake words ("Ultron", "Buddy") need Espressif's esp-sr models (optional).
+- Custom wake words ("Altheon", "Buddy") need Espressif's esp-sr models (optional).
 - Relay, phone apps, cameras and Home Assistant run on their own hosts.
 
 ## Tests
@@ -33,14 +33,14 @@ Nothing secret is in the source. On first boot the panel opens a Wi-Fi called **
 
 ## Voices (v4.3)
 
-Ultron speaks through OpenAI's Realtime API (`gpt-realtime-2.1-mini`), because
+Altheon speaks through OpenAI's Realtime API (`gpt-realtime-2.1-mini`), because
 OpenAI shuts down `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 6 January 2027.
 Each character has its own natural voice and speaking style (original voices,
 not impressions of any actor):
 
 | Character | Voice | Style |
 |---|---|---|
-| Ultron | cedar | deep, calm, measured, quietly confident |
+| Altheon | cedar | deep, calm, measured, quietly confident |
 | Buddy | verse | relaxed, warm big brother |
 | Bob | ballad | refined butler, soft British accent in English, dry wit |
 | Faye | marin | bright, quick, warm |
@@ -53,15 +53,15 @@ server instead.
 
 ## Speech recognition (v4.4)
 
-Ultron now hears you through `gpt-transcribe`, the replacement for `whisper-1`
+Altheon now hears you through `gpt-transcribe`, the replacement for `whisper-1`
 (which OpenAI retires on 26 February 2027). It still detects the language you
 speak, so replies keep following your language automatically. If
-`gpt-transcribe` fails (for example, not yet enabled on your key), Ultron
+`gpt-transcribe` fails (for example, not yet enabled on your key), Altheon
 retries the same recording with `whisper-1` while that model still exists.
 The model can be changed on the setup page under **Voices**.
 
 When the recognizer can't tell which language it heard (short or mixed
-phrases), Ultron reads the language from the words themselves: the alphabet
+phrases), Altheon reads the language from the words themselves: the alphabet
 for Greek, Arabic, Russian, Chinese, Japanese and Korean, and everyday words
 and accents for Italian, French, Spanish, German, Portuguese and English. If
 it's still unclear (a lone "ok" or a name), it keeps the language of the
@@ -74,7 +74,7 @@ the voice coming out of the speaker.
 
 | Skin | Character | Look |
 |---|---|---|
-| Sentinel | Ultron | obsidian helm, cold blue visor, orbiting halo shards |
+| Sentinel | Altheon | obsidian helm, cold blue visor, orbiting halo shards |
 | Companion | Buddy | friendly bot with a screen face and antenna |
 | Portrait | Bob | illustrated portrait of the panel's owner |
 | Lumen | Faye | face woven from green light |
@@ -90,44 +90,44 @@ writes it automatically. After `erase-flash`, run `idf.py flash` again. If the
 partition is missing, the panel shows the plain glowing orb instead.
 To change the art: edit `tools/avatars/avatars.js`, run
 `python tools/avatars/pack.py`, copy `avatars.bin` to
-`components/ultron_avatar/assets/`, and flash.
+`components/altheon_avatar/assets/`, and flash.
 
-## Ultron's voice (v4.7)
+## Altheon's voice (v4.7)
 
-Ultron now speaks with the **Cold command** delivery: deep, slow, supremely calm,
+Altheon now speaks with the **Cold command** delivery: deep, slow, supremely calm,
 with quiet menace and a sardonic edge (an original character voice, not an
 impression of any actor). Options, on the setup page under **Voices** or by voice:
 
-- **Ultron voice:** cedar (default), ash or echo; any realtime voice works.
-- **Ultron delivery:** Cold command (default) or Current (calmer).
-- **Ultron chamber effect:** off (default) or on: extra depth and a faint metallic
+- **Altheon voice:** cedar (default), ash or echo; any realtime voice works.
+- **Altheon delivery:** Cold command (default) or Current (calmer).
+- **Altheon chamber effect:** off (default) or on: extra depth and a faint metallic
   room, processed on the panel; still a human voice.
 
-To audition them first, open `tools/ultron-voice-lab.html` on your computer and
+To audition them first, open `tools/altheon-voice-lab.html` on your computer and
 paste your OpenAI key.
 
-## Ultron's custom voice (v5.0)
+## Altheon's custom voice (v5.0)
 
-Ultron can speak with a custom ElevenLabs voice, such as a clone of your own
+Altheon can speak with a custom ElevenLabs voice, such as a clone of your own
 voice made in your ElevenLabs account (Voices -> Add a new voice). Only use a
 voice you have the right to use: your own, or one you designed.
 
 Setup page (long-press the orb), under **Voices**: paste your ElevenLabs key
-and the voice ID into **Ultron custom voice**, and save.
+and the voice ID into **Altheon custom voice**, and save.
 
-Ultron then speaks with that voice in all 12 languages (one multilingual model,
+Altheon then speaks with that voice in all 12 languages (one multilingual model,
 fixed settings, so it stays the same voice). The chamber effect and the avatar's
 mouth work with it too. If ElevenLabs can't be reached he falls back to his
 OpenAI voice. Switch by voice: "use the cedar voice" / "use your custom voice".
 
-Ultron's personality was also rewritten: coldly brilliant, sardonic about human
+Altheon's personality was also rewritten: coldly brilliant, sardonic about human
 habits, philosophical when invited, fiercely protective of the household, and
 never sardonic when someone is upset, unwell, a child, or in an emergency.
 
-## Ultron matched to your performance (v5.1)
+## Altheon matched to your performance (v5.1)
 
-Ultron's delivery now follows your own recorded performance (3 Dec 2026):
+Altheon's delivery now follows your own recorded performance (3 Dec 2026):
 deliberate pace, 1 to 2 second dramatic pauses, wide pitch swings from low
 murmurs to sharp emphasis, strong dynamics, crisp edgy timbre. This applies to
-his OpenAI voice ("Ultron delivery: Matched to your recording") and to his
+his OpenAI voice ("Altheon delivery: Matched to your recording") and to his
 custom ElevenLabs voice (stability 0.4, style 0.45, speed 0.92).

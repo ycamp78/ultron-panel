@@ -1,10 +1,10 @@
-# Ultron vision service
+# Altheon vision service
 
-The face-recognition / fall-detection brain for the cameras. Runs **off the ESP32** — on a mini-PC, NAS, or Raspberry Pi 4/5 — because the board can't decode RTSP and run recognition. It watches *your own* cameras and tells Ultron who's present and when something's wrong.
+The face-recognition / fall-detection brain for the cameras. Runs **off the ESP32** — on a mini-PC, NAS, or Raspberry Pi 4/5 — because the board can't decode RTSP and run recognition. It watches *your own* cameras and tells Altheon who's present and when something's wrong.
 
 ## What it does
 
-- **Presence** — recognizes enrolled household members → posts `{"type":"presence","person_id":...}`. Ultron adapts its persona to who's there.
+- **Presence** — recognizes enrolled household members → posts `{"type":"presence","person_id":...}`. Altheon adapts its persona to who's there.
 - **Intruder** — an unknown face in a `secured_zone` → `INTRUDER` event.
 - **Fall** — a rough heuristic in `care_zone` → `FALL` event. **Placeholder** — swap in a pose model (MoveNet/BlazePose) for real use.
 - **Enrollment** — `/enroll` captures a face from a camera and learns it (the firmware's "introduce" flow calls this).
@@ -13,7 +13,7 @@ The face-recognition / fall-detection brain for the cameras. Runs **off the ESP3
 
 ```bash
 pip install -r requirements.txt            # dlib needs cmake + a C++ toolchain
-export ULTRON_VISION_TOKEN=some-secret
+export ALTHEON_VISION_TOKEN=some-secret
 python vision_service.py                   # reads config.yaml
 ```
 
@@ -25,9 +25,9 @@ python vision_service.py                   # reads config.yaml
 | POST | `/enroll` | `{"person_id":"sara","camera":"cam_living"}` → learns the face |
 | GET | `/health` | `{"ok":true,"cv":true}` |
 
-All require `Authorization: Bearer <ULTRON_VISION_TOKEN>`.
+All require `Authorization: Bearer <ALTHEON_VISION_TOKEN>`.
 
-Event objects match the firmware enum (`0 FALL, 1 MEDICAL, 2 INTRUDER, 3 DISTRESS, 4 ASSISTANCE`), plus `{"type":"presence",...}`. The firmware's `ultron_detector_server` adapter polls `/events`, forwards safety events into `ultron_vision` (which debounces) and presence into `ultron_persona_set_speaker`.
+Event objects match the firmware enum (`0 FALL, 1 MEDICAL, 2 INTRUDER, 3 DISTRESS, 4 ASSISTANCE`), plus `{"type":"presence",...}`. The firmware's `altheon_detector_server` adapter polls `/events`, forwards safety events into `altheon_vision` (which debounces) and presence into `altheon_persona_set_speaker`.
 
 ## Scope & honesty
 

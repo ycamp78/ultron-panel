@@ -1,7 +1,7 @@
 """Live integration test: start the real relay, act as phone + device."""
 import json, os, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 PORT = 18080; BASE = f"http://127.0.0.1:{PORT}"
-env = dict(os.environ, ULTRON_CIRCLE_KEY="ck", ULTRON_RELAY_PORT=str(PORT), ULTRON_DEVICE_TOKEN="dev", ULTRON_ADMIN_TOKEN="adm", ULTRON_HOME_TOKEN="home")
+env = dict(os.environ, ALTHEON_CIRCLE_KEY="ck", ALTHEON_RELAY_PORT=str(PORT), ALTHEON_DEVICE_TOKEN="dev", ALTHEON_ADMIN_TOKEN="adm", ALTHEON_HOME_TOKEN="home")
 # Fake OpenAI-compatible model: records every prompt, answers deterministically.
 import threading, http.server
 LLM_SEEN = []
@@ -15,7 +15,7 @@ class FakeLLM(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 llm = http.server.ThreadingHTTPServer(("127.0.0.1", 18081), FakeLLM)
 threading.Thread(target=llm.serve_forever, daemon=True).start()
-env.update(ULTRON_LLM_URL="http://127.0.0.1:18081/v1/chat/completions", ULTRON_LLM_KEY="k", WHATSAPP_VERIFY_TOKEN="vt")
+env.update(ALTHEON_LLM_URL="http://127.0.0.1:18081/v1/chat/completions", ALTHEON_LLM_KEY="k", WHATSAPP_VERIFY_TOKEN="vt")
 srv = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../../services/relay/relay.py")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 P = F = 0
 def req(method, path, body=None, token=None, timeout=40):
@@ -76,9 +76,9 @@ try:
     check(req("POST", "/circle/start", {"conference": "c1", "members": eleven}, "dev")[0] == 400, "more than 10 members refused")
     bad = [{"name": "P", "phone": "911", "tts": "en-US", "text": "t"}]
     check(req("POST", "/circle/start", {"conference": "c1", "members": bad}, "dev")[0] == 400, "911 can never be dialed by the circle")
-    mem = [{"name": "Anna", "phone": "+393331112222", "tts": "it-IT", "text": "Sono Ultron <test> & co."},
-           {"name": "Luca", "phone": "+447700900123", "tts": "en-GB", "text": "This is Ultron."},
-           {"name": "Mei", "phone": "+8613800138000", "tts": "zh-CN", "text": "我是 Ultron。"}]
+    mem = [{"name": "Anna", "phone": "+393331112222", "tts": "it-IT", "text": "Sono Altheon <test> & co."},
+           {"name": "Luca", "phone": "+447700900123", "tts": "en-GB", "text": "This is Altheon."},
+           {"name": "Mei", "phone": "+8613800138000", "tts": "zh-CN", "text": "我是 Altheon。"}]
     s, b = req("POST", "/circle/start", {"conference": "c1", "members": mem}, "dev")
     check(s == 200 and b.get("dialing") == 3 and b.get("mode") == "dry_run", "group call: 3 people dialed at once")
     s, lg = req("GET", "/circle/log", token="adm")
@@ -96,17 +96,17 @@ try:
     check(c.get("type") == "circle_ack" and c.get("member") == "Anna" and c.get("status") == "going", "Anna presses 1 -> device: Anna is going")
     form("/twiml/ack?k=ck&conf=c1&m=1", {"SpeechResult": "Is she conscious?"})
     s, c = req("GET", "/poll", token="dev")
-    check(c.get("type") == "circle_message" and "conscious" in c.get("text", ""), "Luca's spoken question reaches Ultron's agent")
+    check(c.get("type") == "circle_message" and "conscious" in c.get("text", ""), "Luca's spoken question reaches Altheon's agent")
     s, b = req("POST", "/circle/update", {"conference": "c1", "text": "Anna is on the way. Nonna answered and is sitting up."}, "dev")
     s2, lg = req("GET", "/circle/log", token="adm")
-    check(s == 200 and any(e.get("dry_run") == "announce" for e in lg["log"]), "Ultron's answer announced to everyone")
+    check(s == 200 and any(e.get("dry_run") == "announce" for e in lg["log"]), "Altheon's answer announced to everyone")
     check(req("POST", "/circle/update", {"conference": "nope", "text": "x"}, "dev")[0] == 404, "update for unknown call -> 404")
     check(req("GET", "/jobs?what=x", token="dev")[0] == 503, "/jobs without job-board keys -> clear 503")
 
     # ── private simultaneous calls (mode=individual) ──
     check(req("POST", "/circle/start", {"conference": "p0", "mode": "telegram", "members": mem}, "dev")[0] == 400, "unknown circle mode rejected")
     s, b = req("POST", "/circle/start", {"conference": "p1", "mode": "individual", "members": mem,
-               "context": "Ultron detected a possible fall at Via Example 1 for Nonna Maria.", "home": "Nonna Maria", "emergency_number": "118"}, "dev")
+               "context": "Altheon detected a possible fall at Via Example 1 for Nonna Maria.", "home": "Nonna Maria", "emergency_number": "118"}, "dev")
     s2, lg = req("GET", "/circle/log", token="adm")
     calls = [e for e in lg["log"] if e.get("dry_run") == "Calls.json" and "conf=p1" in e.get("Url", "")]
     check(s == 200 and len(calls) == 3 and all("/twiml/talk" in e["Url"] for e in calls), "individual: 3 separate calls placed at once")
@@ -152,7 +152,7 @@ try:
     check(r.read() == b"12345", "Meta webhook verification handshake")
 
     # ── Zoom mode ──
-    us = mem + [{"name": "Joe", "phone": "+12025550123", "tts": "en-US", "text": "This is Ultron."}]
+    us = mem + [{"name": "Joe", "phone": "+12025550123", "tts": "en-US", "text": "This is Altheon."}]
     s, b = req("POST", "/circle/start", {"conference": "z1", "mode": "zoom", "members": us}, "dev")
     s2, lg = req("GET", "/circle/log", token="adm")
     sms = [e for e in lg["log"] if e.get("dry_run") == "Messages.json" and "zoom.us/j/" in e.get("Body", "")]

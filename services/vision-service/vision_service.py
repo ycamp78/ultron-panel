@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Ultron vision service.
+Altheon vision service.
 
 Runs OFF the ESP32 (on a mini-PC, NAS, or Raspberry Pi) because robust face
 recognition and fall detection are too heavy for the board. It:
@@ -10,9 +10,9 @@ recognition and fall detection are too heavy for the board. It:
   * runs a simple fall heuristic in "care" zones,
   * exposes /events for the firmware to poll, and /enroll to learn a new face.
 
-Event types match ultron_event_type_t on the firmware:
+Event types match altheon_event_type_t on the firmware:
   0 FALL, 1 MEDICAL, 2 INTRUDER, 3 DISTRESS, 4 ASSISTANCE.
-Plus a special {"type": "presence", "person_id": ...} so Ultron can adapt to
+Plus a special {"type": "presence", "person_id": ...} so Altheon can adapt to
 who is present.
 
 This is an assistive aid, not a medical/security product. The fall heuristic in
@@ -40,9 +40,9 @@ except Exception:  # pragma: no cover
 
 EVT_FALL, EVT_MEDICAL, EVT_INTRUDER, EVT_DISTRESS, EVT_ASSISTANCE = 0, 1, 2, 3, 4
 
-CONFIG_PATH = os.environ.get("ULTRON_VISION_CONFIG", "config.yaml")
-GALLERY_PATH = os.environ.get("ULTRON_GALLERY", "gallery.pkl")
-TOKEN = os.environ.get("ULTRON_VISION_TOKEN", "change-me")
+CONFIG_PATH = os.environ.get("ALTHEON_VISION_CONFIG", "config.yaml")
+GALLERY_PATH = os.environ.get("ALTHEON_GALLERY", "gallery.pkl")
+TOKEN = os.environ.get("ALTHEON_VISION_TOKEN", "change-me")
 
 
 class Gallery:
@@ -237,7 +237,7 @@ def main():
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))
-    print(f"Ultron vision service on {host}:{port} (cameras: {list(workers)})")
+    print(f"Altheon vision service on {host}:{port} (cameras: {list(workers)})")
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 

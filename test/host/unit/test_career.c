@@ -16,44 +16,44 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h){(void)h;return
 int esp_http_client_read_response(esp_http_client_handle_t h,char*b,int l){(void)h;(void)b;(void)l;return 0;}
 int esp_http_client_get_status_code(esp_http_client_handle_t h){(void)h;return 0;}
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h){(void)h;return 0;}
-#include "../../../components/ultron_career/ultron_career.c"
+#include "../../../components/altheon_career/altheon_career.c"
 int main(void){
   printf("== Career assistant tests ==\n");
-  ultron_career_config_t c={.jobs_url="https://relay.example/jobs",.token="t"}; ultron_career_init(&c);
-  ultron_career_profile_t p;
-  CHECK(ultron_career_get_profile("marco",&p)==ESP_ERR_NOT_FOUND,"no profile before user speaks");
-  CHECK(ultron_career_update_profile("marco","{\"title\":\"Logistics coordinator\",\"years\":8,\"skills\":\"SAP, team lead, forklift licence\",\"location\":\"Milan\"}")==ESP_OK,"save first facts");
-  CHECK(ultron_career_update_profile("marco","{\"languages\":\"Italian (native), English (B2)\",\"target_role\":\"Warehouse manager\"}")==ESP_OK,"add more facts later");
-  ultron_career_get_profile("marco",&p);
+  altheon_career_config_t c={.jobs_url="https://relay.example/jobs",.token="t"}; altheon_career_init(&c);
+  altheon_career_profile_t p;
+  CHECK(altheon_career_get_profile("marco",&p)==ESP_ERR_NOT_FOUND,"no profile before user speaks");
+  CHECK(altheon_career_update_profile("marco","{\"title\":\"Logistics coordinator\",\"years\":8,\"skills\":\"SAP, team lead, forklift licence\",\"location\":\"Milan\"}")==ESP_OK,"save first facts");
+  CHECK(altheon_career_update_profile("marco","{\"languages\":\"Italian (native), English (B2)\",\"target_role\":\"Warehouse manager\"}")==ESP_OK,"add more facts later");
+  altheon_career_get_profile("marco",&p);
   CHECK(!strcmp(p.title,"Logistics coordinator")&&p.years==8&&!strcmp(p.target_role,"Warehouse manager"),"facts merge, earlier ones kept");
-  CHECK(ultron_career_update_profile("giulia","{\"title\":\"UX designer\"}")==ESP_OK && (ultron_career_get_profile("marco",&p),!strcmp(p.title,"Logistics coordinator")),"profiles are per person");
-  ultron_career_update_profile("marco","{\"years\":999}"); ultron_career_get_profile("marco",&p);
+  CHECK(altheon_career_update_profile("giulia","{\"title\":\"UX designer\"}")==ESP_OK && (altheon_career_get_profile("marco",&p),!strcmp(p.title,"Logistics coordinator")),"profiles are per person");
+  altheon_career_update_profile("marco","{\"years\":999}"); altheon_career_get_profile("marco",&p);
   CHECK(p.years==60,"absurd years clamped");
   char big[900]; memset(big,'x',899); big[899]=0; char js[1000]; snprintf(js,sizeof js,"{\"skills\":\"%s\"}",big);
-  ultron_career_update_profile("marco",js); ultron_career_get_profile("marco",&p);
+  altheon_career_update_profile("marco",js); altheon_career_get_profile("marco",&p);
   CHECK(strlen(p.skills)==sizeof p.skills-1,"over-long field truncated safely");
-  ultron_career_update_profile("marco","{\"skills\":\"SAP, \\\"lean\\\" methods\\nteam lead\"}");
-  char out[700]; ultron_career_profile_json("marco",out,sizeof out);
+  altheon_career_update_profile("marco","{\"skills\":\"SAP, \\\"lean\\\" methods\\nteam lead\"}");
+  char out[700]; altheon_career_profile_json("marco",out,sizeof out);
   cJSON *j=cJSON_Parse(out); CHECK(j && strstr(cJSON_GetStringValue(cJSON_GetObjectItem(j,"skills")),"\"lean\""),"profile JSON escapes quotes/newlines and parses");
   cJSON_Delete(j);
-  char tiny[120]; ultron_career_update_profile("marco",js); ultron_career_profile_json("marco",tiny,sizeof tiny);
+  char tiny[120]; altheon_career_update_profile("marco",js); altheon_career_profile_json("marco",tiny,sizeof tiny);
   j=cJSON_Parse(tiny); CHECK(j!=NULL,"profile JSON still valid when buffer is small"); cJSON_Delete(j);
-  ultron_career_profile_json("nobody",out,sizeof out); CHECK(!strcmp(out,"{\"profile\":null}"),"unknown person -> profile null");
-  char url[256]; ultron_career_build_query("https://r/jobs","magazziniere & carrellista","Milano Città","it",url,sizeof url);
+  altheon_career_profile_json("nobody",out,sizeof out); CHECK(!strcmp(out,"{\"profile\":null}"),"unknown person -> profile null");
+  char url[256]; altheon_career_build_query("https://r/jobs","magazziniere & carrellista","Milano Città","it",url,sizeof url);
   CHECK(!strcmp(url,"https://r/jobs?what=magazziniere%20%26%20carrellista&where=Milano%20Citt%C3%A0&lang=it"),"search URL is properly encoded (UTF-8, &)");
-  CHECK(ultron_career_build_query("https://r/jobs","x","y","it",url,10)==-1,"URL overflow detected");
+  CHECK(altheon_career_build_query("https://r/jobs","x","y","it",url,10)==-1,"URL overflow detected");
   const char *resp="{\"results\":[{\"title\":\"Warehouse manager\",\"company\":\"Logis SpA\",\"location\":\"Milano\",\"salary\":\"\\u20ac38k\",\"url\":\"https://x/1\"},{\"company\":\"no title\"},{\"title\":\"Shift lead\",\"company\":\"FreshCo\",\"location\":\"Bergamo\"},{\"title\":\"A\"},{\"title\":\"B\"},{\"title\":\"C\"},{\"title\":\"D\"}]}";
-  ultron_job_t jobs[ULTRON_CAREER_MAX_JOBS]; int n=ultron_career_parse_jobs(resp,jobs,ULTRON_CAREER_MAX_JOBS);
+  altheon_job_t jobs[ALTHEON_CAREER_MAX_JOBS]; int n=altheon_career_parse_jobs(resp,jobs,ALTHEON_CAREER_MAX_JOBS);
   CHECK(n==5,"keeps at most 5 listings, skips ones without a title");
   CHECK(!strcmp(jobs[0].title,"Warehouse manager")&&!strcmp(jobs[0].salary,"€38k"),"listing fields parsed (incl. € escape)");
   CHECK(!strcmp(jobs[1].title,"Shift lead")&&jobs[1].salary[0]==0,"missing salary -> empty, no crash");
-  CHECK(ultron_career_parse_jobs("not json",jobs,5)==0 && ultron_career_parse_jobs("{\"results\":5}",jobs,5)==0,"garbage reply -> 0 jobs");
-  CHECK(ultron_career_find_jobs("x","y","en",jobs,5)==-1,"offline -> -1 (agent says search unavailable)");
-  const char *cv=ultron_career_writing_rules("cv"), *cl=ultron_career_writing_rules("cover_letter");
+  CHECK(altheon_career_parse_jobs("not json",jobs,5)==0 && altheon_career_parse_jobs("{\"results\":5}",jobs,5)==0,"garbage reply -> 0 jobs");
+  CHECK(altheon_career_find_jobs("x","y","en",jobs,5)==-1,"offline -> -1 (agent says search unavailable)");
+  const char *cv=altheon_career_writing_rules("cv"), *cl=altheon_career_writing_rules("cover_letter");
   CHECK(strstr(cv,"Never invent")&&strstr(cv,"language the user is speaking"),"CV rules: no invented facts, user's language");
   CHECK(strstr(cl,"Never send it to the employer or apply"),"letter rules: never applies for the user");
   CHECK(!strchr(cv,'"')&&!strchr(cl,'"'),"rules safe to embed in JSON");
-  ultron_career_forget("marco");
-  CHECK(ultron_career_get_profile("marco",&p)==ESP_ERR_NOT_FOUND,"\"delete my CV data\" erases it");
+  altheon_career_forget("marco");
+  CHECK(altheon_career_get_profile("marco",&p)==ESP_ERR_NOT_FOUND,"\"delete my CV data\" erases it");
   T_SUMMARY("career");
 }

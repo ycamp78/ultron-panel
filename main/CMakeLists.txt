@@ -1,24 +1,24 @@
 idf_component_register(
-    SRCS "ultron_main.c"
+    SRCS "altheon_main.c"
     INCLUDE_DIRS "."
     REQUIRES
-        ultron_bsp
-        ultron_emergency
-        ultron_vision
-        ultron_persona
-        ultron_netguard
-        ultron_agent
-        ultron_ui
-        ultron_audio
-        ultron_comms
-        ultron_care
-        ultron_net
-        ultron_bt
-        ultron_glasses
-        ultron_career
-        ultron_circle
-        ultron_config
-        ultron_avatar
+        altheon_bsp
+        altheon_emergency
+        altheon_vision
+        altheon_persona
+        altheon_netguard
+        altheon_agent
+        altheon_ui
+        altheon_audio
+        altheon_comms
+        altheon_care
+        altheon_net
+        altheon_bt
+        altheon_glasses
+        altheon_career
+        altheon_circle
+        altheon_config
+        altheon_avatar
         nvs_flash
         json
 )

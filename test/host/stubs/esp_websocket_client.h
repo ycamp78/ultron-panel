@@ -1,5 +1,5 @@
 #pragma once
-// Host stub of espressif/esp_websocket_client (v1.x API subset Ultron uses).
+// Host stub of espressif/esp_websocket_client (v1.x API subset Altheon uses).
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
