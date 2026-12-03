@@ -1,6 +1,6 @@
 # Building & flashing Ultron
 
-Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.5** (v5.3 or newer; not v6 yet).
+Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Ultron on the device from Windows" (doc) and the video tutorial.
 
 ## Quick version (any OS, ESP-IDF terminal)
