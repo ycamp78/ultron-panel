@@ -210,7 +210,7 @@ static void show_avatar_for(altheon_persona_id_t p){
     if (p >= ALTHEON_PERSONA_MAX) return;
     char key[24]; snprintf(key, sizeof key, "skin_%s", PID[p]);
     const char *sk = altheon_config_get(key, "");
-    altheon_ui_set_avatar(sk[0] ? sk : "real", PID[p]);   // real face; drawn face if none in the pack
+    altheon_ui_set_avatar(sk[0] ? sk : "live", PID[p]);   // real video; else photo; else drawn face
 }
 static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_mouth_level(lv); }
 // "Bob, wear the wireframe skin" / "give Cassie the holo grid" / "back to your own face"
@@ -228,7 +228,8 @@ static int tool_set_skin(const char *args,char *out,size_t n,void *u){
     const char *who =cJSON_GetStringValue(cJSON_GetObjectItem(a,"character"));
     altheon_persona_id_t p=altheon_persona_active();
     if (who) for (int i=0;i<ALTHEON_PERSONA_MAX;i++) if (!strcasecmp(who,PID[i])) p=(altheon_persona_id_t)i;
-    const char *sk = (want && (!strcasecmp(want,"default")||!strcasecmp(want,"own")||!strcasecmp(want,"real"))) ? "real"
+    const char *sk = (want && (!strcasecmp(want,"default")||!strcasecmp(want,"own")||ci_has(want,"video")||ci_has(want,"live"))) ? "live"
+                   : (want && ci_has(want,"photo")) ? "real"
                    : (want && (ci_has(want,"drawn")||ci_has(want,"cartoon")||ci_has(want,"illustrat"))) ? altheon_avatar_default_skin(PID[p])
                    : altheon_avatar_skin_lookup(want);
     if (!sk) {
@@ -1062,7 +1063,7 @@ void app_main(void) {
         .run=tool_set_volume };
     altheon_agent_register_tool(&t_vol);
     static altheon_tool_t t_skin={ .name="set_skin",
-        .description="Change how a character looks on screen (its living avatar). Skins: Real face (a photographic face, each character's default), Sentinel, Companion, Portrait, Lumen, Vector, Oracle (drawn faces; 'drawn' = the character's own drawn one), Orb, Wireframe, Holo grid. 'default' = the real face.",
+        .description="Change how a character looks on screen (its living avatar). Skins: Living video (real video of the character, the default), Real face (a still photo), Sentinel, Companion, Portrait, Lumen, Vector, Oracle (drawn faces; 'drawn' = the character's own drawn one), Orb, Wireframe, Holo grid. 'default' = the living video.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"skin\":{\"type\":\"string\"},\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]}},\"required\":[\"skin\"]}",
         .run=tool_set_skin };
     altheon_agent_register_tool(&t_skin);

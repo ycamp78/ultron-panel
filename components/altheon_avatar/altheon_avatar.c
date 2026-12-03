@@ -19,6 +19,10 @@ static lv_img_dsc_t s_dsc[ALTHEON_AVATAR_FRAMES];
 static int s_shown = -1;
 static uint32_t s_next_blink, s_blink_end;
 static atomic_int s_level_milli;                           // speaker level x1000
+// Living video: frames decoded one at a time into s_buf[0]/s_buf[1] (double buffer).
+static bool s_live; static char s_who[9];
+static int s_idle_len, s_talk_len, s_lframe, s_lback; static bool s_ltalk;
+static uint32_t s_lnext, s_loud_until;
 
 static void breathe(void *obj, int32_t v) { lv_img_set_zoom(obj, (uint16_t)v); }
 
@@ -48,8 +52,33 @@ bool altheon_avatar_create(lv_obj_t *parent) {
     return true;
 }
 
+static bool decode(const char *skin, const char *who, int frame, uint16_t *dst) {
+    const uint8_t *jpg; size_t len;
+    if (altheon_avatar_pack_find(s_pack, s_pack_len, skin, who, frame, &jpg, &len)) return false;
+    esp_jpeg_image_cfg_t cfg = {
+        .indata = (uint8_t *)jpg, .indata_size = len, .outbuf = (uint8_t *)dst, .outbuf_size = PX * 2,
+        .out_format = JPEG_IMAGE_FORMAT_RGB565, .out_scale = JPEG_IMAGE_SCALE_0,
+        .flags = { .swap_color_bytes = LV_COLOR_16_SWAP },
+    };
+    esp_jpeg_image_output_t o;
+    return esp_jpeg_decode(&cfg, &o) == ESP_OK && o.width == ALTHEON_AVATAR_SIZE;
+}
+
 bool altheon_avatar_load(const char *skin, const char *who) {
     if (!s_pack || !s_img) return false;
+    s_live = false;
+    if (!skin || !strcmp(skin, "live")) {                     // real video, if this character has it
+        s_idle_len = altheon_avatar_clip_len(s_pack, s_pack_len, "live_idle", who);
+        s_talk_len = altheon_avatar_clip_len(s_pack, s_pack_len, "live_talk", who);
+        if ((s_idle_len || s_talk_len) && decode(s_idle_len ? "live_idle" : "live_talk", who, 0, s_buf[0])) {
+            snprintf(s_who, sizeof s_who, "%s", who ? who : "");
+            s_live = true; s_ltalk = !s_idle_len; s_lframe = 0; s_lback = 1; s_lnext = 0;
+            lv_img_cache_invalidate_src(NULL); lv_img_set_src(s_img, &s_dsc[0]); s_shown = 0;
+            ESP_LOGI(TAG, "%s: living video (%d + %d frames)", s_who, s_idle_len, s_talk_len);
+            return true;
+        }
+        skin = "real";                                       // no video: photo face, then drawn face
+    }
     const char *cand[2] = { skin, altheon_avatar_default_skin(who) };
     for (int t = 0; t < 2; t++) {
         int ok = 1;
@@ -84,6 +113,16 @@ void altheon_avatar_tick(uint32_t now) {
     if (!s_img || !s_pack) return;
     float lv = atomic_load(&s_level_milli) / 1000.0f;
     atomic_store(&s_level_milli, (int)(lv * 850.0f));            // decay when speech pauses
+    if (s_live) {
+        if (lv > 0.05f) s_loud_until = now + 450;                // keep talking through short pauses
+        if ((int32_t)(now - s_lnext) < 0) return;
+        s_lnext = now + 1000 / ALTHEON_AVATAR_LIVE_FPS;
+        altheon_avatar_live_step((int32_t)(s_loud_until - now) > 0, s_idle_len, s_talk_len, &s_ltalk, &s_lframe);
+        if (decode(s_ltalk ? "live_talk" : "live_idle", s_who, s_lframe, s_buf[s_lback])) {
+            lv_img_set_src(s_img, &s_dsc[s_lback]); s_shown = s_lback; s_lback ^= 1;
+        }
+        return;
+    }
     bool blink = altheon_avatar_blink(now, &s_next_blink, &s_blink_end, esp_random());
     int f = altheon_avatar_pick_frame(lv, blink);
     if (f != s_shown) { lv_img_set_src(s_img, &s_dsc[f]); s_shown = f; }

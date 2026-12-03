@@ -89,7 +89,7 @@ int altheon_config_apply_form(const char *body) {
         if (!strcmp(k, "setup_pass") && strlen(v) < 8) continue;
         if (!strcmp(k, "voice_engine") && strcmp(v, "realtime") && strcmp(v, "speech")) continue;
         if (!strncmp(k, "skin_", 5)) {                // living-avatar skin keys (altheon_avatar.h)
-            static const char *const SK[] = { "real","sentinel","companion","portrait","lumen","vector","oracle","orb","wireframe","holo", NULL };
+            static const char *const SK[] = { "live","real","sentinel","companion","portrait","lumen","vector","oracle","orb","wireframe","holo", NULL };
             bool ok = false; for (int i = 0; SK[i]; i++) if (!strcmp(SK[i], v)) ok = true;
             if (!ok) continue;
         }

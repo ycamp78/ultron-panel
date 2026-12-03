@@ -282,7 +282,7 @@ esp_err_t altheon_net_on_beacon(const char *ssid, const char *pass, int priority
 }
 
 // --- SoftAP provisioning page ------------------------------------------------
-#define SKIN_OPTS "<option value=''>keep current</option><option value=real>Real face (default)</option><option value=sentinel>Sentinel</option><option value=companion>Companion</option><option value=portrait>Portrait</option><option value=lumen>Lumen</option><option value=vector>Vector</option><option value=oracle>Oracle</option><option value=orb>Orb</option><option value=wireframe>Wireframe</option><option value=holo>Holo grid</option></select>"
+#define SKIN_OPTS "<option value=''>keep current</option><option value=live>Living video (default)</option><option value=real>Real face (photo)</option><option value=sentinel>Sentinel</option><option value=companion>Companion</option><option value=portrait>Portrait</option><option value=lumen>Lumen</option><option value=vector>Vector</option><option value=oracle>Oracle</option><option value=orb>Orb</option><option value=wireframe>Wireframe</option><option value=holo>Holo grid</option></select>"
 // ElevenLabs voices: one hidden list, copied into each character's menu by a line of script.
 #define EL_G(label) "</optgroup><optgroup label='" label "'>"
 #define EL_V(lang, g, name, id) "<option value=" id ">" name "</option>"

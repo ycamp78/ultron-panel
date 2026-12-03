@@ -11,6 +11,7 @@ const altheon_skin_info_t ALTHEON_SKINS[] = {
     { "lumen",     "Lumen",     "faye"   },
     { "vector",    "Vector",    "maya"   },
     { "oracle",    "Oracle",    "cassie" },
+    { "live",      "Living video", NULL },   // real video, one per character (default)
     { "real",      "Real face", NULL },   // photographic face, one per character (default)
     { "orb",       "Orb",       NULL },
     { "wireframe", "Wireframe", NULL },
@@ -76,4 +77,20 @@ bool altheon_avatar_blink(uint32_t now, uint32_t *next, uint32_t *end, uint32_t 
     if (*next == 0) *next = now + 2500 + rnd % 4000;
     if (now >= *next) { *end = now + 140; *next = now + 2500 + rnd % 4000; }
     return now < *end;
+}
+
+int altheon_avatar_clip_len(const uint8_t *pk, size_t L, const char *clip, const char *who) {
+    int n = 0;
+    while (n < 250 && !altheon_avatar_pack_find(pk, L, clip, who, n, NULL, NULL)) n++;
+    return n;
+}
+
+void altheon_avatar_live_step(bool talking, int idle_len, int talk_len, bool *clip_talk, int *frame) {
+    bool want = talking && talk_len > 0;
+    if (!idle_len && talk_len) want = true;
+    if (want != *clip_talk) {                    // switch clip: start it from the top
+        *clip_talk = want; *frame = 0; return;
+    }
+    int len = want ? talk_len : idle_len;
+    *frame = len ? (*frame + 1) % len : 0;
 }

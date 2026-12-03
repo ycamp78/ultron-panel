@@ -29,6 +29,13 @@ const char *altheon_avatar_skin_lookup(const char *words);          // "Holo gri
 // tinted skins. Returns 0 and sets jpg/len, or -1.
 int altheon_avatar_pack_find(const uint8_t *pack, size_t pack_len, const char *skin,
                             const char *who, int frame, const uint8_t **jpg, size_t *len);
+// Living video: a character's "live_idle" (listening) and "live_talk" (speaking)
+// clips, ALTHEON_AVATAR_LIVE_FPS frames a second. Number of frames in a clip, 0 if none.
+#define ALTHEON_AVATAR_LIVE_FPS 10
+int altheon_avatar_clip_len(const uint8_t *pack, size_t pack_len, const char *clip, const char *who);
+// Which clip/frame to show next: talking = the speaker has been loud in the last
+// moments. Returns the next frame index in *clip_talk/*frame (loops each clip).
+void altheon_avatar_live_step(bool talking, int idle_len, int talk_len, bool *clip_talk, int *frame);
 // Which frame to show: level = speaker loudness 0..1, blinking = in a blink.
 int altheon_avatar_pick_frame(float level, bool blinking);
 // Blink scheduler: returns true while a blink is on screen. now_ms monotonic.

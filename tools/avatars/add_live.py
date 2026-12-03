@@ -1,0 +1,46 @@
+# Add living-video clips to avatars.bin.
+# usage: python3 add_live.py <clips.json> <avatars.bin in> <avatars.bin out> <work_dir>
+# clips.json: {"altheon": {"idle": "a.mp4", "talk": "b.mp4", "crop": [x, y, side]}, ...}
+#   crop = square (in the video's own pixels) around the face, same for both clips.
+# Each clip -> 240x240 JPEG frames at 10 fps, the end cross-faded into the start
+# so it loops without a jump. Stored as skins "live_idle" / "live_talk".
+import json, struct, subprocess, sys, pathlib, io
+from PIL import Image
+FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0}, 6, 74
+cfg = json.load(open(sys.argv[1])); pin, pout = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+work = pathlib.Path(sys.argv[4]); work.mkdir(parents=True, exist_ok=True)
+
+def frames(src, crop, secs, tag):
+    x, y, s = crop; d = work / tag; d.mkdir(exist_ok=True)
+    for f in d.glob("*.png"): f.unlink()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-t", str(secs),
+                    "-vf", f"fps={FPS},crop={s}:{s}:{x}:{y},scale=240:240:flags=lanczos", str(d / "%03d.png")], check=True)
+    ims = [Image.open(f).convert("RGB") for f in sorted(d.glob("*.png"))]
+    n = len(ims)
+    for k in range(FADE):                          # loop seam: last frames fade into the first
+        a = (k + 1) / (FADE + 1)
+        ims[n - FADE + k] = Image.blend(ims[n - FADE + k], ims[k], a)
+    out = []
+    for im in ims:
+        b = io.BytesIO(); im.save(b, "JPEG", quality=Q, optimize=True, subsampling=2); out.append(b.getvalue())
+    return out
+
+b = pin.read_bytes(); assert b[:4] == b"UAV1"
+n, size = struct.unpack("<HH", b[4:8]); HDR, ENT = 8, 32
+ents = []
+for i in range(n):
+    skin, who, fi, off, ln = struct.unpack("<12s8sB3xII", b[HDR+ENT*i:HDR+ENT*(i+1)])
+    if skin.rstrip(b"\0").startswith(b"live_"): continue
+    ents.append((skin.rstrip(b"\0"), who.rstrip(b"\0"), fi, b[off:off+ln]))
+added = 0
+for who, c in cfg.items():
+    for clip in ("idle", "talk"):
+        if not c.get(clip): continue
+        for fi, data in enumerate(frames(c[clip], c["crop"], SECS[clip], f"{who}_{clip}")):
+            ents.append((f"live_{clip}".encode(), who.encode(), fi, data)); added += 1
+out = b"UAV1" + struct.pack("<HH", len(ents), size)
+base = HDR + ENT * len(ents); blob = b""
+for skin, who, fi, data in ents:
+    out += struct.pack("<12s8sB3xII", skin, who, fi, base + len(blob), len(data)); blob += data
+pout.write_bytes(out + blob)
+print(added, "video frames added,", len(ents), "frames in all,", len(out + blob) // 1024, "KB")

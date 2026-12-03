@@ -9,10 +9,10 @@ int main(void){
   CHECK(!strcmp(altheon_avatar_skin_lookup("Bob's face"),"portrait") && !strcmp(altheon_avatar_skin_lookup("like Cassie"),"oracle"),"'Bob's face' / 'like Cassie' -> that character's skin");
   CHECK(altheon_avatar_skin_lookup("banana")==NULL && altheon_avatar_skin_lookup("")==NULL && altheon_avatar_skin_lookup(NULL)==NULL,"unknown skin refused");
   // real pack built from the artwork
-  FILE *f=fopen("../../../components/altheon_avatar/assets/avatars.bin","rb"); static uint8_t pk[2000000]; size_t L=f?fread(pk,1,sizeof pk,f):0; if(f)fclose(f);
+  FILE *f=fopen("../../../components/altheon_avatar/assets/avatars.bin","rb"); static uint8_t pk[8000000]; size_t L=f?fread(pk,1,sizeof pk,f):0; if(f)fclose(f);
   CHECK(L>100000 && !memcmp(pk,"UAV1",4),"avatars.bin present and valid");
   const char *who[6]={"altheon","buddy","bob","faye","maya","cassie"}; int all=1;
-  for(int s=0;ALTHEON_SKINS[s].key;s++) for(int w=0;w<6;w++) for(int fr=0;fr<5;fr++){ const uint8_t *j; size_t n;
+  for(int s=0;ALTHEON_SKINS[s].key;s++) if(strcmp(ALTHEON_SKINS[s].key,"live")) for(int w=0;w<6;w++) for(int fr=0;fr<5;fr++){ const uint8_t *j; size_t n;
     if(altheon_avatar_pack_find(pk,L,ALTHEON_SKINS[s].key,who[w],fr,&j,&n) || j[0]!=0xFF || j[1]!=0xD8 || j[n-2]!=0xFF || j[n-1]!=0xD9) all=0; }
   CHECK(all,"all 9 skins x 6 characters x 5 frames found, each a complete JPEG");
   { const uint8_t *a,*b; size_t na,nb; altheon_avatar_pack_find(pk,L,"orb","maya",0,&a,&na); altheon_avatar_pack_find(pk,L,"orb","faye",0,&b,&nb);
@@ -32,5 +32,16 @@ int main(void){
   uint32_t nx=0,en=0; int blinks=0,on=0;
   for(uint32_t t=1;t<60000;t+=30){ bool b=altheon_avatar_blink(t,&nx,&en,(uint32_t)(t*2654435761u)); if(b&&!on) blinks++; on=b; }
   CHECK(blinks>=8 && blinks<=25,"blinks naturally every few seconds");
+  printf("== Living video ==\n");
+  { bool t=false; int f=0;
+    altheon_avatar_live_step(false,40,40,&t,&f); altheon_avatar_live_step(false,40,40,&t,&f);
+    CHECK(!t && f==2,"listening: idle clip advances");
+    altheon_avatar_live_step(true,40,40,&t,&f); CHECK(t && f==0,"starts speaking: talk clip from the top");
+    for(int i=0;i<40;i++) altheon_avatar_live_step(true,40,40,&t,&f); CHECK(t && f==0,"talk clip loops");
+    altheon_avatar_live_step(false,40,40,&t,&f); CHECK(!t && f==0,"stops: back to the idle clip");
+    altheon_avatar_live_step(true,40,0,&t,&f); CHECK(!t,"no talk clip: stays on idle"); }
+  { int ni=altheon_avatar_clip_len(pk,L,"live_idle","altheon"), nt=altheon_avatar_clip_len(pk,L,"live_talk","altheon");
+    printf("   (pack: altheon idle %d, talk %d frames)\n",ni,nt);
+    CHECK(altheon_avatar_clip_len(pk,L,"live_idle","nobody")==0 && altheon_avatar_clip_len(NULL,0,"live_idle","altheon")==0,"no clip = 0 frames, missing pack safe"); }
   T_SUMMARY("avatar");
 }
