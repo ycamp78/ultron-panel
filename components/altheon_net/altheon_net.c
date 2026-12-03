@@ -353,6 +353,14 @@ static const char *FORM =
   "<label>Comfort (someone in the room) °C</label><input name=heat_comfort inputmode=decimal placeholder='21'>"
   "<label>Eco (room empty) °C</label><input name=heat_eco inputmode=decimal placeholder='18'>"
   "<label>Away (nobody home) °C</label><input name=heat_away inputmode=decimal placeholder='16'>"
+  "<h2>Front door &amp; security</h2><small>Altheon talks through cameras that have a speaker. A visitor or someone who rings: "
+  "Altheon introduces itself, asks why they came and texts you their answer. An unknown person in a secured area, or at the "
+  "door while nobody is home: a spoken warning, and a text to you (and your security contact). Altheon never calls the police by itself.</small>"
+  "<label>At the door</label><select name=door_mode><option value=''>keep current</option>"
+  "<option value=auto>Greet visitors, warn when nobody is home (default)</option><option value=greet>Always greet</option>"
+  "<option value=guard>Warn every unknown person</option><option value=off>Stay silent</option></select>"
+  "<label>Your mobile number (for alerts)</label><input name=owner_phone type=tel placeholder='+39 333 1234567'>"
+  "<label>Security contact (neighbour, security company)</label><input name=security_phone type=tel placeholder='optional'>"
   "<h2>Avatars</h2><small>Each character's living face. Any character can wear any skin.</small>"
   "<label>Altheon</label><select name=skin_altheon>" SKIN_OPTS
   "<label>Buddy</label><select name=skin_buddy>" SKIN_OPTS

@@ -311,3 +311,14 @@ altheon_notifier_t altheon_make_circle_notifier(void) {
     altheon_notifier_t n = { .name = "circle", .priority = 5, .notify = circle_notify, .user = NULL };
     return n;
 }
+
+esp_err_t altheon_circle_alert(const char *phone, const char *text) {
+    if (!phone || !*phone || !text || !*text) return ESP_ERR_INVALID_ARG;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "phone", phone);
+    cJSON_AddStringToObject(o, "text", text);
+    char *js = cJSON_PrintUnformatted(o); cJSON_Delete(o);
+    int st = js ? relay_post("/owner/alert", js) : -1;
+    cJSON_free(js);
+    return st == 200 ? ESP_OK : ESP_FAIL;
+}

@@ -29,6 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yaml  # pip install pyyaml
 
+from doorstep import Doorstep, VisitorWatch
+
 # Heavy deps imported lazily so the module imports even where they're absent.
 try:
     import cv2
@@ -147,6 +149,7 @@ class CameraWorker(threading.Thread):
         self.occ_sent = 0.0
         self._lock = threading.Lock()
         self.stop_flag = False
+        self.visitors = VisitorWatch(cfg.get("visitor_hold_s", 90))
 
     def run(self):
         if not _HAVE_CV:
@@ -184,6 +187,12 @@ class CameraWorker(threading.Thread):
                 conf = max(0.0, 1.0 - (dist or 0.0))
                 self.bus.push({"type": "presence", "person_id": pid,
                                "camera_id": self.cam["id"], "confidence": round(conf, 2)})
+            elif self.cam.get("entrance"):
+                # Unknown face at the door: the panel greets them (or, when nobody
+                # is home, treats it as an intruder). One event per hold-off period.
+                if self.visitors.should_fire(self.cam["id"]):
+                    self.bus.push({"type": "stranger", "camera_id": self.cam["id"],
+                                   "zone": self.cam.get("zone", "")})
             elif self.cam.get("secured_zone"):
                 self.bus.push({"type": EVT_INTRUDER, "confidence": 0.9,
                                "camera_id": self.cam["id"], "person_id": "",
@@ -215,6 +224,7 @@ class Handler(BaseHTTPRequestHandler):
     gallery: Gallery = None
     workers: dict = {}
     backdrop_camera: str = ""
+    doorstep: Doorstep = None
 
     def _auth(self):
         return self.headers.get("Authorization", "") == f"Bearer {TOKEN}"
@@ -228,6 +238,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/clip/") and self.path.endswith(".wav"):
+            # Speech for a camera speaker, fetched by go2rtc (which can't send the
+            # token): random 32-hex names that expire after 5 minutes.
+            name = self.path[len("/clip/"):-4]
+            data = Handler.doorstep.clips.get(name) if Handler.doorstep and len(name) == 32 else None
+            if data is None:
+                return self._json(404, {"error": "not found"})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if not self._auth():
             return self._json(401, {"error": "unauthorized"})
         if self.path == "/events":
@@ -265,6 +288,24 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self._json(400, {"error": "bad json"})
 
+        if self.path == "/doorbell":
+            # From your doorbell / Home Assistant automation: someone rang.
+            cam = req.get("camera") or next((c for c, w in Handler.workers.items() if w.cam.get("entrance")), "")
+            Handler.bus.push({"type": "doorbell", "camera_id": cam})
+            return self._json(200, {"ok": True, "camera": cam})
+
+        if self.path in ("/camera/say", "/camera/converse"):
+            ds = Handler.doorstep
+            if ds is None:
+                return self._json(503, {"error": "doorstep voice not configured"})
+            cam, text, lang = req.get("camera", ""), req.get("text", ""), req.get("lang", "en")
+            if self.path == "/camera/say":
+                r = ds.say(cam, text, lang)
+            else:
+                r = ds.converse(cam, text, lang, req.get("listen_s", 8))
+            return self._json(400 if "error" in r and r["error"] in ("unknown camera", "empty text") else
+                              502 if "error" in r else 200, r)
+
         if self.path == "/enroll":
             pid = req.get("person_id")
             cam_id = req.get("camera")
@@ -301,6 +342,7 @@ def main():
         w.start()
     Handler.bus, Handler.gallery, Handler.workers = bus, gallery, workers
     Handler.backdrop_camera = cfg.get("backdrop_camera", "")
+    Handler.doorstep = Doorstep(cfg, cfg.get("cameras", []))
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))

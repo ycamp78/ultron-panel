@@ -231,3 +231,26 @@ coming out of the speaker at that moment (12 frames a second), moving forward
 through the clip so the head moves naturally. Silence = mouth closed. The
 mouth openings are measured once per clip (`tools/avatars/add_live.py`,
 "mouth" in clips.json) and stored in avatars.bin.
+
+## Front door: intruder warning and visitor greeting (v5.9)
+
+Altheon talks through cameras that have a speaker (via the vision service and
+go2rtc; see `services/vision-service/README.md`).
+
+- **Intruder** — an unknown person in a secured area, or at the door while
+  nobody is home (no phone on the Wi-Fi, nobody seen for 30 minutes): the camera
+  plays a warning twice, in the home language and in English: they are on camera,
+  the owner (and security, only if a security contact is set) is being contacted,
+  leave now. You and the security contact get a text; the emergency circle runs as
+  before. Altheon never calls the police by itself.
+- **Visitor** — an unknown face at an `entrance` camera, or the doorbell: "Hello,
+  I'm Altheon, the assistant of this home… who are you and what is the reason for
+  your visit?" It listens 8 s (asks once more if it heard nothing), thanks them,
+  and texts you what they said; it also appears on the panel.
+- Someone who rings is always treated as a visitor. When it can't tell whether
+  anyone is home (no phone tracking), a stranger is greeted, never warned.
+- Setup page, "Front door & security": mode (auto / always greet / warn every
+  unknown person / silent), your mobile number, optional security contact.
+  Emergency numbers can't be set as contacts.
+- Relay: `POST /owner/alert` (SMS + phone bridge). Vision service: `/doorbell`,
+  `/camera/say`, `/camera/converse`.

@@ -1,0 +1,236 @@
+"""
+Doorstep voice for the Altheon vision service: speak through a camera's speaker
+and listen through its microphone.
+
+  * say(camera, text, lang)      -> speech made with your own TTS key, played on
+                                    the camera through go2rtc two-way audio
+  * converse(camera, text, ...)  -> say, then record a few seconds from the
+                                    camera's microphone and transcribe them
+
+The panel decides WHAT to say (warning to an intruder, greeting to a visitor);
+this module only turns text into sound on the camera and sound back into text.
+
+Needs on the same machine: ffmpeg, and go2rtc (https://github.com/AlexxIT/go2rtc)
+with your camera added as a stream that supports two-way audio (most ONVIF /
+Tapo / Reolink / Hikvision / Dahua / Amcrest doorbells and cameras with a
+speaker do).
+
+Keys come from the environment (never from the panel): OPENAI_API_KEY and/or
+ELEVENLABS_API_KEY.
+"""
+
+import io
+import json
+import os
+import secrets
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+import wave
+
+CLIP_TTL_S = 300
+
+
+def wav_from_pcm16(pcm, rate=16000):
+    """Wrap raw 16-bit mono PCM in a WAV header."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def wav_seconds(data):
+    """Length of a WAV file in seconds (0.0 if it can't be read)."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except Exception:
+        return 0.0
+
+
+def multipart(fields, files):
+    """Build a multipart/form-data body. files = {name: (filename, bytes, mime)}."""
+    boundary = "----altheon" + secrets.token_hex(12)
+    out = io.BytesIO()
+    for k, v in fields.items():
+        out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode())
+    for k, (fn, data, mime) in files.items():
+        out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{fn}\"\r\n"
+                  f"Content-Type: {mime}\r\n\r\n".encode())
+        out.write(data)
+        out.write(b"\r\n")
+    out.write(f"--{boundary}--\r\n".encode())
+    return out.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+class ClipStore:
+    """Short-lived speech clips, served to go2rtc under unguessable names."""
+
+    def __init__(self, ttl=CLIP_TTL_S):
+        self.ttl = ttl
+        self._clips = {}
+        self._lock = threading.Lock()
+
+    def put(self, data):
+        name = secrets.token_hex(16)
+        with self._lock:
+            self._expire()
+            self._clips[name] = (time.time(), data)
+        return name
+
+    def get(self, name):
+        with self._lock:
+            self._expire()
+            item = self._clips.get(name)
+        return item[1] if item else None
+
+    def _expire(self):
+        now = time.time()
+        for k in [k for k, (t, _) in self._clips.items() if now - t > self.ttl]:
+            del self._clips[k]
+
+
+def _http(url, data=None, headers=None, timeout=30):
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+class Doorstep:
+    def __init__(self, cfg, cameras):
+        d = cfg.get("doorstep", {}) or {}
+        self.go2rtc = (d.get("go2rtc_url") or "http://127.0.0.1:1984").rstrip("/")
+        self.public = (d.get("public_url") or f"http://127.0.0.1:{cfg.get('port', 8099)}").rstrip("/")
+        self.tts = d.get("tts", "auto")                 # auto | elevenlabs | openai
+        self.el_voice = d.get("elevenlabs_voice", "JItBv0c3SHGKxlTNEGSy")   # the "altheon" voice
+        self.oa_voice = d.get("openai_voice", "onyx")
+        self.listen_max = int(d.get("listen_max_s", 12))
+        self.cameras = {c["id"]: c for c in cameras}
+        self.clips = ClipStore()
+        self.busy = {}                                   # camera -> time a talk started
+        self._lock = threading.Lock()
+
+    # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
+    def speech(self, text, lang="en"):
+        el_key, oa_key = os.environ.get("ELEVENLABS_API_KEY"), os.environ.get("OPENAI_API_KEY")
+        order = {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
+        for which in order:
+            try:
+                if which == "el" and el_key:
+                    body = json.dumps({"text": text, "model_id": "eleven_multilingual_v2",
+                                       "language_code": lang[:2],
+                                       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode()
+                    pcm = _http(f"https://api.elevenlabs.io/v1/text-to-speech/{self.el_voice}?output_format=pcm_16000",
+                                body, {"xi-api-key": el_key, "Content-Type": "application/json"})
+                    return wav_from_pcm16(pcm)
+                if which == "oa" and oa_key:
+                    body = json.dumps({"model": "gpt-4o-mini-tts", "voice": self.oa_voice, "input": text,
+                                       "response_format": "pcm"}).encode()
+                    pcm = _http("https://api.openai.com/v1/audio/speech", body,
+                                {"Authorization": f"Bearer {oa_key}", "Content-Type": "application/json"})
+                    return wav_from_pcm16(resample_24k_to_16k(pcm))
+            except Exception as e:  # try the next engine
+                print(f"[doorstep] {which} speech failed: {e}")
+        return None
+
+    # ── play on the camera ─────────────────────────────────────────────────
+    def stream_name(self, camera):
+        c = self.cameras.get(camera) or {}
+        return c.get("go2rtc_stream") or camera
+
+    def play(self, camera, wav):
+        name = self.clips.put(wav)
+        src = f"ffmpeg:{self.public}/clip/{name}.wav#audio=pcma#input=file"
+        q = urllib.parse.urlencode({"dst": self.stream_name(camera), "src": src})
+        _http(f"{self.go2rtc}/api/streams?{q}", b"", {}, timeout=10)
+        return wav_seconds(wav)
+
+    def say(self, camera, text, lang="en"):
+        if camera not in self.cameras:
+            return {"error": "unknown camera"}
+        text = (text or "").strip()[:600]
+        if not text:
+            return {"error": "empty text"}
+        wav = self.speech(text, lang)
+        if not wav:
+            return {"error": "no speech engine (set ELEVENLABS_API_KEY or OPENAI_API_KEY)"}
+        try:
+            secs = self.play(camera, wav)
+        except Exception as e:
+            return {"error": f"camera speaker not reachable via go2rtc: {e}"}
+        return {"ok": True, "seconds": round(secs, 1)}
+
+    # ── listen on the camera ───────────────────────────────────────────────
+    def record(self, camera, seconds):
+        c = self.cameras.get(camera) or {}
+        url = c.get("audio_url") or f"rtsp://{urllib.parse.urlparse(self.go2rtc).hostname}:8554/{self.stream_name(camera)}"
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            cmd = ["ffmpeg", "-loglevel", "error", "-y", "-rtsp_transport", "tcp", "-i", url,
+                   "-t", str(seconds), "-vn", "-ac", "1", "-ar", "16000", f.name]
+            subprocess.run(cmd, timeout=seconds + 15, check=True)
+            return open(f.name, "rb").read()
+
+    def transcribe(self, wav, lang="en"):
+        oa_key, el_key = os.environ.get("OPENAI_API_KEY"), os.environ.get("ELEVENLABS_API_KEY")
+        try:
+            if oa_key:
+                body, ctype = multipart({"model": "gpt-4o-mini-transcribe", "language": lang[:2]},
+                                        {"file": ("visitor.wav", wav, "audio/wav")})
+                r = _http("https://api.openai.com/v1/audio/transcriptions", body,
+                          {"Authorization": f"Bearer {oa_key}", "Content-Type": ctype}, timeout=60)
+                return (json.loads(r).get("text") or "").strip()
+            if el_key:
+                body, ctype = multipart({"model_id": "scribe_v1", "language_code": lang[:2]},
+                                        {"file": ("visitor.wav", wav, "audio/wav")})
+                r = _http("https://api.elevenlabs.io/v1/speech-to-text", body,
+                          {"xi-api-key": el_key, "Content-Type": ctype}, timeout=60)
+                return (json.loads(r).get("text") or "").strip()
+        except Exception as e:
+            print(f"[doorstep] transcription failed: {e}")
+        return ""
+
+    def converse(self, camera, text, lang="en", listen_s=8):
+        """Say text, wait for it to finish, then listen and return what was said."""
+        listen_s = max(2, min(int(listen_s or 8), self.listen_max))
+        r = self.say(camera, text, lang)
+        if "error" in r:
+            return r
+        time.sleep(r["seconds"] + 0.4)
+        try:
+            heard = self.transcribe(self.record(camera, listen_s), lang)
+        except Exception as e:
+            return {"ok": True, "heard": "", "note": f"camera microphone not reachable: {e}"}
+        return {"ok": True, "heard": heard[:500]}
+
+
+def resample_24k_to_16k(pcm):
+    """OpenAI 'pcm' is 24 kHz 16-bit mono; take 2 of every 3 samples (linear)."""
+    n = len(pcm) // 2
+    s = struct.unpack(f"<{n}h", pcm[:n * 2])
+    out = []
+    for i in range(0, n - 2, 3):
+        out.append(s[i])
+        out.append((s[i + 1] + s[i + 2]) // 2)
+    return struct.pack(f"<{len(out)}h", *out)
+
+
+class VisitorWatch:
+    """Debounce 'stranger' events: one per camera per hold-off period."""
+
+    def __init__(self, hold_s=90):
+        self.hold_s = hold_s
+        self.last = {}
+
+    def should_fire(self, camera, now=None):
+        now = time.time() if now is None else now
+        if now - self.last.get(camera, -1e9) < self.hold_s:
+            return False
+        self.last[camera] = now
+        return True

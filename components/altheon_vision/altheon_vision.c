@@ -32,6 +32,10 @@ static struct {
     void *presence_ctx;
     void (*occ_cb)(const char *zone, int people, void *ctx);
     void *occ_ctx;
+    void (*visitor_cb)(int kind, const char *camera_id, void *ctx);
+    void *visitor_ctx;
+    void (*intruder_cb)(const char *camera_id, void *ctx);
+    void *intruder_ctx;
     altheon_face_enroller_t enroller;
     bool has_enroller;
     track_t tracks[ALTHEON_MAX_CAMERAS * 2];
@@ -116,6 +120,8 @@ static void process(const altheon_vision_event_t *ev) {
                 .detail = ev->detail,
             };
             altheon_emergency_report(&det);
+            if (ev->type == ALTHEON_EVT_INTRUDER && V.intruder_cb)   // warning through that camera
+                V.intruder_cb(ev->camera_id, V.intruder_ctx);
             memset(t, 0, sizeof(*t)); // reset after forwarding
         }
     }
@@ -227,4 +233,16 @@ esp_err_t altheon_vision_enroll(const char *person_id, const char *camera_id) {
     altheon_vision_add_known_person(person_id); // no longer an intruder
     ESP_LOGW(TAG, "enrolled face for %s", person_id);
     return ESP_OK;
+}
+
+esp_err_t altheon_vision_set_visitor_cb(void (*cb)(int, const char *, void *), void *ctx) {
+    V.visitor_cb = cb; V.visitor_ctx = ctx; return ESP_OK;
+}
+esp_err_t altheon_vision_report_visitor(int kind, const char *camera_id) {
+    if (kind != 0 && kind != 1) return ESP_ERR_INVALID_ARG;
+    if (V.visitor_cb) V.visitor_cb(kind, camera_id ? camera_id : "", V.visitor_ctx);
+    return ESP_OK;
+}
+esp_err_t altheon_vision_set_intruder_cb(void (*cb)(const char *, void *), void *ctx) {
+    V.intruder_cb = cb; V.intruder_ctx = ctx; return ESP_OK;
 }

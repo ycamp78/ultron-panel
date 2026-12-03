@@ -67,6 +67,8 @@ try:
         r.add_header("Content-Type", "application/x-www-form-urlencoded")
         with urllib.request.urlopen(r, timeout=10) as resp: return resp.status, resp.read().decode()
     check(req("POST", "/circle/invite", {"phone": "112", "name": "x"}, "dev")[0] == 400, "circle refuses to invite an emergency number")
+    check(req("POST", "/owner/alert", {"phone": "112", "text": "x"}, "dev")[0] == 400, "owner alert refuses an emergency number")
+    check(req("POST", "/owner/alert", {"phone": "+393330000001", "text": "Visitor at cam_door"}, "dev")[0] == 200, "owner alert sent")
     s, b = req("POST", "/circle/invite", {"phone": "+393331112222", "name": "Anna", "lang": "it", "home": "Nonna Maria"}, "dev")
     check(s == 200, "invite SMS queued for Anna")
     s, x = form("/twiml/sms?k=ck", {"From": "+393331112222", "Body": "Sì"})

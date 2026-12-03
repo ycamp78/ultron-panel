@@ -59,6 +59,10 @@ static int srv_poll(const altheon_detector_t *self, altheon_vision_event_t *out,
             if (cJSON_IsNumber(cnt)) altheon_vision_report_occupancy(cam ? cam : "", jstr(e, "zone"), cnt->valueint);
             continue;
         }
+        if (cJSON_IsString(type) && (!strcmp(type->valuestring, "stranger") || !strcmp(type->valuestring, "doorbell"))) {
+            altheon_vision_report_visitor(strcmp(type->valuestring, "doorbell") == 0, cam ? cam : "");
+            continue;
+        }
         if (cJSON_IsString(type) && strcmp(type->valuestring, "presence") == 0) {
             // Drive persona recognition, not a safety event.
             altheon_vision_report_presence(pid ? pid : "", cam ? cam : "");
@@ -150,4 +154,33 @@ uint8_t *altheon_vision_fetch_backdrop(const char *base, const char *token, cons
     if (buf && (n < 4 || buf[0] != 0xFF || buf[1] != 0xD8)) { free(buf); buf = NULL; n = 0; }   // JPEG only
     *len = n;
     return buf;
+}
+
+int altheon_vision_post(const char *base, const char *token, const char *path,
+                        const char *body, char *resp, size_t resp_len) {
+    if (!base || !path || !body) return -1;
+    char url[200];
+    if (snprintf(url, sizeof url, "%s%s", base, path) >= (int)sizeof url) return -1;
+    esp_http_client_config_t c = { .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 45000 };
+    if (!strncmp(url, "https", 5)) c.crt_bundle_attach = esp_crt_bundle_attach;
+    esp_http_client_handle_t h = esp_http_client_init(&c);
+    if (!h) return -1;
+    if (token) { char a[320]; snprintf(a, sizeof a, "Bearer %s", token); esp_http_client_set_header(h, "Authorization", a); }
+    esp_http_client_set_header(h, "Content-Type", "application/json");
+    int status = -1, len = (int)strlen(body);
+    if (resp && resp_len) resp[0] = 0;
+    if (esp_http_client_open(h, len) == ESP_OK) {
+        if (esp_http_client_write(h, body, len) == len) {
+            esp_http_client_fetch_headers(h);
+            status = esp_http_client_get_status_code(h);
+            if (resp && resp_len > 1) {
+                int r, got = 0;
+                while (got < (int)resp_len - 1 && (r = esp_http_client_read(h, resp + got, (int)resp_len - 1 - got)) > 0) got += r;
+                resp[got] = 0;
+            }
+        }
+    }
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    return status;
 }

@@ -376,6 +376,19 @@ class Handler(BaseHTTPRequestHandler):
             telephony("Messages.json", {"To": phone, "From": TW_FROM or "dry-run", "Body": text})
             return self._send(200, {"invited": True})
 
+        # Owner / security alert: a text message to a person the owner chose
+        # (doorstep visitor, intruder warning). Never to an emergency number.
+        if path == "/owner/alert":
+            phone, text = body.get("phone", ""), (body.get("text") or "")[:600]
+            if not phone or not text or is_emergency_number(phone):
+                return self._send(400, {"error": "a person's phone number and a text are required"})
+            try:
+                telephony("Messages.json", {"To": phone, "From": TW_FROM or "dry-run", "Body": text})
+            except Exception as e:  # the phone bridge below still gets it
+                print("owner alert SMS failed:", e)
+            phone_cmds[body.get("device_id", "default")].append({"type": "notify", "to": phone, "text": text})
+            return self._send(200, {"sent": True})
+
         # Start: reach every member at once, by the chosen mode.
         if path == "/circle/start":
             members = body.get("members") or []

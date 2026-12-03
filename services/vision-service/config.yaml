@@ -12,8 +12,28 @@ cameras:
     url: rtsp://user:pass@192.168.1.51/live
     zone: entrance
     care_zone: false
-    secured_zone: true     # unknown face here -> intruder event
+    entrance: true         # unknown face here -> Altheon greets them through the camera
+                           # (when nobody is home it is treated as an intruder instead)
+    go2rtc_stream: cam_door   # the same camera's name in go2rtc (for its speaker + mic)
+  - id: cam_garden
+    url: rtsp://user:pass@192.168.1.52/live
+    zone: garden
+    care_zone: false
+    secured_zone: true     # unknown face here -> intruder: warning on the camera + owner alerted
+    go2rtc_stream: cam_garden
 
 # Home backdrop for the panel (GET /backdrop): a blurred, people-free picture of
 # your home behind the avatar. Which camera to use (empty = the first with one).
 backdrop_camera: ""
+
+# Doorstep voice: Altheon speaks through the cameras' speakers and listens through
+# their microphones. Needs ffmpeg and go2rtc (two-way audio) on this machine.
+# Keys come from the environment: ELEVENLABS_API_KEY and/or OPENAI_API_KEY.
+doorstep:
+  go2rtc_url: http://127.0.0.1:1984
+  public_url: http://192.168.1.10:8099   # how go2rtc reaches this service
+  tts: auto                               # auto | elevenlabs | openai
+  elevenlabs_voice: JItBv0c3SHGKxlTNEGSy  # your "altheon" voice
+  openai_voice: onyx
+  listen_max_s: 12
+visitor_hold_s: 90                        # greet the same camera at most once per 90 s

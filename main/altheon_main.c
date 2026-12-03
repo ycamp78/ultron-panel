@@ -43,6 +43,7 @@
 #include "altheon_glasses.h"
 #include "altheon_career.h"
 #include "altheon_circle.h"
+#include "altheon_doorstep.h"
 #include "altheon_region.h"
 #include "altheon_config.h"
 #include "nvs_flash.h"
@@ -270,6 +271,12 @@ static altheon_home_item_t s_home[ALTHEON_HOME_MAX]; static int s_home_n;
 // Occupancy per camera zone (from the vision service) and manual temperature holds.
 typedef struct { char zone[24]; int people; int64_t seen_ms; } zone_occ_t;
 static zone_occ_t s_occ[ALTHEON_MAX_CAMERAS];
+// Is anyone home? 1 yes, 0 nobody, -1 unknown. "Nobody" is only trusted once a
+// phone has been seen on the home network before (so a home without phone
+// tracking never mistakes a visitor for an intruder).
+static volatile int s_anyone_home = -1;
+static bool s_phone_ever;
+static int64_t s_known_seen_ms;     // a household member recognised by a camera
 typedef struct { char entity[48]; int64_t at_ms; float target; } heat_hold_t;
 static heat_hold_t s_hold[8];
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
@@ -307,8 +314,10 @@ static altheon_heat_cfg_t heat_cfg(void) {
 static void heat_follow_people(altheon_home_item_t *it, int n) {
     altheon_heat_cfg_t c = heat_cfg();
     int64_t t = now_ms(); bool home = false;
-    for (int i = 0; i < n; i++) if (it[i].phone) home = true;
+    for (int i = 0; i < n; i++) if (it[i].phone) { home = true; s_phone_ever = true; }
     for (int z = 0; z < ALTHEON_MAX_CAMERAS; z++) if (s_occ[z].zone[0] && s_occ[z].seen_ms && t - s_occ[z].seen_ms < 30 * 60000LL) home = true;
+    if (s_known_seen_ms && t - s_known_seen_ms < 30 * 60000LL) home = true;
+    s_anyone_home = home ? 1 : (s_phone_ever ? 0 : -1);
     for (int i = 0; i < n; i++) {
         altheon_home_item_t *h = &it[i];
         if (h->kind != AH_HEATER || isnan(h->target)) continue;          // thermostats only
@@ -595,6 +604,106 @@ static const char *persona_prompt(void *ctx){ (void)ctx; return altheon_persona_
 // Vision recognizes who's present -> persona adapts to that person.
 static void on_presence(const char *person_id,const char *camera_id,void *ctx){
     (void)camera_id; (void)ctx; altheon_persona_set_speaker(person_id);
+    if (person_id && *person_id) { s_known_seen_ms = now_ms(); s_anyone_home = 1; }
+}
+
+// ---- doorstep: warn intruders, greet visitors through the cameras ----------
+// The vision service speaks through the camera's speaker (go2rtc) and listens
+// through its microphone; the panel decides what to say and tells the owner.
+static char s_door_base[160];
+static volatile int s_door_busy;
+static int64_t s_warned_ms[ALTHEON_MAX_CAMERAS]; static char s_warned_cam[ALTHEON_MAX_CAMERAS][24];
+
+static const char *door_lang(void) {
+    const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
+    return d && d->stt_tag ? d->stt_tag : "en";
+}
+static int door_post(const char *path, const char *cam, const char *text, int listen_s, char *resp, size_t n) {
+    if (!s_door_base[0]) return -1;
+    char body[1400];
+    if (altheon_door_say_body(body, sizeof body, cam, text, door_lang(), listen_s)) return -1;
+    return altheon_vision_post(s_door_base, s_vision.token, path, body, resp, n);
+}
+static void door_notify(const char *text) {     // owner, and security when set
+    const char *own = altheon_config_get("owner_phone", ""), *sec = altheon_config_get("security_phone", "");
+    if (own[0]) altheon_circle_alert(own, text);
+    if (sec[0] && strcmp(sec, own)) altheon_circle_alert(sec, text);
+    my_push_alert("Altheon", text, NULL);
+}
+static void door_say_wait(const char *cam, const char *text) {
+    char r[160]; int st = door_post("/camera/say", cam, text, 0, r, sizeof r);
+    cJSON *j = st == 200 ? cJSON_Parse(r) : NULL;
+    double secs = j ? cJSON_GetNumberValue(cJSON_GetObjectItem(j, "seconds")) : 0;
+    cJSON_Delete(j);
+    if (secs > 0 && secs < 60) vTaskDelay(pdMS_TO_TICKS((int)(secs * 1000) + 800));
+}
+
+static void intruder_warn_task(void *arg) {
+    char cam[24]; snprintf(cam, sizeof cam, "%s", (const char *)arg); free(arg);
+    bool sec = altheon_config_get("security_phone", "")[0] != 0;
+    char warn[900], msg[400];
+    if (!altheon_door_warning(warn, sizeof warn, door_lang(), sec)) {
+        door_say_wait(cam, warn);
+        door_say_wait(cam, warn);                                  // twice, so it is heard
+    }
+    altheon_door_owner_msg(msg, sizeof msg, altheon_config_get("home_lang", "en"), ALTHEON_DT_OWNER_INTRUDER, cam, "");
+    door_notify(msg);
+    altheon_ui_show_message(msg);
+    vTaskDelete(NULL);
+}
+static void on_intruder(const char *camera_id, void *ctx) {
+    (void)ctx;
+    if (!camera_id || !*camera_id || altheon_door_mode_from_str(altheon_config_get("door_mode", "auto")) == ALTHEON_DOOR_OFF) return;
+    int64_t t = now_ms(); int slot = 0;
+    for (int i = 0; i < ALTHEON_MAX_CAMERAS; i++) {
+        if (!strcmp(s_warned_cam[i], camera_id)) { if (t - s_warned_ms[i] < 60000) return; slot = i; break; }
+        if (s_warned_ms[i] < s_warned_ms[slot]) slot = i;
+    }
+    snprintf(s_warned_cam[slot], sizeof s_warned_cam[slot], "%s", camera_id); s_warned_ms[slot] = t;
+    char *c = strdup(camera_id);
+    if (c && xTaskCreate(intruder_warn_task, "door_warn", 6144, c, 4, NULL) != pdPASS) free(c);
+}
+
+typedef struct { int kind; char cam[24]; } door_job_t;
+static void visitor_task(void *arg) {
+    door_job_t j = *(door_job_t *)arg; free(arg);
+    const char *lang = door_lang(), *home = altheon_config_get("home_lang", "en");
+    char r[700], heard[520] = "", msg[700];
+    const char *q = altheon_door_text(lang, j.kind ? ALTHEON_DT_GREET_RANG : ALTHEON_DT_GREET_SEEN);
+    for (int turn = 0; turn < 2 && !heard[0]; turn++) {      // greeting, then one "sorry, again?"
+        int st = door_post("/camera/converse", j.cam, q, 8, r, sizeof r);
+        if (st != 200) { ESP_LOGW(TAG, "doorstep: camera voice unavailable (%d)", st); break; }
+        cJSON *o = cJSON_Parse(r);
+        const char *h = o ? cJSON_GetStringValue(cJSON_GetObjectItem(o, "heard")) : NULL;
+        if (h) snprintf(heard, sizeof heard, "%s", h);
+        cJSON_Delete(o);
+        q = altheon_door_text(lang, ALTHEON_DT_RETRY);
+    }
+    door_say_wait(j.cam, altheon_door_text(lang, heard[0] ? ALTHEON_DT_THANKS : ALTHEON_DT_THANKS_SILENT));
+    altheon_door_owner_msg(msg, sizeof msg, home, heard[0] ? ALTHEON_DT_OWNER_VISITOR : ALTHEON_DT_OWNER_SILENT, j.cam, heard);
+    door_notify(msg);
+    altheon_ui_show_message(msg);
+    s_door_busy = 0;
+    vTaskDelete(NULL);
+}
+static void on_visitor(int kind, const char *camera_id, void *ctx) {
+    (void)ctx;
+    if (!camera_id || !*camera_id) return;
+    altheon_door_mode_t mode = altheon_door_mode_from_str(altheon_config_get("door_mode", "auto"));
+    altheon_door_action_t a = altheon_door_decide(kind ? ALTHEON_DOOR_DOORBELL : ALTHEON_DOOR_STRANGER, mode, s_anyone_home);
+    if (a == ALTHEON_DOOR_WARN) {             // goes through emergency (owner + circle) and the warning
+        altheon_vision_event_t ev = { .type = ALTHEON_EVT_INTRUDER, .confidence = 0.95f };
+        snprintf(ev.camera_id, sizeof ev.camera_id, "%s", camera_id);
+        snprintf(ev.detail, sizeof ev.detail, "unknown person at the door while nobody is home");
+        altheon_vision_submit(&ev);
+        return;
+    }
+    if (a != ALTHEON_DOOR_GREET || s_door_busy) return;
+    door_job_t *j = malloc(sizeof *j);
+    if (!j) return;
+    j->kind = kind; snprintf(j->cam, sizeof j->cam, "%s", camera_id);
+    s_door_busy = 1;
+    if (xTaskCreate(visitor_task, "door_visit", 8192, j, 4, NULL) != pdPASS) { free(j); s_door_busy = 0; }
 }
 
 // persona.enroll_face hook -> vision enroll on the camera that can see them.
@@ -1099,12 +1208,15 @@ void app_main(void) {
     altheon_persona_set_default_role(have_cameras ? ALTHEON_ROLE_GUEST : ALTHEON_ROLE_PRIMARY);
     altheon_vision_set_presence_cb(on_presence, NULL); // face recog -> speaker
     altheon_vision_set_occupancy_cb(on_occupancy, NULL); // people per room -> heating
+    altheon_vision_set_visitor_cb(on_visitor, NULL);     // greet visitors at the door
+    altheon_vision_set_intruder_cb(on_intruder, NULL);   // warning through the camera
     // Face recognition + enrollment run in the Python vision service:
     {   // vision service address + token from the setup page (defaults: the example values)
         static char ev[160], en[160];
         const char *vb = altheon_config_get("vision_url", "");
         if (vb[0]) { snprintf(ev, sizeof ev, "%s/events", vb); snprintf(en, sizeof en, "%s/enroll", vb);
                      s_vision.events_url = ev; s_vision.enroll_url = en; have_cameras = true;
+                     snprintf(s_door_base, sizeof s_door_base, "%s", vb);
                      altheon_persona_set_default_role(ALTHEON_ROLE_GUEST); }
         const char *vt = altheon_config_get("vision_token", ""); if (vt[0]) s_vision.token = vt;
     }

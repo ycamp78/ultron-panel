@@ -43,3 +43,58 @@ in view, heavily blurred and dimmed, so it gives the feel of the room, not its
 details. The panel fetches it as soon as it can reach this service, then every
 30 minutes. It never leaves your network. Turn it off on the panel's setup page
 ("Home behind the avatar") or by voice ("plain background").
+
+## Front door: warnings and visitors (talks through the cameras)
+
+Altheon can speak through a camera's speaker and listen through its microphone.
+
+- **Intruder** (unknown face in a `secured_zone`, or at an `entrance` camera while
+  nobody is home): the camera says, in the home language and in English, that the
+  person is on camera, that the owner (and security, if you set a security contact
+  on the panel) is being contacted, and to leave. Then you get a text. Altheon
+  never calls the police or 112/911 by itself.
+- **Visitor** (unknown face at an `entrance` camera, or the doorbell): "Hello, I'm
+  Altheon, the assistant of this home… who are you and why did you ring?" It
+  listens, asks once more if it didn't catch it, thanks them, and texts you what
+  they said.
+
+What you need on this machine (no coding):
+
+1. **ffmpeg** (`sudo apt install ffmpeg`).
+2. **go2rtc** (download the file for your system from
+   github.com/AlexxIT/go2rtc/releases and run it). In its web page
+   (http://this-machine:1984) add each camera with a speaker under the same name
+   you use as `go2rtc_stream` in `config.yaml`. Doorbells and cameras from Reolink,
+   Tapo, Hikvision, Dahua, Amcrest, Eufy and most ONVIF cameras with a speaker work.
+3. The speech keys as environment variables before starting the service:
+   `ELEVENLABS_API_KEY` (uses your "altheon" voice) and/or `OPENAI_API_KEY`
+   (also used to understand what visitors say).
+4. In `config.yaml`: mark the door camera `entrance: true`, the garden/back
+   cameras `secured_zone: true`, and set `doorstep: public_url` to this machine's
+   address.
+5. On the panel's setup page, "Front door & security": your mobile number, an
+   optional security contact (neighbour or security company), and the mode.
+
+Doorbell button: Home Assistant can tell the service someone rang. Add to
+`configuration.yaml`:
+
+```yaml
+rest_command:
+  altheon_doorbell:
+    url: http://192.168.1.10:8099/doorbell
+    method: post
+    headers: { Authorization: "Bearer YOUR_VISION_TOKEN" }
+    payload: '{"camera":"cam_door"}'
+```
+
+and an automation "when the doorbell is pressed → call `rest_command.altheon_doorbell`".
+
+| Method | Path | Body / result |
+|--------|------|---------------|
+| POST | `/doorbell` | `{"camera":"cam_door"}` → a `doorbell` event for the panel |
+| POST | `/camera/say` | `{"camera","text","lang"}` → speaks on the camera |
+| POST | `/camera/converse` | `{"camera","text","lang","listen_s"}` → speaks, listens, `{"heard":"..."}` |
+| GET | `/clip/<id>.wav` | speech for go2rtc (no token; random names, gone after 5 minutes) |
+
+Recording people's voices at your door may need a notice (a sticker saying
+audio and video are recorded) depending on your country's rules.

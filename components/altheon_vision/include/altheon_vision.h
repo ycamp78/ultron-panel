@@ -93,6 +93,14 @@ esp_err_t altheon_vision_report_presence(const char *person_id, const char *came
 esp_err_t altheon_vision_set_occupancy_cb(void (*cb)(const char *zone, int people, void *ctx), void *ctx);
 esp_err_t altheon_vision_report_occupancy(const char *camera_id, const char *zone, int people);
 
+// Doorstep: someone unknown at an entrance camera (kind 0, "stranger") or the
+// doorbell rang (kind 1). The panel greets them or, when nobody is home, warns.
+esp_err_t altheon_vision_set_visitor_cb(void (*cb)(int kind, const char *camera_id, void *ctx), void *ctx);
+esp_err_t altheon_vision_report_visitor(int kind, const char *camera_id);
+// Fired when an intruder detection is confirmed (after it went to emergency),
+// so a warning can be played through that camera.
+esp_err_t altheon_vision_set_intruder_cb(void (*cb)(const char *camera_id, void *ctx), void *ctx);
+
 // Face enrollment. The model-side enroller captures a face from the camera and
 // persists its embedding under person_id (store in flash/NVS so it survives a
 // reboot). Return 0 on success.

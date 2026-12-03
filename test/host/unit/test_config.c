@@ -44,6 +44,8 @@ int main(void){
   CHECK(altheon_config_apply_form("el_faye=..%2Fx&el_maya=hello&el_voice=openai")==0 && !strcmp(altheon_config_get("el_voice",""),"auto"),"bad character voices refused");
   CHECK(altheon_config_apply_form("vision_url=http%3A%2F%2F192.168.1.10%3A8099%2F&backdrop=off&backdrop_cam=cam_living")==3 && !strcmp(altheon_config_get("vision_url",""),"http://192.168.1.10:8099"),"camera service address, backdrop on/off and camera saved");
   CHECK(altheon_config_apply_form("vision_url=ftp%3A%2F%2Fx&backdrop=maybe&backdrop_cam=..%2Fx")==0 && altheon_config_apply_form("vision_url=http%3A%2F%2Fh%2Fevil%2Fpath")==0,"bad camera settings refused");
+  CHECK(altheon_config_apply_form("door_mode=guard&owner_phone=%2B39+333-123+4567&security_phone=%2B39+02+1234567")==3 && !strcmp(altheon_config_get("owner_phone",""),"+393331234567"),"front door mode, owner and security numbers saved");
+  CHECK(altheon_config_apply_form("door_mode=shoot&owner_phone=112&security_phone=911&owner_phone=abc123456")==0 && !strcmp(altheon_config_get("door_mode",""),"guard"),"emergency numbers / bad values refused as contacts");
   { char mk[24]; altheon_config_masked("el_key",mk,sizeof mk); CHECK(!strstr(mk,"0123456789abcdef"),"ElevenLabs key never shown in logs"); }
   T_SUMMARY("config");
 }

@@ -81,6 +81,9 @@ int  altheon_circle_start(altheon_event_type_t ev, const char *detail);
 void altheon_circle_on_ack(const char *member_name, const char *status);  // "going"|"cannot"|"no_answer"
 // Altheon speaks to everyone in the conference (agent tool circle_say).
 esp_err_t altheon_circle_say(const char *text);
+// A text message to one chosen person (the owner, a security contact) through
+// the relay: doorstep visitors and intruder warnings. Never an emergency number.
+esp_err_t altheon_circle_alert(const char *phone, const char *text);
 int  altheon_circle_going_count(void);
 
 esp_err_t            altheon_circle_set_mode(altheon_circle_mode_t mode);

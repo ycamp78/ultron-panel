@@ -17,8 +17,9 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "el_key","el_voice","altheon_engine",
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token","backdrop","backdrop_cam",
-                              "heat_auto","heat_comfort","heat_eco","heat_away", NULL };
-#define NK 45
+                              "heat_auto","heat_comfort","heat_eco","heat_away",
+                              "door_mode","owner_phone","security_phone", NULL };
+#define NK 48
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -116,6 +117,19 @@ int altheon_config_apply_form(const char *body) {
             size_t L = strlen(v); while (L && v[L-1] == '/') v[--L] = 0;
             if (strncmp(v, "http://", 7) && strncmp(v, "https://", 8)) continue;
             if (strchr(v, ' ') || strchr(strstr(v, "://") + 3, '/')) continue;
+        }
+        if (!strcmp(k, "door_mode") && strcmp(v, "auto") && strcmp(v, "greet") && strcmp(v, "guard") && strcmp(v, "off")) continue;
+        if (!strcmp(k, "owner_phone") || !strcmp(k, "security_phone")) {
+            // a person's number: +, digits (spaces/dashes dropped); at least 6 digits,
+            // so short emergency numbers (112, 911...) can't be set as a contact
+            char *w = v; int digits = 0; bool ok = true;
+            for (const char *q = v; *q; q++) {
+                if (isdigit((unsigned char)*q)) { *w++ = *q; digits++; }
+                else if (*q == '+' && w == v) *w++ = *q;
+                else if (*q != ' ' && *q != '-' && *q != '.' && *q != '(' && *q != ')') ok = false;
+            }
+            *w = 0;
+            if (!ok || digits < 6 || digits > 15) continue;
         }
         if (!strcmp(k, "backdrop_cam")) {
             bool ok = strlen(v) < 24; for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q) || *q == '_' || *q == '-';
