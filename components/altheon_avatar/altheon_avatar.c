@@ -71,9 +71,14 @@ static bool decode(const char *skin, const char *who, int frame, uint16_t *dst) 
     return true;
 }
 
+static atomic_int s_emo_req;                  // emotion asked for (any task)
+static const char *s_emo_skin; static int s_emo_len, s_emo_frame;
+
+void altheon_avatar_react(altheon_emotion_t e) { atomic_store(&s_emo_req, (int)e); }
+
 bool altheon_avatar_load(const char *skin, const char *who) {
     if (!s_pack || !s_img) return false;
-    s_live = false;
+    s_live = false; s_emo_skin = NULL;
     snprintf(s_skin, sizeof s_skin, "%s", skin ? skin : "");
     if (who && who != s_who) snprintf(s_who, sizeof s_who, "%s", who);
     if (!skin || !strcmp(skin, "live")) {                     // real video, if this character has it
@@ -120,6 +125,20 @@ void altheon_avatar_tick(uint32_t now) {
         if (lv > 0.05f) s_loud_until = now + 450;                // keep talking through short pauses
         if ((int32_t)(now - s_lnext) < 0) return;
         bool talking = (int32_t)(s_loud_until - now) > 0;
+        int req = atomic_exchange(&s_emo_req, 0);
+        if (req > 0) {                                          // start an emotion clip, if this character has one
+            const char *sk = altheon_emotion_skin((altheon_emotion_t)req);
+            int len = sk ? altheon_avatar_clip_len(s_pack, s_pack_len, sk, s_who) : 0;
+            if (len) { s_emo_skin = sk; s_emo_len = len; s_emo_frame = 0; }
+        }
+        if (s_emo_skin) {                                       // play it once at its own pace, then resume
+            s_lnext = now + 1000 / ALTHEON_AVATAR_LIVE_FPS;
+            if (decode(s_emo_skin, s_who, s_emo_frame, s_buf[s_lback])) {
+                lv_img_set_src(s_img, &s_dsc[s_lback]); s_shown = s_lback; s_lback ^= 1;
+            }
+            if (++s_emo_frame >= s_emo_len) { s_emo_skin = NULL; s_lframe = 0; }
+            return;
+        }
         s_lnext = now + 1000 / (talking ? 12 : ALTHEON_AVATAR_LIVE_FPS);       // a little faster while speaking
         if (talking && s_mouth) {                                 // lip sync: the frame whose mouth matches the voice
             if (!s_ltalk) { s_ltalk = true; s_lframe = 0; }

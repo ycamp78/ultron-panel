@@ -3,22 +3,30 @@
 # clips.json: {"altheon": {"idle": "a.mp4", "talk": "b.mp4", "crop": [x, y, side]}, ...}
 #   crop = square (in the video's own pixels) around the face, same for both clips.
 # Optional "mouth": per talking frame, how open the mouth is (0..1), for lip sync.
+# Optional emotions: "laugh", "sad", "worry" (concerned), "smirk" (sarcastic):
+#   a short clip played once when the reply carries that emotion.
+#   Stored as skins live_laugh / live_sad / live_worry / live_smirk.
 # Each clip -> 240x240 JPEG frames at 10 fps, the end cross-faded into the start
 # so it loops without a jump. Stored as skins "live_idle" / "live_talk".
 import json, struct, subprocess, sys, pathlib, io
 from PIL import Image
-FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0}, 6, 74
+FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0, "laugh": 2.4, "sad": 2.4, "worry": 2.4, "smirk": 2.4}, 6, 74
+EMOTIONS = ("laugh", "sad", "worry", "smirk")
 cfg = json.load(open(sys.argv[1])); pin, pout = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 work = pathlib.Path(sys.argv[4]); work.mkdir(parents=True, exist_ok=True)
 
-def frames(src, crop, secs, tag):
+def frames(src, crop, secs, tag, loop=True):
     x, y, s = crop; d = work / tag; d.mkdir(exist_ok=True)
     for f in d.glob("*.png"): f.unlink()
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-t", str(secs),
                     "-vf", f"fps={FPS},crop={s}:{s}:{x}:{y},scale=240:240:flags=lanczos", str(d / "%03d.png")], check=True)
     ims = [Image.open(f).convert("RGB") for f in sorted(d.glob("*.png"))]
+    if not loop:                                   # played once: last frames ease back to the first (neutral)
+        n = len(ims)
+        for k in range(4):
+            ims[n - 4 + k] = Image.blend(ims[n - 4 + k], ims[0], (k + 1) / 5)
     n = len(ims)
-    for k in range(FADE):                          # loop seam: last frames fade into the first
+    for k in range(FADE if loop else 0):           # loop seam: last frames fade into the first
         a = (k + 1) / (FADE + 1)
         ims[n - FADE + k] = Image.blend(ims[n - FADE + k], ims[k], a)
     out = []
@@ -35,9 +43,9 @@ for i in range(n):
     ents.append((skin.rstrip(b"\0"), who.rstrip(b"\0"), fi, b[off:off+ln]))
 added = 0
 for who, c in cfg.items():
-    for clip in ("idle", "talk"):
+    for clip in ("idle", "talk") + EMOTIONS:
         if not c.get(clip): continue
-        for fi, data in enumerate(frames(c[clip], c["crop"], SECS[clip], f"{who}_{clip}")):
+        for fi, data in enumerate(frames(c[clip], c["crop"], SECS[clip], f"{who}_{clip}", loop=clip not in EMOTIONS)):
             ents.append((f"live_{clip}".encode(), who.encode(), fi, data)); added += 1
     if c.get("mouth") and c.get("talk"):          # lip sync: how open the mouth is in each talking frame (0..255)
         ents.append((b"live_mouth", who.encode(), 0, bytes(max(0, min(255, round(v * 255))) for v in c["mouth"])))

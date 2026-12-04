@@ -266,3 +266,17 @@ go2rtc; see `services/vision-service/README.md`).
 - Bluetooth audio runs on the home hub (the vision-service computer): the
   ESP32-S3 is BLE-only. Paired, trusted speakers reconnect by themselves; new
   nearby devices connect only when the owner asks for that device.
+
+## Emotions on the living avatars (v6.1)
+
+- The AI starts a reply with a silent tag when an emotion fits: `[laugh]`,
+  `[sad]`, `[concerned]`, `[sarcastic]` (never spoken). Laughter in the words
+  ("ahah", 😂) and crying emoji are recognised too.
+- The living face plays that character's emotion clip once (about 2.4 s), then
+  goes on talking with lip sync. Clips are optional: a character without one
+  simply keeps its normal face.
+- Pack skins `live_laugh`, `live_sad`, `live_worry`, `live_smirk`; add them with
+  `tools/avatars/add_live.py` ("laugh", "sad", "worry", "smirk" in clips.json).
+- The avatars partition grows to 0x9F0000 (to the end of the 16 MB flash) to make
+  room. Flash with the installer (it writes the new partition table; settings in
+  NVS are kept).

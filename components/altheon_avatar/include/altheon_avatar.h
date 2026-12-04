@@ -23,6 +23,16 @@ typedef struct { const char *key, *name, *owner; } altheon_skin_info_t;   // own
 extern const altheon_skin_info_t ALTHEON_SKINS[];   // terminated by {NULL}
 
 // --- pure helpers (unit-tested on PC) ---------------------------------------
+// Emotions on the living video: a short clip of the character laughing, sad,
+// concerned or sarcastic (skins live_laugh / live_sad / live_worry / live_smirk).
+typedef enum { ALTHEON_EMO_NONE = 0, ALTHEON_EMO_LAUGH, ALTHEON_EMO_SAD, ALTHEON_EMO_WORRY,
+               ALTHEON_EMO_SMIRK, ALTHEON_EMO_MAX } altheon_emotion_t;
+const char *altheon_emotion_skin(altheon_emotion_t e);           // "live_laugh"... or NULL
+// Reads an emotion from a reply: a leading tag the AI adds ([laugh], [sad],
+// [concerned], [sarcastic]), else clear signs in the text (haha, 😂, 😢).
+// *rest points past the tag (the words to speak).
+altheon_emotion_t altheon_emotion_take(const char *text, const char **rest);
+
 const char *altheon_avatar_default_skin(const char *character);     // "bob" -> "portrait"
 const char *altheon_avatar_skin_lookup(const char *words);          // "Holo grid", "wireframe" -> key, else NULL
 // Locate one JPEG frame in the pack. who = character id ("altheon"...), used for
@@ -68,6 +78,8 @@ void altheon_avatar_tick(uint32_t now_ms);          // call every ~30 ms
 bool altheon_avatar_set_backdrop(const uint8_t *jpg, size_t len, int avatar_x, int avatar_y);
 #endif
 void altheon_avatar_set_level(float level);         // any task (speaker loudness)
+// Play the character's emotion clip once (if it has one), then carry on as before.
+void altheon_avatar_react(altheon_emotion_t e);     // any task
 
 #ifdef __cplusplus
 }

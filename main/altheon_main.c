@@ -60,7 +60,11 @@
 // ---- platform hooks (implement with your TTS / audio) -----------------------
 static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
-    (void)ctx; ESP_LOGI(TAG, "[TTS] %s", text);
+    (void)ctx;
+    altheon_emotion_t emo = altheon_emotion_take(text, &text);   // [laugh] / [sad] / [concerned] / [sarcastic]
+    if (emo) altheon_avatar_react(emo);                           // the living face shows it
+    if (!text || !*text) return;
+    ESP_LOGI(TAG, "[TTS] %s", text);
     voice_mirror(text);
     altheon_ui_show_message(text);
     altheon_audio_speak(text);          // cloud TTS -> I2S (-> BT headset/car if connected)

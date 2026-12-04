@@ -9,7 +9,7 @@ int main(void){
   CHECK(!strcmp(altheon_avatar_skin_lookup("Bob's face"),"portrait") && !strcmp(altheon_avatar_skin_lookup("like Cassie"),"oracle"),"'Bob's face' / 'like Cassie' -> that character's skin");
   CHECK(altheon_avatar_skin_lookup("banana")==NULL && altheon_avatar_skin_lookup("")==NULL && altheon_avatar_skin_lookup(NULL)==NULL,"unknown skin refused");
   // real pack built from the artwork
-  FILE *f=fopen("../../../components/altheon_avatar/assets/avatars.bin","rb"); static uint8_t pk[8000000]; size_t L=f?fread(pk,1,sizeof pk,f):0; if(f)fclose(f);
+  FILE *f=fopen("../../../components/altheon_avatar/assets/avatars.bin","rb"); static uint8_t pk[0x9F0000]; size_t L=f?fread(pk,1,sizeof pk,f):0; if(f)fclose(f);
   CHECK(L>100000 && !memcmp(pk,"UAV1",4),"avatars.bin present and valid");
   const char *who[6]={"altheon","buddy","bob","faye","maya","cassie"}; int all=1;
   for(int s=0;ALTHEON_SKINS[s].key;s++) if(strcmp(ALTHEON_SKINS[s].key,"live")) for(int w=0;w<6;w++) for(int fr=0;fr<5;fr++){ const uint8_t *j; size_t n;
@@ -58,6 +58,19 @@ int main(void){
     int ok=1,cur=0; for(int k=0;k<40;k++){int nx=altheon_avatar_lip_pick(op,10,cur,(k%3)/2.0f); int d=((nx-cur)%10+10)%10; if(!(d>=1&&d<=5)&&!(d>=8)) ok=0; cur=nx;}
     CHECK(ok,"always a small step (no jumps across the clip)");
     CHECK(altheon_avatar_lip_pick(NULL,0,0,.5f)==0,"no table: safe"); }
+  { const char *r; altheon_emotion_t e;
+    e=altheon_emotion_take("[laugh] That's a good one!",&r); CHECK(e==ALTHEON_EMO_LAUGH && !strcmp(r,"That's a good one!"),"emotion: [laugh] tag read and not spoken");
+    e=altheon_emotion_take("  [Sarcastic]Oh sure, the plants will water themselves.",&r); CHECK(e==ALTHEON_EMO_SMIRK && r[0]=='O',"emotion: sarcastic tag, any case");
+    e=altheon_emotion_take("[concerned] The front door is still open.",&r); CHECK(e==ALTHEON_EMO_WORRY,"emotion: concerned");
+    e=altheon_emotion_take("[sad] I'm sorry to hear that.",&r); CHECK(e==ALTHEON_EMO_SAD,"emotion: sad");
+    e=altheon_emotion_take("Ahahah, bellissima!",&r); CHECK(e==ALTHEON_EMO_LAUGH && r[0]=='A',"emotion: laughter in the words, text kept");
+    e=altheon_emotion_take("Oh no \xF0\x9F\x98\xA2",&r); CHECK(e==ALTHEON_EMO_SAD,"emotion: crying emoji");
+    e=altheon_emotion_take("The heating is on.",&r); CHECK(e==ALTHEON_EMO_NONE,"emotion: none");
+    e=altheon_emotion_take("I said [laugh] later",&r); CHECK(e==ALTHEON_EMO_NONE && r[0]=='I',"emotion: tag only at the start");
+    CHECK(altheon_emotion_take(NULL,&r)==ALTHEON_EMO_NONE,"emotion: null");
+    CHECK(!strcmp(altheon_emotion_skin(ALTHEON_EMO_SMIRK),"live_smirk") && !altheon_emotion_skin(ALTHEON_EMO_NONE),"emotion skins");
+    for (int k=1;k<ALTHEON_EMO_MAX;k++) CHECK(strlen(altheon_emotion_skin(k))<12,"emotion skin name fits the pack entry"); }
+  CHECK(L>0 && L<=0x9F0000,"pack fits the avatars partition");
   { const uint8_t *mo; size_t ml; CHECK(!altheon_avatar_pack_find(pk,L,"live_mouth","bob",0,&mo,&ml) && (int)ml==altheon_avatar_clip_len(pk,L,"live_talk","bob"),"pack: Bob's mouth table matches his talking clip"); }
   T_SUMMARY("avatar");
 }

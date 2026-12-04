@@ -230,7 +230,7 @@ static struct {
     altheon_role_t   default_role;
     char active_name[32];
     char active_person_id[24];
-    char prompt_buf[2048];
+    char prompt_buf[2560];
 } P;
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -576,7 +576,11 @@ const char *altheon_persona_system_prompt(void) {
     snprintf(P.prompt_buf, sizeof(P.prompt_buf),
              "%s\n\n"
              "Current speaker: %s.\n%s\n\n"
-             "Language instruction: %s",
+             "Language instruction: %s\n\n"
+             "Face: when an emotion truly fits, start the reply with ONE tag, which is not spoken: "
+             "[laugh] (something funny), [sad] (bad news, sympathy), [concerned] (a worry or a risk), "
+             "[sarcastic] (playful irony, only in light banter, never about safety or feelings). "
+             "Otherwise no tag. Never put a tag anywhere else.",
              base, speaker, role, lang);
     return P.prompt_buf;
 }
