@@ -330,3 +330,4 @@ go2rtc; see `services/vision-service/README.md`).
   students' questions between slides, a tap-to-answer quiz with results. No flirty
   or sarcastic faces during lessons; content kept age-appropriate.
 - Hub: `services/vision-service/install_hub.sh` sets the hub up on a Raspberry Pi in one command and starts it at boot.
+- Fire TV Stick / Cube over ADB (Silk or Fully Kiosk); Echo Show via a Silk bookmark; Echo speakers as Bluetooth voice.

@@ -146,6 +146,9 @@ it prints the stage link (`http://<hub>:8099/stage?k=...`).
 | Screen | How Altheon gets there |
 |--------|------------------------|
 | Android projector or TV (Wimius, Xgimi, Nebula, Android TV) | Say "show yourself on the projector". The hub opens the page over ADB. Once: on the projector, Settings → About → tap *Build* 7 times → Developer options → *Network/ADB debugging* on, then accept "Allow" the first time. It needs a browser app (e.g. Fully Kiosk Browser or TV Bro). |
+| Amazon Fire TV Stick / Fire TV Cube | Same request, over ADB, opening Silk (or Fully Kiosk if installed). Once on the Stick: Settings → My Fire TV → About → click the device name 7 times, then Developer options → *ADB debugging* on; accept "Allow" the first time. |
+| Echo Show (Alexa with a screen) | Say "Alexa, open Silk", go to the stage link once and bookmark it. Amazon allows no automatic opening. |
+| Echo speakers (no screen) | They can carry Altheon's voice: "Alexa, pair Bluetooth", then "connect the Echo" to Altheon (Bluetooth speakers on the hub). |
 | Google Cast projector/TV | Same request; the hub uses Cast (`pip install pychromecast`). |
 | PC or Mac | Open the stage link in Chrome/Edge/Safari, press F11. |
 | Any HDMI projector | Plug the hub (Raspberry Pi) into it by HDMI: "show yourself on HDMI". |

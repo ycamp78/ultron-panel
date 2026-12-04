@@ -6,9 +6,12 @@ lag. The stage is a web page served by this hub: the projector's own browser
 plays the character videos and listens here for what to say. Nothing is
 streamed, so there is no lag, and it works the same on:
 
-  * Android projectors and TVs (Wimius, Xgimi, Nebula, Android TV...): opened for
-    you over ADB (network debugging, allowed once on the projector), or in any
-    browser / kiosk app at the stage link.
+  * Android projectors and TVs (Wimius, Xgimi, Nebula, Android TV...) and Amazon
+    Fire TV Stick / Cube (Fire OS): opened for you over ADB (debugging allowed once
+    on the device), in Fully Kiosk, the default browser or Silk.
+  * Echo Show (Alexa with a screen): open the stage link once in its Silk browser
+    and bookmark it. Echo speakers without a screen can be Altheon's voice as a
+    Bluetooth speaker ("Alexa, pair Bluetooth", then pair it from the hub).
   * Google Cast projectors and TVs: opened with the DashCast receiver
     (pip install pychromecast).
   * PCs: open the stage link in a browser, full screen (F11).
@@ -153,6 +156,9 @@ def discover():
     for ip, d in found.items():
         if port_open(ip, 5555):
             d["kinds"].add("adb")           # Android with network debugging on
+        srv = (d.get("server", "") + " " + d.get("name", "")).lower()
+        if any(w in srv for w in ("amazon", "fire tv", "firetv", "aft", "echo show")):
+            d["kinds"].add("firetv")         # Fire TV Stick / Cube / Echo Show (Fire OS, Silk browser)
         kinds = sorted(d["kinds"])
         method = "adb" if "adb" in kinds else "cast" if "cast" in kinds else "browser"
         out.append({"ip": ip, "name": d.get("name") or d["server"] or ip, "can": kinds, "best": method})
@@ -172,11 +178,16 @@ def open_adb(ip, url):
     if "device" not in st.stdout:
         return {"error": "the projector didn't allow it yet: accept 'Allow network debugging' on the projector screen, then try again"}
     subprocess.run(["adb", "-s", target, "shell", "input", "keyevent", "KEYCODE_WAKEUP"], capture_output=True, timeout=10)
-    r = subprocess.run(["adb", "-s", target, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url],
-                       capture_output=True, text=True, timeout=15)
-    if "Error" in r.stdout + r.stderr:
-        return {"error": "the projector has no web browser: install one (e.g. Fully Kiosk Browser or TV Bro) from its app store"}
-    return {"ok": True, "how": "adb"}
+    # Fully Kiosk first if installed (full screen, sound without a tap), then the default
+    # browser, then Amazon Silk (Fire TV Stick / Cube).
+    tries = [["-n", "de.ozerov.fully/.MainActivity", "-a", "android.intent.action.VIEW", "-d", url],
+             ["-a", "android.intent.action.VIEW", "-d", url],
+             ["-a", "android.intent.action.VIEW", "-d", url, "-p", "com.amazon.cloud9"]]
+    for t in tries:
+        r = subprocess.run(["adb", "-s", target, "shell", "am", "start"] + t, capture_output=True, text=True, timeout=15)
+        if "Error" not in r.stdout + r.stderr:
+            return {"ok": True, "how": "adb", "note": "press OK on the remote once so the page may play sound"}
+    return {"error": "no web browser on that device: install Silk, TV Bro or Fully Kiosk Browser from its app store"}
 
 
 def open_cast(ip, url):
