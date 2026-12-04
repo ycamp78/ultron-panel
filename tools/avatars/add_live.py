@@ -12,14 +12,17 @@ import json, struct, subprocess, sys, pathlib, io
 from PIL import Image
 FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0, "laugh": 2.4, "sad": 2.4, "worry": 2.4, "smirk": 2.4, "flirt": 2.4}, 6, 74
 EMOTIONS = ("laugh", "sad", "worry", "smirk", "flirt")
+EMO_FPS, EMO_SECS, EMO_Q = 8, 3.0, 68     # emotion clips: 3 s sampled at 8 fps (played at 10), smaller files
+for e in EMOTIONS: SECS[e] = EMO_SECS
 cfg = json.load(open(sys.argv[1])); pin, pout = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 work = pathlib.Path(sys.argv[4]); work.mkdir(parents=True, exist_ok=True)
 
 def frames(src, crop, secs, tag, loop=True):
     x, y, s = crop; d = work / tag; d.mkdir(exist_ok=True)
     for f in d.glob("*.png"): f.unlink()
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-t", str(secs),
-                    "-vf", f"fps={FPS},crop={s}:{s}:{x}:{y},scale=240:240:flags=lanczos", str(d / "%03d.png")], check=True)
+    fps, q = (FPS, Q) if loop else (EMO_FPS, EMO_Q)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "0" if loop else "0.3", "-i", src, "-t", str(secs),
+                    "-vf", f"fps={fps},crop={s}:{s}:{x}:{y},scale=240:240:flags=lanczos", str(d / "%03d.png")], check=True)
     ims = [Image.open(f).convert("RGB") for f in sorted(d.glob("*.png"))]
     if not loop:                                   # played once: last frames ease back to the first (neutral)
         n = len(ims)
@@ -31,7 +34,7 @@ def frames(src, crop, secs, tag, loop=True):
         ims[n - FADE + k] = Image.blend(ims[n - FADE + k], ims[k], a)
     out = []
     for im in ims:
-        b = io.BytesIO(); im.save(b, "JPEG", quality=Q, optimize=True, subsampling=2); out.append(b.getvalue())
+        b = io.BytesIO(); im.save(b, "JPEG", quality=q, optimize=True, subsampling=2); out.append(b.getvalue())
     return out
 
 b = pin.read_bytes(); assert b[:4] == b"UAV1"
