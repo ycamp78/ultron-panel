@@ -3,15 +3,15 @@
 # clips.json: {"altheon": {"idle": "a.mp4", "talk": "b.mp4", "crop": [x, y, side]}, ...}
 #   crop = square (in the video's own pixels) around the face, same for both clips.
 # Optional "mouth": per talking frame, how open the mouth is (0..1), for lip sync.
-# Optional emotions: "laugh", "sad", "worry" (concerned), "smirk" (sarcastic):
+# Optional emotions: "laugh", "sad", "worry" (concerned), "smirk" (sarcastic), "flirt":
 #   a short clip played once when the reply carries that emotion.
 #   Stored as skins live_laugh / live_sad / live_worry / live_smirk.
 # Each clip -> 240x240 JPEG frames at 10 fps, the end cross-faded into the start
 # so it loops without a jump. Stored as skins "live_idle" / "live_talk".
 import json, struct, subprocess, sys, pathlib, io
 from PIL import Image
-FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0, "laugh": 2.4, "sad": 2.4, "worry": 2.4, "smirk": 2.4}, 6, 74
-EMOTIONS = ("laugh", "sad", "worry", "smirk")
+FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0, "laugh": 2.4, "sad": 2.4, "worry": 2.4, "smirk": 2.4, "flirt": 2.4}, 6, 74
+EMOTIONS = ("laugh", "sad", "worry", "smirk", "flirt")
 cfg = json.load(open(sys.argv[1])); pin, pout = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 work = pathlib.Path(sys.argv[4]); work.mkdir(parents=True, exist_ok=True)
 

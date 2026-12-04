@@ -168,6 +168,10 @@ const char *altheon_persona_tts_tag(void);
 esp_err_t       altheon_persona_add_member(const altheon_member_t *m);
 void            altheon_persona_set_speaker(const char *person_id);
 altheon_role_t   altheon_persona_active_role(void);
+// The flirty face/tone: owner setting, and only ever with a recognised adult of
+// the household (primary or partner), never with a child, guest or unknown voice.
+void altheon_persona_set_flirt(bool on);
+bool altheon_persona_flirt_allowed(void);
 const char     *altheon_persona_active_person_id(void);   // "" if unrecognised
 // Role for a speaker nobody recognised. GUEST with cameras (default); a panel
 // with no camera service has no way to recognise anyone, so main sets PRIMARY:

@@ -24,9 +24,9 @@ extern const altheon_skin_info_t ALTHEON_SKINS[];   // terminated by {NULL}
 
 // --- pure helpers (unit-tested on PC) ---------------------------------------
 // Emotions on the living video: a short clip of the character laughing, sad,
-// concerned or sarcastic (skins live_laugh / live_sad / live_worry / live_smirk).
+// concerned, sarcastic or flirty (skins live_laugh / live_sad / live_worry / live_smirk / live_flirt).
 typedef enum { ALTHEON_EMO_NONE = 0, ALTHEON_EMO_LAUGH, ALTHEON_EMO_SAD, ALTHEON_EMO_WORRY,
-               ALTHEON_EMO_SMIRK, ALTHEON_EMO_MAX } altheon_emotion_t;
+               ALTHEON_EMO_SMIRK, ALTHEON_EMO_FLIRT, ALTHEON_EMO_MAX } altheon_emotion_t;
 const char *altheon_emotion_skin(altheon_emotion_t e);           // "live_laugh"... or NULL
 // Reads an emotion from a reply: a leading tag the AI adds ([laugh], [sad],
 // [concerned], [sarcastic]), else clear signs in the text (haha, 😂, 😢).

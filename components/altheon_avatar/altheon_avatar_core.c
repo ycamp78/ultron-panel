@@ -147,7 +147,7 @@ int altheon_avatar_lip_pick(const uint8_t *open, int n, int cur, float level) {
 }
 
 // ── Emotions ─────────────────────────────────────────────────────────────────
-static const char *EMO_SKIN[ALTHEON_EMO_MAX] = { NULL, "live_laugh", "live_sad", "live_worry", "live_smirk" };
+static const char *EMO_SKIN[ALTHEON_EMO_MAX] = { NULL, "live_laugh", "live_sad", "live_worry", "live_smirk", "live_flirt" };
 const char *altheon_emotion_skin(altheon_emotion_t e) {
     return ((int)e > 0 && e < ALTHEON_EMO_MAX) ? EMO_SKIN[e] : NULL;
 }
@@ -164,7 +164,7 @@ altheon_emotion_t altheon_emotion_take(const char *text, const char **rest) {
     static const struct { const char *tag; altheon_emotion_t e; } TAGS[] = {
         {"[laugh]", ALTHEON_EMO_LAUGH}, {"[laughing]", ALTHEON_EMO_LAUGH}, {"[sad]", ALTHEON_EMO_SAD},
         {"[concerned]", ALTHEON_EMO_WORRY}, {"[worried]", ALTHEON_EMO_WORRY},
-        {"[sarcastic]", ALTHEON_EMO_SMIRK}, {"[sarcasm]", ALTHEON_EMO_SMIRK}, {"[neutral]", ALTHEON_EMO_NONE} };
+        {"[sarcastic]", ALTHEON_EMO_SMIRK}, {"[sarcasm]", ALTHEON_EMO_SMIRK}, {"[flirty]", ALTHEON_EMO_FLIRT}, {"[flirt]", ALTHEON_EMO_FLIRT}, {"[neutral]", ALTHEON_EMO_NONE} };
     if (rest) *rest = text;
     if (!text) return ALTHEON_EMO_NONE;
     const char *p = text;

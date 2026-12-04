@@ -230,7 +230,8 @@ static struct {
     altheon_role_t   default_role;
     char active_name[32];
     char active_person_id[24];
-    char prompt_buf[2560];
+    char prompt_buf[2816];
+    bool flirt_off;                    // owner turned the flirty face off
 } P;
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -559,6 +560,12 @@ const altheon_member_t *altheon_persona_member_at(int i) {
 
 // ── System prompt ─────────────────────────────────────────────────────────────
 
+void altheon_persona_set_flirt(bool on) { P.flirt_off = !on; }
+bool altheon_persona_flirt_allowed(void) {
+    // only with a recognised adult of the household, never with children, guests or unknown voices
+    return !P.flirt_off && (P.active_role == ALTHEON_ROLE_PRIMARY || P.active_role == ALTHEON_ROLE_PARTNER);
+}
+
 const char *altheon_persona_system_prompt(void) {
     const char *base    = PERSONA_PROMPTS[P.active_persona];
     const char *role    = role_prompt(P.active_role);
@@ -579,9 +586,12 @@ const char *altheon_persona_system_prompt(void) {
              "Language instruction: %s\n\n"
              "Face: when an emotion truly fits, start the reply with ONE tag, which is not spoken: "
              "[laugh] (something funny), [sad] (bad news, sympathy), [concerned] (a worry or a risk), "
-             "[sarcastic] (playful irony, only in light banter, never about safety or feelings). "
+             "[sarcastic] (playful irony, only in light banter, never about safety or feelings)%s. "
              "Otherwise no tag. Never put a tag anywhere else.",
-             base, speaker, role, lang);
+             base, speaker, role, lang,
+             altheon_persona_flirt_allowed()
+               ? ", [flirty] (a charming, teasing, playful compliment in light banter with this adult; "
+                 "tasteful, never sexual, never pushy, and stop if they don't play along)" : "");
     return P.prompt_buf;
 }
 

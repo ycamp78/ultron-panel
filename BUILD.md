@@ -280,3 +280,8 @@ go2rtc; see `services/vision-service/README.md`).
 - The avatars partition grows to 0x9F0000 (to the end of the 16 MB flash) to make
   room. Flash with the installer (it writes the new partition table; settings in
   NVS are kept).
+- Flirty (v6.2): `[flirty]` / skin `live_flirt` — a charming, teasing look and a
+  playful compliment. Offered only when the speaker is a recognised adult of the
+  household (primary or partner), never with children, guests or unknown voices,
+  and the owner can switch it off ("Flirty mood" on the setup page). Tasteful,
+  never sexual; it stops if the person doesn't play along.

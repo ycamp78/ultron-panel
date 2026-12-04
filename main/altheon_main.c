@@ -62,6 +62,7 @@ static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth sp
 static void my_tts_speak(const char *text, void *ctx) {
     (void)ctx;
     altheon_emotion_t emo = altheon_emotion_take(text, &text);   // [laugh] / [sad] / [concerned] / [sarcastic]
+    if (emo == ALTHEON_EMO_FLIRT && !altheon_persona_flirt_allowed()) emo = ALTHEON_EMO_NONE;   // adults of the house only
     if (emo) altheon_avatar_react(emo);                           // the living face shows it
     if (!text || !*text) return;
     ESP_LOGI(TAG, "[TTS] %s", text);
@@ -1279,6 +1280,7 @@ void app_main(void) {
                    .on_language_change=on_lang_change },
     };
     altheon_persona_init(&per);
+    altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
 
     // Household recognition: register members, each with a relationship role.
 #if ALTHEON_DEMO_DATA

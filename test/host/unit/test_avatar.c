@@ -68,6 +68,8 @@ int main(void){
     e=altheon_emotion_take("The heating is on.",&r); CHECK(e==ALTHEON_EMO_NONE,"emotion: none");
     e=altheon_emotion_take("I said [laugh] later",&r); CHECK(e==ALTHEON_EMO_NONE && r[0]=='I',"emotion: tag only at the start");
     CHECK(altheon_emotion_take(NULL,&r)==ALTHEON_EMO_NONE,"emotion: null");
+    e=altheon_emotion_take("[flirty] You look great today.",&r); CHECK(e==ALTHEON_EMO_FLIRT && r[0]=='Y',"emotion: flirty");
+    CHECK(!strcmp(altheon_emotion_skin(ALTHEON_EMO_FLIRT),"live_flirt"),"flirty skin");
     CHECK(!strcmp(altheon_emotion_skin(ALTHEON_EMO_SMIRK),"live_smirk") && !altheon_emotion_skin(ALTHEON_EMO_NONE),"emotion skins");
     for (int k=1;k<ALTHEON_EMO_MAX;k++) CHECK(strlen(altheon_emotion_skin(k))<12,"emotion skin name fits the pack entry"); }
   CHECK(L>0 && L<=0x9F0000,"pack fits the avatars partition");

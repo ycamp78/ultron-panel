@@ -50,6 +50,17 @@ int main(void){
   altheon_persona_set_speaker("stranger");
   CHECK(altheon_persona_active_role()==ALTHEON_ROLE_GUEST,"unknown face -> guest");
   CHECK(strlen(altheon_persona_system_prompt())<sizeof(P.prompt_buf)-1,"prompt fits buffer (no truncation)");
+  // flirty face: only with the household's recognised adults, and only if the owner allows it
+  altheon_persona_set_speaker("giulia");
+  CHECK(altheon_persona_flirt_allowed() && strstr(altheon_persona_system_prompt(),"[flirty]"),"flirty offered with partner");
+  CHECK(strlen(altheon_persona_system_prompt())<sizeof(P.prompt_buf)-1,"prompt with flirty fits buffer");
+  altheon_persona_set_speaker("luca");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"never flirty with a child");
+  altheon_persona_set_speaker("stranger");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"never flirty with a guest");
+  altheon_persona_set_speaker("giulia"); altheon_persona_set_flirt(false);
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"owner can turn flirty off");
+  altheon_persona_set_flirt(true); altheon_persona_set_speaker("stranger");
   // ── automatic language: understand any language, reply in it ──
   printf("-- automatic language --\n");
   altheon_persona_set_speaker("marco");

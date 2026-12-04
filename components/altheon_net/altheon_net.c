@@ -364,6 +364,9 @@ static const char *FORM =
   "<option value=everywhere>Panel + Bluetooth speakers + camera speakers + smart speakers</option></select>"
   "<label>Your mobile number (for alerts)</label><input name=owner_phone type=tel placeholder='+39 333 1234567'>"
   "<label>Security contact (neighbour, security company)</label><input name=security_phone type=tel placeholder='optional'>"
+  "<h2>Flirty mood</h2><small>The characters may tease you with a playful, charming compliment and a matching face. "
+  "Only with the household's recognised adults (you and your partner), never with children, guests or unknown voices.</small>"
+  "<label>Flirty mood</label><select name=flirt><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
   "<h2>Avatars</h2><small>Each character's living face. Any character can wear any skin.</small>"
   "<label>Altheon</label><select name=skin_altheon>" SKIN_OPTS
   "<label>Buddy</label><select name=skin_buddy>" SKIN_OPTS
