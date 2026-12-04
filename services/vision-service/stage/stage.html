@@ -35,10 +35,17 @@
   #mic{position:fixed;right:3vh;bottom:3vh;width:10vh;height:10vh;border-radius:50%;border:none;background:#C9A227;color:#15171b;font-size:4.5vh;display:none;cursor:pointer}
   #mic.rec{background:#d33;color:#fff}
   body.cantalk #mic{display:block}
-  body.student #face{width:min(26vh,30vw);height:min(26vh,30vw);left:16%;top:18%}
-  body.student #name{width:32%;top:calc(18% + min(13vh,15vw) + 2vh);font-size:2.4vh}
+  body.student #face{width:min(22vh,40vw);height:min(22vh,40vw);left:50%;top:15%}
+  body.student #name{left:0;right:0;width:auto;top:calc(15% + min(11vh,20vw) + 1.5vh);font-size:2.2vh}
   body.student #slide{left:4vw;top:36vh;bottom:16vh}
   body.student:not(.lesson) #slide{display:none}
+  body.student #slide{bottom:22vh}
+  body.student #slide h1{font-size:3.4vh;margin-bottom:2vh}
+  body.student #slide li{font-size:2.3vh}
+  body.student #slide .opts{grid-template-columns:1fr;gap:1.2vh}
+  body.student #slide .opt{font-size:2.3vh;padding:1.6vh 4vw}
+  body.student #sub{font-size:2.2vh;bottom:2.5vh;left:4vw;right:15vh;text-align:left;min-height:0}
+  @media (max-aspect-ratio:1/1){ body:not(.student).lesson #slide{left:6vw;top:48vh} body:not(.student).lesson #face{left:50%;top:22%} }
 </style>
 </head>
 <body>
