@@ -132,6 +132,32 @@ void altheon_persona_on_wake(altheon_persona_id_t which);
 esp_err_t altheon_persona_switch(altheon_persona_id_t id);
 
 altheon_persona_id_t  altheon_persona_active(void);
+// Change the speaking character (voice, face, name) without a greeting: used
+// when another character joins the conversation for a line or two.
+esp_err_t altheon_persona_switch_quiet(altheon_persona_id_t id);
+// "buddy", "Faye", "bob il maggiordomo"... -> id, or ALTHEON_PERSONA_MAX if none.
+altheon_persona_id_t altheon_persona_find(const char *name);
+// The system prompt another character would get, joining a conversation the
+// host started (copied into out). In character, short, may agree or disagree.
+int altheon_persona_guest_prompt(altheon_persona_id_t guest, altheon_persona_id_t host, char *out, size_t n);
+
+// ── Growth: each character builds its own personality with this household ──
+// Every few conversations the character reflects on recent exchanges and
+// updates short notes (running jokes, what the user enjoys, the tone that
+// works, small opinions of its own). The notes shape style only: its core
+// identity and every safety rule stay. Stored on the panel; resettable.
+#define ALTHEON_GROWTH_MAX 600
+#define ALTHEON_GROWTH_EVERY 8                       // reflect every 8 conversations
+typedef enum { ALTHEON_BOND_NEW = 0, ALTHEON_BOND_FAMILIAR, ALTHEON_BOND_CLOSE } altheon_bond_t;
+altheon_bond_t altheon_growth_bond(uint32_t turns);              // pure
+int  altheon_growth_sanitize(const char *in, char *out, size_t n);   // pure: keeps safe style lines only
+void altheon_persona_set_growth_enabled(bool on);
+bool altheon_persona_growth_turn(void);              // count a conversation; true = time to reflect
+const char *altheon_persona_growth_notes(altheon_persona_id_t id);
+uint32_t    altheon_persona_growth_turns(altheon_persona_id_t id);
+int  altheon_persona_growth_reflect_prompt(altheon_persona_id_t id, char *sys, size_t sn);
+void altheon_persona_growth_set(altheon_persona_id_t id, const char *notes);
+void altheon_persona_growth_reset(altheon_persona_id_t id);   // ALTHEON_PERSONA_MAX = everyone
 const char          *altheon_persona_display_name(altheon_persona_id_t id);
 
 // ── Language control ──────────────────────────────────────────────────────────

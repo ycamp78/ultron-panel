@@ -297,3 +297,20 @@ go2rtc; see `services/vision-service/README.md`).
 - Safeguards on the panel: no smirk or flirt when the user is down, worried or
   annoyed; no laughing when they're down or worried; at most one face every 12 s
   (concern excepted); about one tagged reply in three.
+
+## Characters talk to each other, and grow (v6.4)
+
+- `ask_character`: "Buddy, do you agree with Altheon?" brings Buddy in for a
+  reply in his own voice and face; then the host reacts. `discuss_with`: a
+  back-and-forth of 1–3 rounds on a topic, each line spoken by its character.
+  Guests get the conversation so far, their own temperament and the mood; no
+  flirting between characters.
+- Growth: every 8 conversations a character reflects on recent exchanges and
+  updates up to 8 short notes of its own (running jokes, nicknames, topics, the
+  tone that works, small opinions). A bond level (new → familiar → close) makes it
+  more at ease over time. Notes shape style only and pass a filter: nothing about
+  rules, flirting, health, money or keys survives; an unsafe update keeps the old
+  notes. Stored on the panel per character. "What have you learned about me?" /
+  "reset your personality"; setup page "Personality growth" on/off.
+- Fix: the agent accepted only 16 tools, so later ones (cameras, announce,
+  Bluetooth, heating...) were silently dropped. Now 48.

@@ -18,8 +18,8 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token","backdrop","backdrop_cam",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
-                              "door_mode","owner_phone","security_phone","voice_out","flirt", NULL };
-#define NK 50
+                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth", NULL };
+#define NK 51
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -107,7 +107,7 @@ int altheon_config_apply_form(const char *body) {
         }
         if (!strcmp(k, "el_key") && (strlen(v) < 20 || strchr(v, ' '))) continue;
         if (!strcmp(k, "fx_altheon") && strcmp(v, "on") && strcmp(v, "off")) continue;
-        if (!strcmp(k, "flirt") && strcmp(v, "on") && strcmp(v, "off")) continue;
+        if ((!strcmp(k, "flirt") || !strcmp(k, "growth")) && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strcmp(k, "backdrop") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strcmp(k, "heat_auto") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strncmp(k, "heat_", 5) && strcmp(k, "heat_auto")) {   // temperatures: 7..30 °C

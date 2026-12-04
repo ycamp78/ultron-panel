@@ -59,6 +59,7 @@
 
 // ---- platform hooks (implement with your TTS / audio) -----------------------
 static int64_t now_ms(void);
+static void growth_after_turn(void);
 static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
     (void)ctx;
@@ -114,6 +115,7 @@ static void on_transcript(const char *text, void *ctx){
     s_lang_heard = false;    // reset for the next utterance
     altheon_persona_observe_user(text);   // their mood (joking, down, worried...) shapes the reply and the face
     altheon_agent_submit_utterance(text);
+    growth_after_turn();     // every few conversations the character reflects and grows
 }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
 static void on_net_state(altheon_net_state_t s, const char *ip, void *ctx){
@@ -527,6 +529,90 @@ static void voice_mirror(const char *text) {
     }
     char *c = strdup(text);
     if (c && xQueueSend(s_mirror_q, &c, 0) != pdTRUE) free(c);    // never block the voice
+}
+
+// ---- characters talking to each other ("Buddy, do you agree?") -------------
+// The active character (host) brings another one in: that character answers in
+// its own voice and face, then the host reacts. discuss_with alternates them.
+static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, const char *ask, char *said, size_t n) {
+    static char sys[5200], ctx[2600];
+    char recent[1800];
+    altheon_agent_recent(recent, sizeof recent, 8);
+    if (altheon_persona_guest_prompt(guest, host, sys, sizeof sys)) return -1;
+    snprintf(ctx, sizeof ctx, "The conversation so far:\n%s\n%s, %s",
+             recent, altheon_persona_display_name(host), ask);
+    if (altheon_agent_complete(sys, ctx, said, n) != ESP_OK) return -1;
+    altheon_persona_switch_quiet(guest);          // its voice and its face on the panel
+    my_tts_speak(said, NULL);
+    altheon_persona_switch_quiet(host);
+    return 0;
+}
+static int tool_ask_character(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *who=cJSON_GetStringValue(cJSON_GetObjectItem(a,"character")), *q=cJSON_GetStringValue(cJSON_GetObjectItem(a,"question"));
+    altheon_persona_id_t host=altheon_persona_active(), g=altheon_persona_find(who);
+    char said[700];
+    if (g>=ALTHEON_PERSONA_MAX) snprintf(out,n,"{\"error\":\"no character called %s (Altheon, Buddy, Bob, Faye, Maya, Cassie)\"}", who?who:"");
+    else if (g==host) snprintf(out,n,"{\"error\":\"that is you\"}");
+    else if (guest_line(g, host, q&&*q?q:"what do you think?", said, sizeof said)) snprintf(out,n,"{\"error\":\"%s could not answer right now\"}", altheon_persona_display_name(g));
+    else { cJSON *r=cJSON_CreateObject(); cJSON_AddStringToObject(r,"character",altheon_persona_display_name(g)); cJSON_AddStringToObject(r,"said",said);
+           cJSON_AddStringToObject(r,"note","already spoken aloud in their voice; react briefly, don't repeat it");
+           char *js=cJSON_PrintUnformatted(r); snprintf(out,n,"%s",js?js:"{}"); cJSON_free(js); cJSON_Delete(r); }
+    cJSON_Delete(a); return 0;
+}
+static int tool_discuss(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *who=cJSON_GetStringValue(cJSON_GetObjectItem(a,"character")), *topic=cJSON_GetStringValue(cJSON_GetObjectItem(a,"topic"));
+    cJSON *rn=cJSON_GetObjectItem(a,"rounds"); int rounds=cJSON_IsNumber(rn)?rn->valueint:2; if (rounds<1||rounds>3) rounds=2;
+    altheon_persona_id_t host=altheon_persona_active(), g=altheon_persona_find(who);
+    if (g>=ALTHEON_PERSONA_MAX||g==host||!topic) { snprintf(out,n,"{\"error\":\"name another character and a topic\"}"); cJSON_Delete(a); return 0; }
+    static char log[2000], said[700], ask[900], hsys[5200];
+    size_t o=snprintf(log,sizeof log,"Discussion about %s: ", topic);
+    snprintf(ask,sizeof ask,"let's discuss this for the user: %s. What's your view?", topic);
+    for (int r=0;r<rounds;r++){
+        if (guest_line(g, host, ask, said, sizeof said)) break;
+        o+=snprintf(log+o,sizeof log>o?sizeof log-o:0,"%s: %s | ", altheon_persona_display_name(g), said); if (o>=sizeof log) o=sizeof log-1;
+        if (r==rounds-1) break;                      // the host has the last word through the normal reply
+        // host answers back in its own voice
+        if (altheon_persona_guest_prompt(host, g, hsys, sizeof hsys)) break;
+        char ctx[1200]; snprintf(ctx,sizeof ctx,"Topic: %s\n%s just said: %s\nAnswer %s.", topic, altheon_persona_display_name(g), said, altheon_persona_display_name(g));
+        if (altheon_agent_complete(hsys, ctx, said, sizeof said)!=ESP_OK) break;
+        my_tts_speak(said, NULL);
+        o+=snprintf(log+o,sizeof log>o?sizeof log-o:0,"%s: %s | ", altheon_persona_display_name(host), said); if (o>=sizeof log) o=sizeof log-1;
+        snprintf(ask,sizeof ask,"you said earlier on '%s'; %s replied: %s. Your answer?", topic, altheon_persona_display_name(host), said);
+    }
+    cJSON *rj=cJSON_CreateObject(); cJSON_AddStringToObject(rj,"transcript",log);
+    cJSON_AddStringToObject(rj,"note","all lines were spoken aloud; close the discussion in one or two sentences");
+    char *js=cJSON_PrintUnformatted(rj); snprintf(out,n,"%s",js?js:"{}"); cJSON_free(js); cJSON_Delete(rj);
+    cJSON_Delete(a); return 0;
+}
+// ---- growth: each character's own personality, built over time -------------
+static void growth_after_turn(void) {
+    if (strcmp(altheon_config_get("growth", "on"), "on")) return;
+    if (!altheon_persona_growth_turn()) return;
+    altheon_persona_id_t id = altheon_persona_active();
+    static char sys[1400], user[2600], notes[900];
+    char recent[1800];
+    altheon_agent_recent(recent, sizeof recent, 16);
+    if (altheon_persona_growth_reflect_prompt(id, sys, sizeof sys)) return;
+    snprintf(user, sizeof user, "Current notes:\n%s\n\nRecent conversation:\n%s",
+             altheon_persona_growth_notes(id)[0] ? altheon_persona_growth_notes(id) : "(none yet)", recent);
+    if (altheon_agent_complete(sys, user, notes, sizeof notes) == ESP_OK) {
+        altheon_persona_growth_set(id, notes);
+        ESP_LOGI(TAG, "%s grew: %s", altheon_persona_display_name(id), altheon_persona_growth_notes(id));
+    }
+}
+static int tool_personality(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *who=cJSON_GetStringValue(cJSON_GetObjectItem(a,"character"));
+    altheon_persona_id_t id = who && *who ? altheon_persona_find(who) : altheon_persona_active();
+    if (who && !strcasecmp(who,"all") && act && !strcmp(act,"reset")) { altheon_persona_growth_reset(ALTHEON_PERSONA_MAX); snprintf(out,n,"{\"reset\":\"everyone\"}"); }
+    else if (id>=ALTHEON_PERSONA_MAX) snprintf(out,n,"{\"error\":\"which character?\"}");
+    else if (act && !strcmp(act,"reset")) { altheon_persona_growth_reset(id); snprintf(out,n,"{\"reset\":\"%s\"}", altheon_persona_display_name(id)); }
+    else { cJSON *r=cJSON_CreateObject(); cJSON_AddStringToObject(r,"character",altheon_persona_display_name(id));
+           cJSON_AddNumberToObject(r,"conversations",altheon_persona_growth_turns(id)); cJSON_AddStringToObject(r,"notes",altheon_persona_growth_notes(id));
+           char *js=cJSON_PrintUnformatted(r); snprintf(out,n,"%s",js?js:"{}"); cJSON_free(js); cJSON_Delete(r); }
+    cJSON_Delete(a); return 0;
 }
 
 static int tool_track_flight(const char *args,char *out,size_t n,void *u){
@@ -1291,6 +1377,7 @@ void app_main(void) {
     };
     altheon_persona_init(&per);
     altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
+    altheon_persona_set_growth_enabled(strcmp(altheon_config_get("growth", "on"), "off") != 0);
 
     // Household recognition: register members, each with a relationship role.
 #if ALTHEON_DEMO_DATA
@@ -1530,6 +1617,16 @@ void app_main(void) {
         .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"list\",\"scan\",\"connect\",\"disconnect\"]},\"device\":{\"type\":\"string\"}}}", .run=tool_bt_audio };
     altheon_agent_register_tool(&t_cams); altheon_agent_register_tool(&t_look);
     altheon_agent_register_tool(&t_ann);  altheon_agent_register_tool(&t_bta);
+    static altheon_tool_t t_askc={ .name="ask_character",
+        .description="Bring another character on this panel into the conversation for one reply, in their own voice and face: e.g. the user says 'Buddy, do you agree with Altheon?' or 'ask Faye what she thinks'. question = what you (the host) ask them, with the context they need.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"Altheon\",\"Buddy\",\"Bob\",\"Faye\",\"Maya\",\"Cassie\"]},\"question\":{\"type\":\"string\"}},\"required\":[\"character\",\"question\"]}", .run=tool_ask_character };
+    static altheon_tool_t t_disc={ .name="discuss_with",
+        .description="Have a short back-and-forth discussion with another character on a topic, both speaking aloud in turn (rounds 1-3, default 2), when the user asks you to discuss, debate or talk it over with them. Then close it in one or two sentences.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"Altheon\",\"Buddy\",\"Bob\",\"Faye\",\"Maya\",\"Cassie\"]},\"topic\":{\"type\":\"string\"},\"rounds\":{\"type\":\"integer\"}},\"required\":[\"character\",\"topic\"]}", .run=tool_discuss };
+    static altheon_tool_t t_pers={ .name="personality",
+        .description="Each character's own personality notes, grown over time with this household. action: show (what you've become / learned), reset (start fresh; character = a name or 'all'). Only reset when the owner asks.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"show\",\"reset\"]},\"character\":{\"type\":\"string\"}}}", .run=tool_personality };
+    altheon_agent_register_tool(&t_askc); altheon_agent_register_tool(&t_disc); altheon_agent_register_tool(&t_pers);
     static altheon_tool_t t_voice={ .name="set_voice",
         .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",

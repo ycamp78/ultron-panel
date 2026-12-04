@@ -229,6 +229,52 @@ static int run_once(void) {
     return ret;
 }
 
+// --- a second voice ------------------------------------------------------------
+int altheon_agent_recent(char *out, size_t out_len, int max_lines) {
+    if (!out || !out_len) return 0;
+    out[0] = 0;
+    int start = A.n_hist, lines = 0;
+    while (start > 0 && lines < max_lines) {             // walk back over user/assistant text
+        hist_t *h = &A.hist[start - 1];
+        if (h->content && (!strcmp(h->role, "user") || !strcmp(h->role, "assistant"))) lines++;
+        start--;
+    }
+    size_t o = 0;
+    for (int i = start; i < A.n_hist && o + 1 < out_len; i++) {
+        hist_t *h = &A.hist[i];
+        if (!h->content || (strcmp(h->role, "user") && strcmp(h->role, "assistant"))) continue;
+        int w = snprintf(out + o, out_len - o, "%s: %.400s\n", !strcmp(h->role, "user") ? "User" : "Assistant", h->content);
+        if (w < 0) break;
+        o += (size_t)w;
+        if (o >= out_len) { o = out_len - 1; break; }
+    }
+    out[o] = 0;
+    return lines;
+}
+
+esp_err_t altheon_agent_complete(const char *system, const char *user_msg, char *out, size_t out_len) {
+    if (!system || !user_msg || !out || !out_len) return ESP_ERR_INVALID_ARG;
+    out[0] = 0;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "model", A.cfg.model ? A.cfg.model : "gpt-4o-mini");
+    cJSON *msgs = cJSON_AddArrayToObject(root, "messages");
+    cJSON *m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "system"); cJSON_AddStringToObject(m, "content", system); cJSON_AddItemToArray(msgs, m);
+    m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "user"); cJSON_AddStringToObject(m, "content", user_msg); cJSON_AddItemToArray(msgs, m);
+    cJSON_AddNumberToObject(root, "max_tokens", 220);
+    char *body = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!body) return ESP_ERR_NO_MEM;
+    char *resp = http_post_json(body);
+    free(body);
+    if (!resp) return ESP_FAIL;
+    cJSON *rj = cJSON_Parse(resp); free(resp);
+    cJSON *msg = rj ? cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(rj, "choices"), 0), "message") : NULL;
+    const char *txt = msg ? cJSON_GetStringValue(cJSON_GetObjectItem(msg, "content")) : NULL;
+    if (txt) snprintf(out, out_len, "%s", txt);
+    cJSON_Delete(rj);
+    return out[0] ? ESP_OK : ESP_FAIL;
+}
+
 // --- public ------------------------------------------------------------------
 esp_err_t altheon_agent_init(const altheon_agent_config_t *cfg) {
     if (!cfg || !cfg->api_url) return ESP_ERR_INVALID_ARG;

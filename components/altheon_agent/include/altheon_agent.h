@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #ifndef ALTHEON_MAX_TOOLS
-#define ALTHEON_MAX_TOOLS 16
+#define ALTHEON_MAX_TOOLS 48   // every agent the panel registers (was 16: later tools were dropped)
 #endif
 #ifndef ALTHEON_MAX_TURNS
 #define ALTHEON_MAX_TURNS 8   // tool-call loop guard
@@ -64,6 +64,13 @@ esp_err_t altheon_agent_register_tool(const altheon_tool_t *tool);
 // Feed one transcribed utterance. Runs the full reason/act loop, then speaks.
 // Blocking; call from a worker task (not the audio ISR).
 esp_err_t altheon_agent_submit_utterance(const char *text);
+
+// One reply from the model with another system prompt and no tools (a second
+// character joining the conversation). Writes the text to out. Blocking.
+esp_err_t altheon_agent_complete(const char *system, const char *user_msg, char *out, size_t out_len);
+// The recent conversation as plain lines ("User: ...", "Assistant: ..."),
+// newest last, for giving another character the context.
+int altheon_agent_recent(char *out, size_t out_len, int max_lines);
 
 // Clear conversation history (new session / "forget that").
 void altheon_agent_reset(void);

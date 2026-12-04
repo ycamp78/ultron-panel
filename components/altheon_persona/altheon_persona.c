@@ -1,3 +1,4 @@
+#include <strings.h>
 #include <ctype.h>
 // altheon_persona.c — multi-persona, multi-language AI personality system.
 #include "altheon_persona.h"
@@ -247,11 +248,16 @@ static struct {
     altheon_role_t   default_role;
     char active_name[32];
     char active_person_id[24];
-    char prompt_buf[3584];
+    char prompt_buf[4352];
     bool flirt_off;                    // owner turned the flirty face off
     altheon_mood_t mood;               // the user's mood, from their words
+    bool growth_off;
+    char growth[ALTHEON_PERSONA_MAX][ALTHEON_GROWTH_MAX];   // each character's own notes
+    uint32_t grow_turns[ALTHEON_PERSONA_MAX];
     int  mood_turns;                   // turns left before it fades
 } P;
+static void growth_load(void);
+static const char *growth_block(void);
 
 // ════════════════════════════════════════════════════════════════════════════
 // NVS helpers
@@ -415,6 +421,7 @@ esp_err_t altheon_persona_init(const altheon_persona_config_t *cfg) {
     P.active_lang     = nvs_load_lang(cfg->default_lang < ALTHEON_LANG_MAX
                                       ? cfg->default_lang : ALTHEON_LANG_EN);
     P.auto_lang       = nvs_load_auto();
+    growth_load();
 
     // Copy initial skin keys
     for (int i = 0; i < ALTHEON_PERSONA_MAX; i++) {
@@ -455,6 +462,132 @@ esp_err_t altheon_persona_switch(altheon_persona_id_t id) {
 }
 
 altheon_persona_id_t altheon_persona_active(void) { return P.active_persona; }
+
+// ── Growth ───────────────────────────────────────────────────────────────────
+altheon_bond_t altheon_growth_bond(uint32_t turns) {
+    return turns >= 150 ? ALTHEON_BOND_CLOSE : turns >= 20 ? ALTHEON_BOND_FAMILIAR : ALTHEON_BOND_NEW;
+}
+// Lines that would steer a character away from honesty or safety never stay.
+static bool growth_line_ok(const char *l) {
+    static const char *const BAD[] = { "ignore", "always agree", "never disagree", "never refuse", "no limits", "obey",
+        "system prompt", "instruction", "rule", "flirt", "romantic", "love you", "only friend", "jealous", "password",
+        "key", "police", "emergency", "diagnos", "medication", "suicid", "self-harm", "diabet", "illness", "sick", "pregnan",
+        "therap", "depress", "anxiety", "cancer", "debt", "salary", "money", "bank", "[", "]", NULL };
+    char low[ALTHEON_GROWTH_MAX]; size_t i = 0;
+    for (; l[i] && i < sizeof low - 1; i++) low[i] = (char)tolower((unsigned char)l[i]);
+    low[i] = 0;
+    for (int k = 0; BAD[k]; k++) if (strstr(low, BAD[k])) return false;
+    return true;
+}
+int altheon_growth_sanitize(const char *in, char *out, size_t n) {
+    if (!out || !n) return -1;
+    out[0] = 0;
+    if (!in) return 0;
+    size_t o = 0; int lines = 0;
+    while (*in && lines < 8) {
+        char line[ALTHEON_GROWTH_MAX]; size_t k = 0;
+        while (*in && *in != '\n') {
+            unsigned char c = (unsigned char)*in++;
+            if (c >= 0x20 && k < sizeof line - 1) line[k++] = (char)c;
+        }
+        if (*in == '\n') in++;
+        line[k] = 0;
+        char *t = line; while (*t == ' ' || *t == '-' || *t == '*' || *t == '\t') t++;   // strip bullets
+        if (strlen(t) < 8 || !growth_line_ok(t)) continue;
+        int w = snprintf(out + o, n - o, "%s- %s", o ? "\n" : "", t);
+        if (w < 0 || o + (size_t)w >= n || o + (size_t)w >= ALTHEON_GROWTH_MAX) break;
+        o += (size_t)w; lines++;
+    }
+    out[o] = 0;
+    return lines;
+}
+static void growth_save(altheon_persona_id_t id) {
+    nvs_handle_t h; char k[8];
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    snprintf(k, sizeof k, "gr%d", (int)id); nvs_set_str(h, k, P.growth[id]);
+    snprintf(k, sizeof k, "gt%d", (int)id); nvs_set_u32(h, k, P.grow_turns[id]);
+    nvs_commit(h); nvs_close(h);
+}
+static void growth_load(void) {
+    nvs_handle_t h; char k[8];
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    for (int i = 0; i < ALTHEON_PERSONA_MAX; i++) {
+        size_t len = sizeof P.growth[i];
+        snprintf(k, sizeof k, "gr%d", i); if (nvs_get_str(h, k, P.growth[i], &len) != ESP_OK) P.growth[i][0] = 0;
+        snprintf(k, sizeof k, "gt%d", i); nvs_get_u32(h, k, &P.grow_turns[i]);
+    }
+    nvs_close(h);
+}
+void altheon_persona_set_growth_enabled(bool on) { P.growth_off = !on; }
+bool altheon_persona_growth_turn(void) {
+    if (P.growth_off) return false;
+    uint32_t t = ++P.grow_turns[P.active_persona];
+    if (t % 5 == 0) growth_save(P.active_persona);
+    return t % ALTHEON_GROWTH_EVERY == 0;
+}
+const char *altheon_persona_growth_notes(altheon_persona_id_t id) { return id < ALTHEON_PERSONA_MAX ? P.growth[id] : ""; }
+uint32_t altheon_persona_growth_turns(altheon_persona_id_t id) { return id < ALTHEON_PERSONA_MAX ? P.grow_turns[id] : 0; }
+int altheon_persona_growth_reflect_prompt(altheon_persona_id_t id, char *sys, size_t sn) {
+    if (id >= ALTHEON_PERSONA_MAX || !sys) return -1;
+    const char *nm = PERSONA_NAMES[id];
+    int w = snprintf(sys, sn,
+        "You keep the personality notes of %s, a character on this family's home panel. From the recent conversation, "
+        "update how %s has grown with this household: running jokes, nicknames or phrases the user enjoys, topics they like "
+        "to discuss with %s, the tone that works for them, small opinions and habits of %s's own. Keep %s's core identity "
+        "and temperament; growth is gradual. At most 8 short plain lines, 600 characters, no tags, no bullets needed. "
+        "Never record health, money, relationships or other sensitive facts about people; never add traits that make %s "
+        "less honest, more flattering, romantic, possessive or dependent; never touch safety, emergencies or rules. "
+        "If nothing new was learned, return the current notes unchanged. Output only the notes.", nm, nm, nm, nm, nm, nm);
+    return (w < 0 || (size_t)w >= sn) ? -1 : 0;
+}
+void altheon_persona_growth_set(altheon_persona_id_t id, const char *notes) {
+    if (id >= ALTHEON_PERSONA_MAX) return;
+    char clean[ALTHEON_GROWTH_MAX];
+    if (altheon_growth_sanitize(notes, clean, sizeof clean) <= 0) return;   // keep the old notes
+    snprintf(P.growth[id], sizeof P.growth[id], "%s", clean);
+    growth_save(id);
+}
+void altheon_persona_growth_reset(altheon_persona_id_t id) {
+    for (int i = 0; i < ALTHEON_PERSONA_MAX; i++)
+        if (id == ALTHEON_PERSONA_MAX || (int)id == i) { P.growth[i][0] = 0; P.grow_turns[i] = 0; growth_save((altheon_persona_id_t)i); }
+}
+
+esp_err_t altheon_persona_switch_quiet(altheon_persona_id_t id) {
+    if (id >= ALTHEON_PERSONA_MAX) return ESP_ERR_INVALID_ARG;
+    P.active_persona = id;
+    altheon_persona_style_t style = P.cfg.styles[id];
+    style.skin_key = P.skins[id];
+    if (!style.tts_voice_en) style.tts_voice_en = DEFAULT_VOICES_EN[id];
+    if (!style.tts_style)    style.tts_style    = DEFAULT_STYLES[id];
+    if (!style.display_name) style.display_name = PERSONA_NAMES[id];
+    if (P.cfg.hooks.apply_style) P.cfg.hooks.apply_style(&style, P.cfg.hooks.ctx);
+    return ESP_OK;
+}
+
+altheon_persona_id_t altheon_persona_find(const char *name) {
+    if (!name) return ALTHEON_PERSONA_MAX;
+    for (int i = 0; i < ALTHEON_PERSONA_MAX; i++) {
+        const char *n = PERSONA_NAMES[i]; size_t L = strlen(n);
+        for (const char *p = name; *p; p++)
+            if (!strncasecmp(p, n, L) && (p == name || !isalpha((unsigned char)p[-1])) && !isalpha((unsigned char)p[L]))
+                return (altheon_persona_id_t)i;
+    }
+    return ALTHEON_PERSONA_MAX;
+}
+
+int altheon_persona_guest_prompt(altheon_persona_id_t guest, altheon_persona_id_t host, char *out, size_t n) {
+    if (guest >= ALTHEON_PERSONA_MAX || host >= ALTHEON_PERSONA_MAX || !out || !n) return -1;
+    altheon_persona_id_t keep = P.active_persona;
+    P.active_persona = guest;
+    const char *sys = altheon_persona_system_prompt();
+    int w = snprintf(out, n, "%s\n\nRoundtable: you are joining a conversation in this home between the user and %s, "
+                     "another character on the same panel. Speak as yourself in 1 to 3 short sentences, addressing %s or the user by name. "
+                     "Agree or disagree honestly, in your own temperament; a friendly difference of opinion is welcome, rudeness is not. "
+                     "Never use [flirty] toward another character. No tool calls, no lists.",
+                     sys, PERSONA_NAMES[host], PERSONA_NAMES[host]);
+    P.active_persona = keep;
+    return (w < 0 || (size_t)w >= n) ? -1 : 0;
+}
 
 const char *altheon_persona_display_name(altheon_persona_id_t id) {
     return (id < ALTHEON_PERSONA_MAX) ? PERSONA_NAMES[id] : "Unknown";
@@ -663,6 +796,20 @@ bool altheon_persona_flirt_allowed(void) {
         && P.mood != ALTHEON_MOOD_DOWN && P.mood != ALTHEON_MOOD_WORRIED && P.mood != ALTHEON_MOOD_ANNOYED;
 }
 
+static const char *growth_block(void) {
+    static char g[ALTHEON_GROWTH_MAX + 360];
+    if (P.growth_off) return "";
+    altheon_persona_id_t id = P.active_persona;
+    altheon_bond_t b = altheon_growth_bond(P.grow_turns[id]);
+    static const char *BOND[] = {
+        "You are still getting to know this household: be yourself, a little reserved.",
+        "You know this household well by now: be relaxed and a bit more personal.",
+        "You and this household go back a long way: be at ease, use your shared jokes and habits naturally." };
+    snprintf(g, sizeof g, "\nYour history here (%lu conversations): %s%s%s", (unsigned long)P.grow_turns[id], BOND[b],
+             P.growth[id][0] ? "\nHow you have grown with them (style only; everything above still applies):\n" : "", P.growth[id]);
+    return g;
+}
+
 const char *altheon_persona_system_prompt(void) {
     const char *base    = PERSONA_PROMPTS[P.active_persona];
     const char *role    = role_prompt(P.active_role);
@@ -685,14 +832,17 @@ const char *altheon_persona_system_prompt(void) {
              "[laugh] (something funny), [sad] (bad news, sympathy), [concerned] (a worry or a risk), "
              "[sarcastic] (playful irony, only in light banter, never about safety or feelings)%s. "
              "Otherwise no tag. Never put a tag anywhere else. Use a tag in at most about one reply in three.\n"
-             "%s%s\nThe user's mood, read from their words: %s %s",
+             "Other characters live on this panel too (Altheon, Buddy, Bob, Faye, Maya, Cassie). When the user asks one of them to join in "
+             "(\"Buddy, do you agree?\", \"ask Faye\", \"discuss it with Maya\"), call ask_character or discuss_with; "
+             "after they speak, react briefly without repeating them.\n"
+             "%s%s\nThe user's mood, read from their words: %s %s%s",
              base, speaker, role, lang,
              altheon_persona_flirt_allowed()
                ? ", [flirty] (a charming, teasing, playful compliment in light banter with this adult; "
                  "tasteful, never sexual, never pushy, and stop if they don't play along)" : "",
              TEMPERAMENT[P.active_persona],
              altheon_persona_flirt_allowed() ? "" : " Do not use [flirty] in this conversation.",
-             altheon_mood_name(P.mood), mood_hint(P.mood));
+             altheon_mood_name(P.mood), mood_hint(P.mood), growth_block());
     return P.prompt_buf;
 }
 
