@@ -329,3 +329,4 @@ go2rtc; see `services/vision-service/README.md`).
 - Lessons: tool `teach` (topic, audience, minutes, quiz). Slides, narration,
   students' questions between slides, a tap-to-answer quiz with results. No flirty
   or sarcastic faces during lessons; content kept age-appropriate.
+- Hub: `services/vision-service/install_hub.sh` sets the hub up on a Raspberry Pi in one command and starts it at boot.
