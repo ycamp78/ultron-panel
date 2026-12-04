@@ -98,3 +98,40 @@ and an automation "when the doorbell is pressed → call `rest_command.altheon_d
 
 Recording people's voices at your door may need a notice (a sticker saying
 audio and video are recorded) depending on your country's rules.
+
+## Home hub: every camera, every Bluetooth speaker
+
+The panel's chip has Bluetooth Low Energy only, so it can't play sound on
+Bluetooth speakers itself. The computer running this service can: Altheon looks
+through every camera and speaks through every camera speaker and every connected
+Bluetooth speaker at once.
+
+Ask Altheon things like "what's happening in the garden?", "is anyone at the
+door?", "tell everyone dinner is ready", "say on the garden camera: the dog is
+out", "connect the JBL speaker in the kitchen".
+
+Setup (once, no coding):
+
+1. On the hub computer (a Raspberry Pi is ideal), turn on Bluetooth. Raspberry Pi
+   OS already has BlueZ and PipeWire.
+2. Pair each speaker once: put it in pairing mode and say to Altheon "scan for
+   Bluetooth speakers", then "connect the <name>". Or use the desktop Bluetooth
+   menu. Paired speakers reconnect by themselves whenever they're switched on.
+3. Panel setup page → "Altheon's voice plays on": *panel only*, *panel +
+   Bluetooth speakers*, or *everywhere* (also camera speakers and smart speakers
+   from Home Assistant).
+4. For "what do you see" answers, set `OPENAI_API_KEY` (without it Altheon can
+   only count people per camera).
+
+Altheon only connects to a nearby speaker you haven't paired when you name it
+and ask. Speakers that turn up nearby may belong to neighbours, so it never
+connects to them by itself.
+
+| Method | Path | Body / result |
+|--------|------|---------------|
+| GET | `/cameras` | every camera: area, live, has a speaker |
+| GET | `/camera/snapshot?camera=id` | latest picture (JPEG) |
+| POST | `/camera/look` | `{"camera":"id"\|"all","question"}` → `{"seen":{id: words}}` |
+| POST | `/announce` | `{"text","lang","to":"all"\|"cameras"\|"bluetooth"\|id}` → played on, `clip` URL |
+| GET | `/bt/devices[?scan=1]` | paired / connected / nearby devices |
+| POST | `/bt/connect`, `/bt/disconnect` | `{"mac":"AA:BB:CC:DD:EE:FF"}` |

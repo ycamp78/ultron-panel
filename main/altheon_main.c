@@ -58,8 +58,10 @@
 #endif
 
 // ---- platform hooks (implement with your TTS / audio) -----------------------
+static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
     (void)ctx; ESP_LOGI(TAG, "[TTS] %s", text);
+    voice_mirror(text);
     altheon_ui_show_message(text);
     altheon_audio_speak(text);          // cloud TTS -> I2S (-> BT headset/car if connected)
     altheon_glasses_send_hud(text);     // caption on the glasses lens
@@ -233,6 +235,7 @@ static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_mou
 // people-free picture of the home behind the avatar; refresh every 30 minutes
 // so it follows daylight. Setting "backdrop" = off turns it off.
 static altheon_server_detector_cfg_t s_vision;   // defined with its defaults further down
+static char s_door_base[160];                   // home hub address (vision service); defined again below
 static volatile bool s_backdrop_now;
 static void backdrop_task(void *arg) {
     (void)arg;
@@ -427,6 +430,90 @@ static int tool_home_devices(const char *args,char *out,size_t n,void *u){
     snprintf(out+k,n-k,"]%s}", (!s_ha.token||!s_ha.token[0])?",\"note\":\"Home Assistant not connected: only the panel's own Bluetooth is known\"":"");
     return 0;
 }
+// ---- every camera and every Bluetooth speaker (through the home hub) --------
+// The panel's chip has Bluetooth Low Energy only (no audio), so speakers are
+// driven by the computer that runs the vision service ("home hub").
+static int hub_get(const char *path, char *out, size_t n) {
+    if (!s_door_base[0]) { snprintf(out, n, "{\"error\":\"no home hub: set the vision service address on the setup page\"}"); return 0; }
+    if (altheon_vision_get(s_door_base, s_vision.token, path, out, n) < 0) snprintf(out, n, "{\"error\":\"home hub not reachable\"}");
+    return 0;
+}
+static int hub_post(const char *path, cJSON *body, char *out, size_t n) {
+    if (!s_door_base[0]) { snprintf(out, n, "{\"error\":\"no home hub: set the vision service address on the setup page\"}"); return 0; }
+    char *js = cJSON_PrintUnformatted(body);
+    if (!js || altheon_vision_post(s_door_base, s_vision.token, path, js, out, n) < 0) snprintf(out, n, "{\"error\":\"home hub not reachable\"}");
+    cJSON_free(js); return 0;
+}
+static int tool_cameras(const char *args,char *out,size_t n,void *u){ (void)args; (void)u; return hub_get("/cameras", out, n); }
+static int tool_look_camera(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args), *b=cJSON_CreateObject();
+    const char *cam=cJSON_GetStringValue(cJSON_GetObjectItem(a,"camera")), *q=cJSON_GetStringValue(cJSON_GetObjectItem(a,"question"));
+    cJSON_AddStringToObject(b,"camera",cam&&*cam?cam:"all"); if (q) cJSON_AddStringToObject(b,"question",q);
+    hub_post("/camera/look", b, out, n); cJSON_Delete(a); cJSON_Delete(b); return 0;
+}
+static void speakers_play(const char *clip) {        // smart speakers in Home Assistant
+    if (!clip || !s_ha.token || !s_ha.token[0]) return;
+    char ent[ALTHEON_HOME_MAX][64]; int m = 0;
+    xSemaphoreTake(s_home_mx, portMAX_DELAY);
+    for (int i = 0; i < s_home_n && m < ALTHEON_HOME_MAX; i++)
+        if (!strncmp(s_home[i].entity, "media_player.", 13)) snprintf(ent[m++], 64, "%s", s_home[i].entity);
+    xSemaphoreGive(s_home_mx);
+    for (int i = 0; i < m; i++) altheon_home_play_url(s_ha.base_url, s_ha.token, ent[i], clip);
+}
+static int announce(const char *text, const char *to, char *out, size_t n) {
+    cJSON *b=cJSON_CreateObject();
+    const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
+    cJSON_AddStringToObject(b,"text",text); cJSON_AddStringToObject(b,"to",to);
+    cJSON_AddStringToObject(b,"lang",d&&d->stt_tag?d->stt_tag:"en");
+    hub_post("/announce", b, out, n); cJSON_Delete(b);
+    if (!strcmp(to,"all")) {
+        cJSON *r=cJSON_Parse(out);
+        speakers_play(cJSON_GetStringValue(cJSON_GetObjectItem(r,"clip")));
+        cJSON_Delete(r);
+    }
+    return 0;
+}
+static int tool_announce(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *t=cJSON_GetStringValue(cJSON_GetObjectItem(a,"text")), *to=cJSON_GetStringValue(cJSON_GetObjectItem(a,"to"));
+    if (!t||!*t) snprintf(out,n,"{\"error\":\"what should I say?\"}");
+    else announce(t, to&&*to?to:"all", out, n);
+    cJSON_Delete(a); return 0;
+}
+static int tool_bt_audio(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *mac=cJSON_GetStringValue(cJSON_GetObjectItem(a,"device"));
+    if (!act || !strcmp(act,"list")) hub_get("/bt/devices", out, n);
+    else if (!strcmp(act,"scan")) hub_get("/bt/devices?scan=1", out, n);
+    else if ((!strcmp(act,"connect") || !strcmp(act,"disconnect")) && mac) {
+        cJSON *b=cJSON_CreateObject(); cJSON_AddStringToObject(b,"mac",mac);
+        hub_post(!strcmp(act,"connect")?"/bt/connect":"/bt/disconnect", b, out, n); cJSON_Delete(b);
+        s_home_now = true;
+    } else snprintf(out,n,"{\"error\":\"action: list, scan, connect or disconnect (with device = its address)\"}");
+    cJSON_Delete(a); return 0;
+}
+// Mirror everything the panel says onto the Bluetooth speakers (and cameras),
+// per the "voice_out" setting: panel (default) / bluetooth / everywhere.
+static QueueHandle_t s_mirror_q;
+static void mirror_task(void *arg) {
+    (void)arg; char *t; static char r[600];
+    for (;;) if (xQueueReceive(s_mirror_q, &t, portMAX_DELAY) == pdTRUE) {
+        const char *mode = altheon_config_get("voice_out", "panel");
+        announce(t, !strcmp(mode, "everywhere") ? "all" : "bluetooth", r, sizeof r);
+        free(t);
+    }
+}
+static void voice_mirror(const char *text) {
+    const char *mode = altheon_config_get("voice_out", "panel");
+    if (!text || !*text || !strcmp(mode, "panel") || !s_door_base[0]) return;
+    if (!s_mirror_q) {
+        s_mirror_q = xQueueCreate(4, sizeof(char *));
+        if (!s_mirror_q || xTaskCreate(mirror_task, "voice_mirror", 6144, NULL, 3, NULL) != pdPASS) return;
+    }
+    char *c = strdup(text);
+    if (c && xQueueSend(s_mirror_q, &c, 0) != pdTRUE) free(c);    // never block the voice
+}
+
 static int tool_track_flight(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
     const char *f=cJSON_GetStringValue(cJSON_GetObjectItem(a,"flight"));
@@ -1413,6 +1500,20 @@ void app_main(void) {
         .params_schema="{\"type\":\"object\",\"properties\":{\"flight\":{\"type\":\"string\"}},\"required\":[\"flight\"]}",
         .run=tool_track_flight };
     altheon_agent_register_tool(&t_flight);
+    static altheon_tool_t t_cams={ .name="cameras",
+        .description="List every home camera: id, area, whether it is live and whether it has a speaker Altheon can talk through.",
+        .params_schema="{\"type\":\"object\",\"properties\":{}}", .run=tool_cameras };
+    static altheon_tool_t t_look={ .name="look_camera",
+        .description="Look through the owner's own home cameras right now and say what is there. camera: a camera id, or 'all'. question: what to look for (e.g. 'is anyone in the garden?', 'is the gate closed?'). Describe people by what they do and wear; don't guess who strangers are.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"camera\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"}}}", .run=tool_look_camera };
+    static altheon_tool_t t_ann={ .name="announce",
+        .description="Say something out loud in Altheon's voice through the home: to = 'all' (every camera speaker, every connected Bluetooth speaker and the smart speakers), 'cameras', 'bluetooth', or one camera id. Use when the owner asks to call someone, make an announcement, or talk to someone outside.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"to\":{\"type\":\"string\"}},\"required\":[\"text\"]}", .run=tool_announce };
+    static altheon_tool_t t_bta={ .name="bluetooth_speakers",
+        .description="Bluetooth speakers of the home hub. action: list (paired and connected), scan (also nearby ones), connect or disconnect (device = its address from the list). Connect a new nearby device ONLY when the owner names that device and asks for it: nearby speakers may belong to neighbours. Paired speakers reconnect by themselves.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"list\",\"scan\",\"connect\",\"disconnect\"]},\"device\":{\"type\":\"string\"}}}", .run=tool_bt_audio };
+    altheon_agent_register_tool(&t_cams); altheon_agent_register_tool(&t_look);
+    altheon_agent_register_tool(&t_ann);  altheon_agent_register_tool(&t_bta);
     static altheon_tool_t t_voice={ .name="set_voice",
         .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",

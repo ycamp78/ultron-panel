@@ -37,3 +37,9 @@ doorstep:
   openai_voice: onyx
   listen_max_s: 12
 visitor_hold_s: 90                        # greet the same camera at most once per 90 s
+
+# Bluetooth speakers on this computer (Raspberry Pi / Linux PC with BlueZ +
+# PipeWire or PulseAudio). Altheon plays its voice on every connected one.
+bluetooth:
+  enabled: true
+  auto_reconnect: true      # paired + trusted speakers reconnect when in range

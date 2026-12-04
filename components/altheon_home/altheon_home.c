@@ -170,3 +170,11 @@ bool altheon_heat_zone_match(const altheon_home_item_t *h, const char *zone) {
     ln[i] = 0;
     return strstr(ln, lz) || strstr(h->entity, lz);
 }
+
+int altheon_home_play_body(const char *entity, const char *url, char *out, size_t n) {
+    if (!entity || strncmp(entity, "media_player.", 13) || !url || strncmp(url, "http", 4) || !out) return -1;
+    for (const char *q = entity; *q; q++) if (!isalnum((unsigned char)*q) && *q != '_' && *q != '.') return -1;
+    for (const char *q = url; *q; q++) if (*q == '"' || *q == '\\' || (unsigned char)*q < 0x20) return -1;
+    int w = snprintf(out, n, "{\"entity_id\":\"%s\",\"media_content_id\":\"%s\",\"media_content_type\":\"music\",\"announce\":true}", entity, url);
+    return (w < 0 || (size_t)w >= n) ? -1 : 0;
+}

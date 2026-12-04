@@ -60,9 +60,12 @@ int altheon_home_service(const altheon_home_item_t *it, const char *action, floa
 // One-line summary for the agent / the home page.
 int altheon_home_describe(const altheon_home_item_t *it, char *out, size_t n);
 
+// Body for media_player.play_media: play a sound URL on a speaker entity.
+int altheon_home_play_body(const char *entity, const char *url, char *out, size_t n);
 // Network side (Home Assistant base URL + long-lived token).
 esp_err_t altheon_home_refresh(const char *base, const char *token, altheon_home_item_t *out, int max, int *count);
 esp_err_t altheon_home_call(const char *base, const char *token, const altheon_home_item_t *it, const char *action, float value);
+esp_err_t altheon_home_play_url(const char *base, const char *token, const char *entity, const char *url);
 
 #ifdef __cplusplus
 }

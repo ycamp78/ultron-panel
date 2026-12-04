@@ -35,6 +35,8 @@ int altheon_vision_base_url(const char *events_url, char *out, size_t n);
 // "/camera/converse"; build the body with altheon_door_say_body). The reply
 // (JSON) goes to resp. Returns the HTTP status, or -1. converse waits for the
 // speech and the listening, so it can take ~20 s.
+// GET <base><path> (JSON reply to resp): /cameras, /bt/devices.
+int altheon_vision_get(const char *base, const char *token, const char *path, char *resp, size_t resp_len);
 int altheon_vision_post(const char *base, const char *token, const char *path,
                         const char *body, char *resp, size_t resp_len);
 

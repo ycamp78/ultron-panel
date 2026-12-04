@@ -254,3 +254,15 @@ go2rtc; see `services/vision-service/README.md`).
   Emergency numbers can't be set as contacts.
 - Relay: `POST /owner/alert` (SMS + phone bridge). Vision service: `/doorbell`,
   `/camera/say`, `/camera/converse`.
+
+## Every camera and every Bluetooth speaker (v6.0)
+
+- New voice tools: `cameras`, `look_camera` (what a camera, or all of them, sees
+  right now, in words), `announce` (Altheon's voice on all camera speakers,
+  Bluetooth speakers and Home Assistant smart speakers, or just one), and
+  `bluetooth_speakers` (list, scan, connect, disconnect).
+- Setup page "Altheon's voice plays on": panel / panel + Bluetooth / everywhere.
+  Every reply is then mirrored to those speakers (queued, never delaying the panel).
+- Bluetooth audio runs on the home hub (the vision-service computer): the
+  ESP32-S3 is BLE-only. Paired, trusted speakers reconnect by themselves; new
+  nearby devices connect only when the owner asks for that device.

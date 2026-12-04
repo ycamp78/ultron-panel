@@ -51,3 +51,17 @@ esp_err_t altheon_home_call(const char *base, const char *token, const altheon_h
     ESP_LOGI(TAG, "%s %s -> %d", it->entity, action, st);
     return (e == ESP_OK && st < 300) ? ESP_OK : ESP_FAIL;
 }
+
+esp_err_t altheon_home_play_url(const char *base, const char *token, const char *entity, const char *url) {
+    char body[400], u[224];
+    if (!base || !token || altheon_home_play_body(entity, url, body, sizeof body)) return ESP_ERR_INVALID_ARG;
+    snprintf(u, sizeof u, "%s/api/services/media_player/play_media", base);
+    esp_http_client_handle_t h = open_req(u, token, true);
+    if (!h) return ESP_FAIL;
+    esp_http_client_set_header(h, "Content-Type", "application/json");
+    esp_http_client_set_post_field(h, body, strlen(body));
+    esp_err_t e = esp_http_client_perform(h);
+    int st = esp_http_client_get_status_code(h);
+    esp_http_client_cleanup(h);
+    return (e == ESP_OK && st < 300) ? ESP_OK : ESP_FAIL;
+}

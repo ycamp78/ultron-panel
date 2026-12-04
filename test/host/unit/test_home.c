@@ -33,7 +33,13 @@ int main(void){
   CHECK(altheon_home_service(&evil,"on",NAN,p,sizeof p,&b)<0,"odd entity ids refused");
   char d[112]; altheon_home_describe(c,d,sizeof d); CHECK(strstr(d,"heating") && strstr(d,"21.0"),"described for the agent");
   CHECK(altheon_home_parse("nope",it,24)==0 && altheon_home_parse(NULL,it,24)==0,"broken answer -> nothing");
-  printf("== Heating follows people ==\n");
+      { char pb[400];
+      CHECK(!altheon_home_play_body("media_player.kitchen", "http://hub:8099/clip/ab.wav", pb, sizeof pb) &&
+            strstr(pb, "\"entity_id\":\"media_player.kitchen\"") && strstr(pb, "\"announce\":true"), "smart speaker play body");
+      CHECK(altheon_home_play_body("light.kitchen", "http://x", pb, sizeof pb) == -1, "only media players");
+      CHECK(altheon_home_play_body("media_player.k", "http://x\",\"y", pb, sizeof pb) == -1, "url checked");
+      CHECK(altheon_home_play_body("media_player.k", "file:///etc", pb, sizeof pb) == -1, "http only"); }
+    printf("== Heating follows people ==\n");
   { altheon_heat_cfg_t c={.on=true,.comfort=21,.eco=18,.away=16,.empty_min=15,.hold_min=120}; char m;
     CHECK(altheon_heat_target(&c,0,true,-1,NAN,&m)==21 && m=='c',"people in the room -> comfort 21");
     CHECK(altheon_heat_target(&c,10*60000L,true,-1,NAN,&m)==21 && m=='c',"left 10 min ago -> still comfort (no flicker)");

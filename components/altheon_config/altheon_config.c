@@ -18,8 +18,8 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token","backdrop","backdrop_cam",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
-                              "door_mode","owner_phone","security_phone", NULL };
-#define NK 48
+                              "door_mode","owner_phone","security_phone","voice_out", NULL };
+#define NK 49
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -118,6 +118,7 @@ int altheon_config_apply_form(const char *body) {
             if (strncmp(v, "http://", 7) && strncmp(v, "https://", 8)) continue;
             if (strchr(v, ' ') || strchr(strstr(v, "://") + 3, '/')) continue;
         }
+        if (!strcmp(k, "voice_out") && strcmp(v, "panel") && strcmp(v, "bluetooth") && strcmp(v, "everywhere")) continue;
         if (!strcmp(k, "door_mode") && strcmp(v, "auto") && strcmp(v, "greet") && strcmp(v, "guard") && strcmp(v, "off")) continue;
         if (!strcmp(k, "owner_phone") || !strcmp(k, "security_phone")) {
             // a person's number: +, digits (spaces/dashes dropped); at least 6 digits,
@@ -140,7 +141,7 @@ int altheon_config_apply_form(const char *body) {
             for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q) || *q=='.' || *q=='_' || *q=='-';
             if (!ok) continue;
         }
-        if (!strncmp(k, "voice_", 6) && strcmp(k, "voice_engine")) {
+        if (!strncmp(k, "voice_", 6) && strcmp(k, "voice_engine") && strcmp(k, "voice_out")) {
             if (!voice_ok(v)) continue;
             if (!strcmp(v, "default")) v[0] = '\0';          // back to the character's own voice
         }

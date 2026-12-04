@@ -184,3 +184,25 @@ int altheon_vision_post(const char *base, const char *token, const char *path,
     esp_http_client_cleanup(h);
     return status;
 }
+
+int altheon_vision_get(const char *base, const char *token, const char *path, char *resp, size_t resp_len) {
+    if (!base || !path || !resp || resp_len < 2) return -1;
+    char url[200];
+    if (snprintf(url, sizeof url, "%s%s", base, path) >= (int)sizeof url) return -1;
+    esp_http_client_config_t c = { .url = url, .timeout_ms = 20000 };
+    if (!strncmp(url, "https", 5)) c.crt_bundle_attach = esp_crt_bundle_attach;
+    esp_http_client_handle_t h = esp_http_client_init(&c);
+    if (!h) return -1;
+    if (token) { char a[320]; snprintf(a, sizeof a, "Bearer %s", token); esp_http_client_set_header(h, "Authorization", a); }
+    int status = -1; resp[0] = 0;
+    if (esp_http_client_open(h, 0) == ESP_OK) {
+        esp_http_client_fetch_headers(h);
+        status = esp_http_client_get_status_code(h);
+        int r, got = 0;
+        while (got < (int)resp_len - 1 && (r = esp_http_client_read(h, resp + got, (int)resp_len - 1 - got)) > 0) got += r;
+        resp[got] = 0;
+    }
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    return status;
+}

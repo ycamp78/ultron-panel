@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import yaml  # pip install pyyaml
 
 from doorstep import Doorstep, VisitorWatch
+import hub
 
 # Heavy deps imported lazily so the module imports even where they're absent.
 try:
@@ -121,6 +122,15 @@ def people_count(frame):
 
 def people_in(frame):
     return people_count(frame) > 0
+
+
+def snapshot_jpeg(frame, width=640, quality=80):
+    """Latest camera picture as a JPEG, at most `width` pixels wide."""
+    h, w = frame.shape[:2]
+    if w > width:
+        frame = cv2.resize(frame, (width, int(h * width / w)), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+    return jpg.tobytes() if ok else None
 
 
 def make_backdrop(frame, size=480):
@@ -225,6 +235,21 @@ class Handler(BaseHTTPRequestHandler):
     workers: dict = {}
     backdrop_camera: str = ""
     doorstep: Doorstep = None
+    bt: "hub.Bluetooth" = None
+    cameras: list = []
+
+    def _frame_jpeg(self, cam_id):
+        w = Handler.workers.get(cam_id)
+        f = w.grab() if w is not None else None
+        return snapshot_jpeg(f) if f is not None and _HAVE_CV else None
+
+    def _jpeg(self, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _auth(self):
         return self.headers.get("Authorization", "") == f"Bearer {TOKEN}"
@@ -257,6 +282,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"events": Handler.bus.drain()})
         if self.path == "/health":
             return self._json(200, {"ok": True, "cv": _HAVE_CV})
+        from urllib.parse import urlparse as _up, parse_qs as _pq
+        route, q = _up(self.path).path, _pq(_up(self.path).query)
+        if route == "/cameras":
+            # every camera: where it is, whether Altheon can speak through it, whether it is live
+            return self._json(200, {"cameras": [
+                {"id": c["id"], "zone": c.get("zone", ""), "entrance": bool(c.get("entrance")),
+                 "secured": bool(c.get("secured_zone")), "speaker": bool(c.get("go2rtc_stream") or c.get("speaker")),
+                 "live": Handler.workers.get(c["id"]) is not None and Handler.workers[c["id"]].grab() is not None}
+                for c in Handler.cameras]})
+        if route == "/camera/snapshot":
+            jpg = self._frame_jpeg(q.get("camera", [""])[0])
+            return self._jpeg(jpg) if jpg else self._json(404, {"error": "no picture from that camera"})
+        if route == "/bt/devices":
+            if Handler.bt is None:
+                return self._json(503, {"error": "bluetooth not available"})
+            return self._json(200, Handler.bt.devices(scan=q.get("scan", ["0"])[0] == "1"))
         if self.path == "/backdrop" or self.path.startswith("/backdrop?"):
             # GET /backdrop[?camera=id]: blurred picture of the home with nobody in it
             from urllib.parse import urlparse, parse_qs
@@ -306,6 +347,45 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400 if "error" in r and r["error"] in ("unknown camera", "empty text") else
                               502 if "error" in r else 200, r)
 
+        if self.path == "/camera/look":
+            want = req.get("camera") or "all"
+            ids = [c["id"] for c in Handler.cameras] if want == "all" else [want]
+            shots = [(i, self._frame_jpeg(i)) for i in ids if i in Handler.workers]
+            shots = [(i, j) for i, j in shots if j]
+            if not shots:
+                return self._json(404, {"error": "no live picture from " + want})
+            seen = hub.describe(shots, req.get("question", ""))
+            if not seen:  # no vision key: at least say how many people each camera sees
+                return self._json(200, {"seen": {i: f"{people_count(Handler.workers[i].grab())} people in view"
+                                                 for i, _ in shots}, "note": "set OPENAI_API_KEY for descriptions"})
+            return self._json(200, {"seen": seen})
+
+        if self.path == "/announce":
+            ds = Handler.doorstep
+            text = (req.get("text") or "").strip()[:600]
+            if not ds or not text:
+                return self._json(400, {"error": "text required"})
+            wav = ds.speech(text, req.get("lang", "en"))
+            if not wav:
+                return self._json(502, {"error": "no speech engine (set ELEVENLABS_API_KEY or OPENAI_API_KEY)"})
+            cams, use_bt = hub.announce_targets(req.get("to", "all"), Handler.cameras)
+            played = []
+            for c in cams:
+                try:
+                    ds.play(c, wav); played.append(c)
+                except Exception as e:
+                    print(f"[hub] camera {c} speaker:", e)
+            if use_bt:
+                played += hub.play_on_sinks(wav, hub.bt_sinks())
+            clip = ds.clips.put(wav)  # also for smart speakers (the panel sends it to Home Assistant)
+            return self._json(200, {"played": played, "clip": f"{ds.public}/clip/{clip}.wav"})
+
+        if self.path in ("/bt/connect", "/bt/disconnect"):
+            if Handler.bt is None:
+                return self._json(503, {"error": "bluetooth not available"})
+            r = (Handler.bt.connect if self.path == "/bt/connect" else Handler.bt.disconnect)(req.get("mac", ""))
+            return self._json(400 if r.get("error") == "bad device address" else 200, r)
+
         if self.path == "/enroll":
             pid = req.get("person_id")
             cam_id = req.get("camera")
@@ -343,6 +423,8 @@ def main():
     Handler.bus, Handler.gallery, Handler.workers = bus, gallery, workers
     Handler.backdrop_camera = cfg.get("backdrop_camera", "")
     Handler.doorstep = Doorstep(cfg, cfg.get("cameras", []))
+    Handler.cameras = cfg.get("cameras", [])
+    Handler.bt = hub.Bluetooth(cfg)
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))
