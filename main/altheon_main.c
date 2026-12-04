@@ -44,6 +44,7 @@
 #include "altheon_career.h"
 #include "altheon_circle.h"
 #include "altheon_doorstep.h"
+#include "altheon_lesson.h"
 #include "altheon_region.h"
 #include "altheon_config.h"
 #include "nvs_flash.h"
@@ -60,11 +61,15 @@
 // ---- platform hooks (implement with your TTS / audio) -----------------------
 static int64_t now_ms(void);
 static void growth_after_turn(void);
+static bool stage_mirror(const char *text, altheon_emotion_t emo);   // true: the screen speaks, panel stays quiet
+static volatile bool s_lesson_on;
+static const char *el_voice_for(altheon_persona_id_t p);
 static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
     (void)ctx;
     altheon_emotion_t emo = altheon_emotion_take(text, &text);   // [laugh] / [sad] / [concerned] / [sarcastic]
     if (emo == ALTHEON_EMO_FLIRT && !altheon_persona_flirt_allowed()) emo = ALTHEON_EMO_NONE;   // adults of the house only
+    if (s_lesson_on && (emo == ALTHEON_EMO_FLIRT || emo == ALTHEON_EMO_SMIRK)) emo = ALTHEON_EMO_NONE;   // students may be children
     {   // never smirk at someone who is down, worried or annoyed; don't repeat faces too often
         altheon_mood_t m = altheon_persona_mood();
         if (emo == ALTHEON_EMO_SMIRK && (m == ALTHEON_MOOD_DOWN || m == ALTHEON_MOOD_WORRIED || m == ALTHEON_MOOD_ANNOYED)) emo = ALTHEON_EMO_NONE;
@@ -78,6 +83,7 @@ static void my_tts_speak(const char *text, void *ctx) {
     ESP_LOGI(TAG, "[TTS] %s", text);
     voice_mirror(text);
     altheon_ui_show_message(text);
+    if (stage_mirror(text, emo)) return;   // projector / TV / tablets speak it instead
     altheon_audio_speak(text);          // cloud TTS -> I2S (-> BT headset/car if connected)
     altheon_glasses_send_hud(text);     // caption on the glasses lens
 }
@@ -586,6 +592,171 @@ static int tool_discuss(const char *args,char *out,size_t n,void *u){
     char *js=cJSON_PrintUnformatted(rj); snprintf(out,n,"%s",js?js:"{}"); cJSON_free(js); cJSON_Delete(rj);
     cJSON_Delete(a); return 0;
 }
+// ---- the stage: Altheon on projectors, smart TVs, PCs, tablets, phones -------
+// A web page on the home hub plays the character videos on the screen and gets
+// what to say from here (no video stream, so no lag). See services/vision-service.
+static volatile bool s_reply_to_room;          // last words came from the stage room: listen there after replying
+static int hub_post_str(const char *path, const char *json, char *out, size_t n) {
+    if (!s_door_base[0]) return -1;
+    return altheon_vision_post(s_door_base, s_vision.token, path, json, out, n);
+}
+static bool stage_mirror(const char *text, altheon_emotion_t emo) {
+    if (strcmp(altheon_config_get("stage", "off"), "on") || !s_door_base[0]) return false;
+    const char *mode = altheon_config_get("projector_voice", "both");     // panel | projector | both
+    altheon_persona_id_t p = altheon_persona_active();
+    const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
+    const char *sk = altheon_emotion_skin(emo);
+    bool screen_speaks = strcmp(mode, "panel") != 0;
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddStringToObject(b, "persona", PID[p]);
+    cJSON_AddStringToObject(b, "text", text);
+    cJSON_AddStringToObject(b, "emotion", sk ? sk + 5 : "");            // "live_laugh" -> "laugh"
+    cJSON_AddStringToObject(b, "lang", d && d->stt_tag ? d->stt_tag : "en");
+    cJSON_AddBoolToObject(b, "speak", screen_speaks);
+    const char *vid = el_voice_for(p);
+    if (vid) cJSON_AddStringToObject(b, "voice", vid);
+    cJSON_AddBoolToObject(b, "listen", s_reply_to_room && !s_lesson_on);
+    char *js = cJSON_PrintUnformatted(b); cJSON_Delete(b);
+    char r[160]; int st = js ? hub_post_str("/stage/say", js, r, sizeof r) : -1;
+    cJSON_free(js);
+    s_reply_to_room = false;
+    if (st != 200 || strcmp(mode, "projector")) return false;            // panel speaks too (or the hub is away)
+    cJSON *o = cJSON_Parse(r);
+    double secs = o ? cJSON_GetNumberValue(cJSON_GetObjectItem(o, "seconds")) : 0;
+    double screens = o ? cJSON_GetNumberValue(cJSON_GetObjectItem(o, "screens")) : 0;
+    cJSON_Delete(o);
+    if (!(secs > 0) || !(screens > 0)) return false;                    // no screen open or no voice: panel speaks
+    vTaskDelay(pdMS_TO_TICKS((int)(secs * 1000) + 300));                 // keep the conversation's pace
+    return true;
+}
+static void stage_push(cJSON *ev) {          // takes ownership
+    cJSON *b = cJSON_CreateObject(); cJSON_AddItemToObject(b, "event", ev);
+    char *js = cJSON_PrintUnformatted(b); cJSON_Delete(b);
+    char r[96]; if (js) hub_post_str("/stage/push", js, r, sizeof r);
+    cJSON_free(js);
+}
+static int tool_projector(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *dev=cJSON_GetStringValue(cJSON_GetObjectItem(a,"device")),
+               *how=cJSON_GetStringValue(cJSON_GetObjectItem(a,"method"));
+    if (!act || !strcmp(act,"list")) hub_post_str("/projectors", "{}", out, n);
+    else if (!strcmp(act,"show")) {
+        cJSON *b=cJSON_CreateObject(); cJSON_AddStringToObject(b,"ip",dev?dev:""); cJSON_AddStringToObject(b,"method",how&&*how?how:"auto");
+        char *js=cJSON_PrintUnformatted(b); cJSON_Delete(b);
+        if (hub_post_str("/projector/open", js, out, n) == 200) altheon_config_set("stage","on");
+        cJSON_free(js);
+    } else if (!strcmp(act,"stop")) {
+        cJSON *b=cJSON_CreateObject(); cJSON_AddStringToObject(b,"ip",dev?dev:"");
+        char *js=cJSON_PrintUnformatted(b); cJSON_Delete(b);
+        hub_post_str("/projector/close", js, out, n); cJSON_free(js);
+        altheon_config_set("stage","off");
+    } else snprintf(out,n,"{\"error\":\"action: list, show or stop\"}");
+    if (!s_door_base[0]) snprintf(out,n,"{\"error\":\"no home hub: set the vision service address on the setup page\"}");
+    cJSON_Delete(a); return 0;
+}
+
+// ---- lessons for students, on every screen at once --------------------------
+static QueueHandle_t s_lesson_q;                 // students' spoken questions during a lesson
+static volatile int s_answers[ALTHEON_LESSON_QUIZ][4];
+typedef struct { char topic[160], audience[80]; int minutes; bool quiz; } lesson_req_t;
+static void lesson_answer_questions(const altheon_lesson_t *L, int upto) {
+    char *qtext;
+    while (s_lesson_q && xQueueReceive(s_lesson_q, &qtext, 0) == pdTRUE) {
+        static char sys[1200], ans[700];
+        snprintf(sys, sizeof sys, "You are %s, teaching a lesson called '%s'; you just covered: %s. A student asks a question. "
+                 "Answer in 1 to 3 short, kind, accurate sentences at the students' level; if it's off topic, answer briefly and come back to the lesson. "
+                 "Students may be children: nothing unsafe, no personal questions.",
+                 altheon_persona_display_name(altheon_persona_active()), L->title, upto >= 0 ? L->step[upto].title : L->title);
+        if (altheon_agent_complete(sys, qtext, ans, sizeof ans) == ESP_OK) my_tts_speak(ans, NULL);
+        free(qtext);
+    }
+}
+static void lesson_task(void *arg) {
+    lesson_req_t req = *(lesson_req_t *)arg; free(arg);
+    static altheon_lesson_t L; static char sys[2400]; static char plan[12000];
+    const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
+    if (altheon_lesson_plan_prompt(sys, sizeof sys, altheon_persona_display_name(altheon_persona_active()), req.topic,
+                                   req.audience, req.minutes, req.quiz, d ? d->name : "English")
+        || altheon_agent_complete_ex(sys, "Write the lesson now.", plan, sizeof plan, 3000) != ESP_OK
+        || !altheon_lesson_parse(plan, &L)) {
+        my_tts_speak("[concerned] I couldn't prepare that lesson right now. Shall we try again in a moment?", NULL);
+        s_lesson_on = false; vTaskDelete(NULL); return;
+    }
+    for (int i = 0; i < L.n_steps && s_lesson_on; i++) {
+        cJSON *ev = cJSON_CreateObject(); cJSON_AddStringToObject(ev,"type","slide");
+        cJSON_AddStringToObject(ev,"title", i == 0 && L.title[0] ? L.title : L.step[i].title);
+        cJSON *pts = cJSON_AddArrayToObject(ev,"points");
+        for (int k = 0; k < L.step[i].n_points; k++) cJSON_AddItemToArray(pts, cJSON_CreateString(L.step[i].points[k]));
+        stage_push(ev);
+        my_tts_speak(L.step[i].say, NULL);
+        lesson_answer_questions(&L, i);
+    }
+    int right_total = 0, asked = 0;
+    for (int i = 0; i < L.n_quiz && s_lesson_on; i++) {
+        memset((void *)s_answers[i], 0, sizeof s_answers[i]);
+        cJSON *ev = cJSON_CreateObject(); cJSON_AddStringToObject(ev,"type","quiz"); cJSON_AddNumberToObject(ev,"n",i);
+        cJSON_AddStringToObject(ev,"question",L.quiz[i].question); cJSON_AddNumberToObject(ev,"answer",L.quiz[i].answer);
+        cJSON *op = cJSON_AddArrayToObject(ev,"options");
+        for (int k = 0; k < L.quiz[i].n_options; k++) cJSON_AddItemToArray(op, cJSON_CreateString(L.quiz[i].options[k]));
+        stage_push(ev);
+        char q[900]; altheon_lesson_quiz_speech(&L.quiz[i], i + 1, q, sizeof q); my_tts_speak(q, NULL);
+        vTaskDelay(pdMS_TO_TICKS(15000));                          // time to tap an answer on the screens
+        int tot = 0, ok = s_answers[i][L.quiz[i].answer];
+        for (int k = 0; k < 4; k++) tot += s_answers[i][k];
+        char res[600];
+        if (tot) snprintf(res, sizeof res, "%s%d of %d got it right. The answer is %c: %s. %s", ok * 2 >= tot ? "[laugh] " : "",
+                          ok, tot, "ABCD"[L.quiz[i].answer], L.quiz[i].options[L.quiz[i].answer], L.quiz[i].explain);
+        else snprintf(res, sizeof res, "The answer is %c: %s. %s", "ABCD"[L.quiz[i].answer], L.quiz[i].options[L.quiz[i].answer], L.quiz[i].explain);
+        my_tts_speak(res, NULL);
+        right_total += ok; asked += tot;
+        lesson_answer_questions(&L, L.n_steps - 1);
+    }
+    if (L.wrap[0]) my_tts_speak(L.wrap, NULL);
+    lesson_answer_questions(&L, L.n_steps - 1);
+    cJSON *end = cJSON_CreateObject(); cJSON_AddStringToObject(end,"type","lesson_end"); stage_push(end);
+    ESP_LOGI(TAG, "lesson '%s' done: %d/%d quiz answers right", L.title, right_total, asked);
+    s_lesson_on = false;
+    vTaskDelete(NULL);
+}
+static int tool_teach(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *topic=cJSON_GetStringValue(cJSON_GetObjectItem(a,"topic")), *aud=cJSON_GetStringValue(cJSON_GetObjectItem(a,"audience")),
+               *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action"));
+    cJSON *mi=cJSON_GetObjectItem(a,"minutes"), *qz=cJSON_GetObjectItem(a,"quiz");
+    if (act && !strcmp(act,"stop")) { s_lesson_on=false; snprintf(out,n,"{\"stopped\":true}"); cJSON_Delete(a); return 0; }
+    if (!topic||!*topic) { snprintf(out,n,"{\"error\":\"what topic?\"}"); cJSON_Delete(a); return 0; }
+    if (s_lesson_on) { snprintf(out,n,"{\"error\":\"a lesson is already running\"}"); cJSON_Delete(a); return 0; }
+    if (!s_lesson_q) s_lesson_q = xQueueCreate(6, sizeof(char *));
+    lesson_req_t *r = calloc(1, sizeof *r);
+    if (!r) { cJSON_Delete(a); return 0; }
+    snprintf(r->topic,sizeof r->topic,"%s",topic); snprintf(r->audience,sizeof r->audience,"%s",aud?aud:"");
+    r->minutes = cJSON_IsNumber(mi) ? mi->valueint : 6; r->quiz = !cJSON_IsFalse(qz);
+    s_lesson_on = true;
+    if (xTaskCreate(lesson_task, "lesson", 12288, r, 4, NULL) != pdPASS) { free(r); s_lesson_on=false; snprintf(out,n,"{\"error\":\"no memory\"}"); }
+    else {
+        if (s_door_base[0] && strcmp(altheon_config_get("stage","off"),"on")) altheon_config_set("stage","on");
+        snprintf(out,n,"{\"started\":true,\"note\":\"say in one sentence that the lesson is starting on the screens and students can join from a tablet or phone with the link shown on the projector\"}");
+    }
+    cJSON_Delete(a); return 0;
+}
+// Words heard in the projector room / on a student's tablet, and quiz taps.
+static void on_room(const char *type, const char *text, int qn, int choice, void *ctx) {
+    (void)ctx;
+    if (!strcmp(type, "answer")) {
+        if (qn >= 0 && qn < ALTHEON_LESSON_QUIZ && choice >= 0 && choice < 4) s_answers[qn][choice]++;
+        return;
+    }
+    if (s_lesson_on && s_lesson_q) {                           // a student's question: answered between slides
+        char *c = strdup(text);
+        if (c && xQueueSend(s_lesson_q, &c, 0) != pdTRUE) free(c);
+        return;
+    }
+    s_reply_to_room = true;                                     // answer there, then listen there again
+    altheon_persona_observe_user(text);
+    altheon_agent_submit_utterance(text);
+    growth_after_turn();
+}
+
 // ---- growth: each character's own personality, built over time -------------
 static void growth_after_turn(void) {
     if (strcmp(altheon_config_get("growth", "on"), "on")) return;
@@ -1400,6 +1571,7 @@ void app_main(void) {
     altheon_vision_set_occupancy_cb(on_occupancy, NULL); // people per room -> heating
     altheon_vision_set_visitor_cb(on_visitor, NULL);     // greet visitors at the door
     altheon_vision_set_intruder_cb(on_intruder, NULL);   // warning through the camera
+    altheon_vision_set_room_cb(on_room, NULL);           // projector-room mic, students' tablets, quiz taps
     // Face recognition + enrollment run in the Python vision service:
     {   // vision service address + token from the setup page (defaults: the example values)
         static char ev[160], en[160];
@@ -1627,6 +1799,13 @@ void app_main(void) {
         .description="Each character's own personality notes, grown over time with this household. action: show (what you've become / learned), reset (start fresh; character = a name or 'all'). Only reset when the owner asks.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"show\",\"reset\"]},\"character\":{\"type\":\"string\"}}}", .run=tool_personality };
     altheon_agent_register_tool(&t_askc); altheon_agent_register_tool(&t_disc); altheon_agent_register_tool(&t_pers);
+    static altheon_tool_t t_proj={ .name="projector",
+        .description="Show yourself on a projector, smart TV or PC screen (no screen mirroring: a page plays your face there, no lag). action: list (screens found on the network + the link for any browser), show (device = its address from the list; method: auto, adb for Android projectors/TVs, cast for Google Cast, hdmi when the hub is plugged into the projector, browser to just give the link), stop.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"list\",\"show\",\"stop\"]},\"device\":{\"type\":\"string\"},\"method\":{\"type\":\"string\",\"enum\":[\"auto\",\"adb\",\"cast\",\"hdmi\",\"browser\"]}}}", .run=tool_projector };
+    static altheon_tool_t t_teach={ .name="teach",
+        .description="Give a lesson to students on every open screen (projector, smart TV, tablets, phones): slides with your face, spoken explanations, students' spoken questions answered between slides, and a tap-to-answer quiz. topic, audience (e.g. '10-year-olds', 'high school', 'adults'), minutes (2-20, default 6), quiz (default true). action stop ends it.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"},\"audience\":{\"type\":\"string\"},\"minutes\":{\"type\":\"integer\"},\"quiz\":{\"type\":\"boolean\"},\"action\":{\"type\":\"string\",\"enum\":[\"start\",\"stop\"]}}}", .run=tool_teach };
+    altheon_agent_register_tool(&t_proj); altheon_agent_register_tool(&t_teach);
     static altheon_tool_t t_voice={ .name="set_voice",
         .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",

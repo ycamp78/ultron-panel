@@ -253,6 +253,9 @@ int altheon_agent_recent(char *out, size_t out_len, int max_lines) {
 }
 
 esp_err_t altheon_agent_complete(const char *system, const char *user_msg, char *out, size_t out_len) {
+    return altheon_agent_complete_ex(system, user_msg, out, out_len, 220);
+}
+esp_err_t altheon_agent_complete_ex(const char *system, const char *user_msg, char *out, size_t out_len, int max_tokens) {
     if (!system || !user_msg || !out || !out_len) return ESP_ERR_INVALID_ARG;
     out[0] = 0;
     cJSON *root = cJSON_CreateObject();
@@ -260,7 +263,7 @@ esp_err_t altheon_agent_complete(const char *system, const char *user_msg, char 
     cJSON *msgs = cJSON_AddArrayToObject(root, "messages");
     cJSON *m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "system"); cJSON_AddStringToObject(m, "content", system); cJSON_AddItemToArray(msgs, m);
     m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "user"); cJSON_AddStringToObject(m, "content", user_msg); cJSON_AddItemToArray(msgs, m);
-    cJSON_AddNumberToObject(root, "max_tokens", 220);
+    cJSON_AddNumberToObject(root, "max_tokens", max_tokens > 0 ? max_tokens : 220);
     char *body = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (!body) return ESP_ERR_NO_MEM;

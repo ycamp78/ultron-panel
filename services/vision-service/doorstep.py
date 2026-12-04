@@ -22,6 +22,7 @@ ELEVENLABS_API_KEY.
 import io
 import json
 import os
+import re
 import secrets
 import struct
 import subprocess
@@ -118,7 +119,7 @@ class Doorstep:
         self._lock = threading.Lock()
 
     # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
-    def speech(self, text, lang="en"):
+    def speech(self, text, lang="en", voice=None):
         el_key, oa_key = os.environ.get("ELEVENLABS_API_KEY"), os.environ.get("OPENAI_API_KEY")
         order = {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
         for which in order:
@@ -127,7 +128,8 @@ class Doorstep:
                     body = json.dumps({"text": text, "model_id": "eleven_multilingual_v2",
                                        "language_code": lang[:2],
                                        "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode()
-                    pcm = _http(f"https://api.elevenlabs.io/v1/text-to-speech/{self.el_voice}?output_format=pcm_16000",
+                    vid = voice if voice and re.match(r"^[A-Za-z0-9]{10,40}$", voice) else self.el_voice
+                    pcm = _http(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}?output_format=pcm_16000",
                                 body, {"xi-api-key": el_key, "Content-Type": "application/json"})
                     return wav_from_pcm16(pcm)
                 if which == "oa" and oa_key:
@@ -177,18 +179,19 @@ class Doorstep:
             subprocess.run(cmd, timeout=seconds + 15, check=True)
             return open(f.name, "rb").read()
 
-    def transcribe(self, wav, lang="en"):
+    def transcribe(self, wav, lang="en", mime="audio/wav"):
         oa_key, el_key = os.environ.get("OPENAI_API_KEY"), os.environ.get("ELEVENLABS_API_KEY")
+        ext = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/mpeg": "mp3"}.get(mime, "wav")
         try:
             if oa_key:
                 body, ctype = multipart({"model": "gpt-4o-mini-transcribe", "language": lang[:2]},
-                                        {"file": ("visitor.wav", wav, "audio/wav")})
+                                        {"file": (f"audio.{ext}", wav, mime)})
                 r = _http("https://api.openai.com/v1/audio/transcriptions", body,
                           {"Authorization": f"Bearer {oa_key}", "Content-Type": ctype}, timeout=60)
                 return (json.loads(r).get("text") or "").strip()
             if el_key:
                 body, ctype = multipart({"model_id": "scribe_v1", "language_code": lang[:2]},
-                                        {"file": ("visitor.wav", wav, "audio/wav")})
+                                        {"file": (f"audio.{ext}", wav, mime)})
                 r = _http("https://api.elevenlabs.io/v1/speech-to-text", body,
                           {"xi-api-key": el_key, "Content-Type": ctype}, timeout=60)
                 return (json.loads(r).get("text") or "").strip()

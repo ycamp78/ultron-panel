@@ -314,3 +314,18 @@ go2rtc; see `services/vision-service/README.md`).
   "reset your personality"; setup page "Personality growth" on/off.
 - Fix: the agent accepted only 16 tools, so later ones (cameras, announce,
   Bluetooth, heating...) were silently dropped. Now 48.
+
+## On projectors, TVs, tablets and phones; lessons (v6.5)
+
+- The stage: a page on the home hub (`/stage?k=<key>`) plays the character videos
+  in the screen's browser and receives lines over Server-Sent Events, so there is
+  no video stream and no lag. Opened on Android projectors/TVs over ADB, on Google
+  Cast devices with DashCast, full screen on the hub's HDMI, or in any browser.
+  Tool `projector` (list / show / stop). Setup page: on/off and "Voice when a
+  screen is on" (both / screen only / panel only).
+- Room microphone: the screen's own mic (push-to-talk, and after Altheon speaks)
+  or a Blink camera's mic, turn by turn through a short live view. What is heard
+  goes to the panel as if spoken to it, and the reply is listened for there.
+- Lessons: tool `teach` (topic, audience, minutes, quiz). Slides, narration,
+  students' questions between slides, a tap-to-answer quiz with results. No flirty
+  or sarcastic faces during lessons; content kept age-appropriate.

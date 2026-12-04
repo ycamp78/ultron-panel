@@ -59,6 +59,16 @@ static int srv_poll(const altheon_detector_t *self, altheon_vision_event_t *out,
             if (cJSON_IsNumber(cnt)) altheon_vision_report_occupancy(cam ? cam : "", jstr(e, "zone"), cnt->valueint);
             continue;
         }
+        if (cJSON_IsString(type) && !strcmp(type->valuestring, "utterance")) {
+            const char *t = cJSON_GetStringValue(cJSON_GetObjectItem(e, "text")), *room = cJSON_GetStringValue(cJSON_GetObjectItem(e, "room"));
+            if (t && *t) altheon_vision_report_room(room && !strcmp(room, "student") ? "student" : "room", t, 0, 0);
+            continue;
+        }
+        if (cJSON_IsString(type) && !strcmp(type->valuestring, "lesson_answer")) {
+            cJSON *qn = cJSON_GetObjectItem(e, "q"), *ch = cJSON_GetObjectItem(e, "choice");
+            if (cJSON_IsNumber(qn) && cJSON_IsNumber(ch)) altheon_vision_report_room("answer", "", qn->valueint, ch->valueint);
+            continue;
+        }
         if (cJSON_IsString(type) && (!strcmp(type->valuestring, "stranger") || !strcmp(type->valuestring, "doorbell"))) {
             altheon_vision_report_visitor(strcmp(type->valuestring, "doorbell") == 0, cam ? cam : "");
             continue;

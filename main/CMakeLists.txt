@@ -22,6 +22,7 @@ idf_component_register(
         altheon_flight
         altheon_home
         altheon_doorstep
+        altheon_lesson
         nvs_flash
         json
 )

@@ -22,6 +22,7 @@ particular is a placeholder — swap in a real pose model for production.
 import os
 import time
 import json
+import secrets
 import pickle
 import threading
 import queue
@@ -31,6 +32,7 @@ import yaml  # pip install pyyaml
 
 from doorstep import Doorstep, VisitorWatch
 import hub
+import stage
 
 # Heavy deps imported lazily so the module imports even where they're absent.
 try:
@@ -237,6 +239,38 @@ class Handler(BaseHTTPRequestHandler):
     doorstep: Doorstep = None
     bt: "hub.Bluetooth" = None
     cameras: list = []
+    stage_bus: "stage.StageBus" = None
+    stage_key: str = ""
+    ear: "stage.BlinkEar" = None
+    room_mic: str = "stage"            # stage (the screen's own mic) | blink | off
+
+    def _stage_ok(self, q):
+        k = q.get("k", [""])[0]
+        return bool(Handler.stage_key) and secrets.compare_digest(k, Handler.stage_key)
+
+    def stage_url(self):
+        ds = Handler.doorstep
+        base = ds.public if ds else ""
+        return f"{base}/stage?k={Handler.stage_key}"
+
+    def _transcribe_push(self, audio, lang, room="stage", mime="audio/wav"):
+        ds = Handler.doorstep
+        text = ds.transcribe(audio, lang, mime) if ds else ""
+        if text:
+            Handler.bus.push({"type": "utterance", "text": text[:500], "room": room})
+        return text
+
+    def _listen_after(self, seconds_before, lang, listen_s=8):
+        """Altheon just spoke on the stage: hear the reply in that room."""
+        def go():
+            time.sleep(seconds_before + 0.3)
+            if Handler.room_mic == "blink" and Handler.ear and Handler.ear.available():
+                wav = Handler.ear.record(listen_s)
+                if wav:
+                    self._transcribe_push(wav, lang, "blink")
+            elif Handler.room_mic == "stage":
+                Handler.stage_bus.push({"type": "listen", "seconds": listen_s, "lang": lang})
+        threading.Thread(target=go, daemon=True).start()
 
     def _frame_jpeg(self, cam_id):
         w = Handler.workers.get(cam_id)
@@ -276,6 +310,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        from urllib.parse import urlparse as _up0, parse_qs as _pq0
+        if _up0(self.path).path.startswith("/stage"):
+            return self._stage_get(_up0(self.path).path, _pq0(_up0(self.path).query))
         if not self._auth():
             return self._json(401, {"error": "unauthorized"})
         if self.path == "/events":
@@ -319,7 +356,95 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"error": "not found"})
 
+    def _stage_get(self, route, q):
+        """The stage page and what it loads. Opened by projectors/tablets with ?k=<stage key>."""
+        if not self._stage_ok(q):
+            return self._json(403, {"error": "stage link key missing or wrong"})
+        if route == "/stage":
+            data = stage.PAGE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route.startswith("/stage/media/"):
+            name = route[len("/stage/media/"):]
+            if not stage.MEDIA_RE.match(name) or not (stage.MEDIA / name).is_file():
+                return self._json(404, {"error": "not found"})
+            data = (stage.MEDIA / name).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4" if name.endswith(".mp4") else "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route == "/stage/backdrop":
+            ws = list(Handler.workers.values())
+            frame = next((f for f in (w.backdrop() for w in ws) if f is not None), None)
+            jpg = make_backdrop(frame) if frame is not None and _HAVE_CV else None
+            return self._jpeg(jpg) if jpg else self._json(404, {"error": "no picture"})
+        if route == "/stage/clip":
+            name = q.get("id", [""])[0]
+            data = Handler.doorstep.clips.get(name) if Handler.doorstep and len(name) == 32 else None
+            if data is None:
+                return self._json(404, {"error": "not found"})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route == "/stage/events":
+            sub = Handler.stage_bus.subscribe()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                hello = {"type": "hello", "persona": Handler.stage_bus.last_persona, "join": self.stage_url() + "&student=1"}
+                self.wfile.write(f"data: {json.dumps(hello)}\n\n".encode()); self.wfile.flush()
+                while True:
+                    try:
+                        ev = sub.get(timeout=20)
+                        self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                Handler.stage_bus.unsubscribe(sub)
+            return
+        return self._json(404, {"error": "not found"})
+
+    def _stage_post(self, route, q):
+        if not self._stage_ok(q):
+            return self._json(403, {"error": "stage link key missing or wrong"})
+        length = min(int(self.headers.get("Content-Length", 0)), 6_000_000)
+        body = self.rfile.read(length) if length else b""
+        if route == "/stage/hear":
+            # A recording from the screen's / tablet's microphone (push to talk or after Altheon asked)
+            lang = q.get("lang", ["en"])[0][:5]
+            mime = (self.headers.get("Content-Type") or "audio/webm").split(";")[0]
+            text = self._transcribe_push(body, lang, "student" if q.get("student") else "stage", mime)
+            return self._json(200, {"heard": text})
+        if route == "/stage/answer":
+            # A quiz answer tapped on a screen
+            try:
+                a = json.loads(body or b"{}")
+                Handler.bus.push({"type": "lesson_answer", "q": int(a.get("q", -1)), "choice": int(a.get("choice", -1))})
+            except Exception:
+                return self._json(400, {"error": "bad answer"})
+            return self._json(200, {"ok": True})
+        return self._json(404, {"error": "not found"})
+
     def do_POST(self):
+        from urllib.parse import urlparse as _up, parse_qs as _pq
+        if _up(self.path).path in ("/stage/hear", "/stage/answer"):
+            return self._stage_post(_up(self.path).path, _pq(_up(self.path).query))
         if not self._auth():
             return self._json(401, {"error": "unauthorized"})
         length = int(self.headers.get("Content-Length", 0))
@@ -386,6 +511,56 @@ class Handler(BaseHTTPRequestHandler):
             r = (Handler.bt.connect if self.path == "/bt/connect" else Handler.bt.disconnect)(req.get("mac", ""))
             return self._json(400 if r.get("error") == "bad device address" else 200, r)
 
+        if self.path == "/stage/say":
+            # From the panel: the character says this on every screen, with its voice
+            # (if speak) and, if listen, the reply is heard in that room afterwards.
+            text = (req.get("text") or "").strip()[:900]
+            persona = req.get("persona") if req.get("persona") in stage.WHO else Handler.stage_bus.last_persona
+            lang = (req.get("lang") or "en")[:5]
+            ev = {"type": "say", "persona": persona, "text": text, "emotion": req.get("emotion", "")}
+            secs = 0.0
+            if req.get("speak") and Handler.doorstep and text:
+                wav = Handler.doorstep.speech(text, lang, req.get("voice"))
+                if wav:
+                    clip = Handler.doorstep.clips.put(wav)
+                    ev["audio"] = f"/stage/clip?id={clip}&k={Handler.stage_key}"
+                    from doorstep import wav_seconds
+                    secs = wav_seconds(wav)
+            Handler.stage_bus.push(ev)
+            if req.get("listen"):
+                self._listen_after(secs or min(20.0, 0.9 + len(text) * 0.06), lang, int(req.get("listen_s", 8)))
+            return self._json(200, {"seconds": round(secs, 1), "screens": Handler.stage_bus.count()})
+
+        if self.path == "/stage/push":
+            # Lesson slides, quizzes and the like, straight to every screen
+            ev = req.get("event") or {}
+            if ev.get("type") not in ("slide", "quiz", "lesson_end", "persona", "backdrop", "clear"):
+                return self._json(400, {"error": "unknown event"})
+            Handler.stage_bus.push(ev)
+            return self._json(200, {"screens": Handler.stage_bus.count()})
+
+        if self.path == "/projectors":
+            return self._json(200, {"projectors": stage.discover(), "stage_link": self.stage_url(),
+                                    "screens": Handler.stage_bus.count()})
+
+        if self.path == "/projector/open":
+            how, ip = req.get("method", "auto"), req.get("ip", "")
+            url = self.stage_url()
+            if how == "auto":
+                hit = next((d for d in stage.discover() if d["ip"] == ip), None) if ip else None
+                how = hit["best"] if hit else ("hdmi" if not ip else "adb")
+            r = (stage.open_adb(ip, url) if how == "adb" else stage.open_cast(ip, url) if how == "cast"
+                 else stage.open_hdmi(url) if how == "hdmi" else {"ok": True, "how": "browser"})
+            r["stage_link"] = url
+            return self._json(200, r)
+
+        if self.path == "/projector/close":
+            stage.close_hdmi()
+            if req.get("ip"):
+                stage.close_adb(req["ip"])
+            Handler.stage_bus.push({"type": "clear"})
+            return self._json(200, {"ok": True})
+
         if self.path == "/enroll":
             pid = req.get("person_id")
             cam_id = req.get("camera")
@@ -425,6 +600,13 @@ def main():
     Handler.doorstep = Doorstep(cfg, cfg.get("cameras", []))
     Handler.cameras = cfg.get("cameras", [])
     Handler.bt = hub.Bluetooth(cfg)
+    st = cfg.get("stage", {}) or {}
+    key_dir = st.get("key_dir") or os.path.dirname(os.path.abspath(CONFIG_PATH))
+    Handler.stage_bus = stage.StageBus()
+    Handler.stage_key = stage.stage_key(key_dir)
+    Handler.room_mic = st.get("room_mic", "stage")
+    Handler.ear = stage.BlinkEar(key_dir, st.get("blink_camera", ""))
+    print(f"[stage] open on any screen: {Handler.doorstep.public}/stage?k={Handler.stage_key}")
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))

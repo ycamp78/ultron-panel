@@ -36,6 +36,8 @@ static struct {
     void *visitor_ctx;
     void (*intruder_cb)(const char *camera_id, void *ctx);
     void *intruder_ctx;
+    void (*room_cb)(const char *type, const char *text, int a, int b, void *ctx);
+    void *room_ctx;
     altheon_face_enroller_t enroller;
     bool has_enroller;
     track_t tracks[ALTHEON_MAX_CAMERAS * 2];
@@ -245,4 +247,13 @@ esp_err_t altheon_vision_report_visitor(int kind, const char *camera_id) {
 }
 esp_err_t altheon_vision_set_intruder_cb(void (*cb)(const char *, void *), void *ctx) {
     V.intruder_cb = cb; V.intruder_ctx = ctx; return ESP_OK;
+}
+
+esp_err_t altheon_vision_set_room_cb(void (*cb)(const char *, const char *, int, int, void *), void *ctx) {
+    V.room_cb = cb; V.room_ctx = ctx; return ESP_OK;
+}
+esp_err_t altheon_vision_report_room(const char *type, const char *text, int a, int b) {
+    if (!type) return ESP_ERR_INVALID_ARG;
+    if (V.room_cb) V.room_cb(type, text ? text : "", a, b, V.room_ctx);
+    return ESP_OK;
 }

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Altheon</title>
+<style>
+  html,body{margin:0;height:100%;background:#07090c;color:#eef1f4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;cursor:none}
+  #bg{position:fixed;inset:0;background:#07090c center/cover no-repeat;filter:blur(18px) brightness(.45);transform:scale(1.08);transition:opacity 1.2s}
+  #face{position:fixed;left:50%;top:44%;width:min(62vh,52vw);height:min(62vh,52vw);transform:translate(-50%,-50%);border-radius:50%;overflow:hidden;
+        box-shadow:0 0 0 .6vh rgba(201,162,39,.55),0 0 8vh rgba(201,162,39,.30);background:#111 center/cover}
+  #face video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .18s}
+  #face video.on{opacity:1}
+  #name{position:fixed;left:0;right:0;top:calc(44% + min(31vh,26vw) + 3.5vh);text-align:center;font-weight:700;letter-spacing:.35em;font-size:3.2vh;color:#e8d9a8}
+  #sub{position:fixed;left:8vw;right:8vw;bottom:7vh;text-align:center;font-size:4.2vh;line-height:1.35;text-shadow:0 2px 12px #000;min-height:12vh}
+  #tap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:3vh;color:#9aa4b0;background:rgba(7,9,12,.75);cursor:pointer}
+  #dot{position:fixed;right:2vh;bottom:2vh;width:1.2vh;height:1.2vh;border-radius:50%;background:#3a3}
+  #dot.off{background:#a33}
+  /* lessons: the face moves left, the slide sits on the right */
+  body.lesson #face{left:22%;top:40%;width:min(44vh,34vw);height:min(44vh,34vw)}
+  body.lesson #name{left:0;right:auto;width:44%;top:calc(40% + min(22vh,17vw) + 2.5vh)}
+  #slide{position:fixed;left:44%;right:4vw;top:9vh;bottom:22vh;display:none;flex-direction:column;justify-content:center}
+  body.lesson #slide{display:flex}
+  #slide h1{font-size:6vh;line-height:1.1;margin:0 0 3vh 0;color:#fff}
+  #slide ul{margin:0;padding-left:1.2em}
+  #slide li{font-size:3.6vh;line-height:1.35;margin:0 0 1.6vh 0;color:#dfe5ec;opacity:0;transform:translateY(1vh);transition:all .5s}
+  #slide li.on{opacity:1;transform:none}
+  #slide .opts{display:grid;grid-template-columns:1fr 1fr;gap:2vh;margin-top:1vh}
+  #slide .opt{font-size:3.4vh;padding:2.4vh 2vw;border-radius:2vh;background:#18202b;border:.3vh solid #2d3644;color:#eef1f4;text-align:left;cursor:pointer}
+  #slide .opt.right{background:#1f4d2b;border-color:#3fbf6a}
+  #slide .opt.wrong{background:#4d1f1f;border-color:#d05a5a}
+  #join{position:fixed;left:2vw;top:2vh;font-size:2.2vh;color:#9aa4b0;display:none}
+  body.lesson #join{display:block}
+  body.student #join{display:none}
+  #mic{position:fixed;right:3vh;bottom:3vh;width:10vh;height:10vh;border-radius:50%;border:none;background:#C9A227;color:#15171b;font-size:4.5vh;display:none;cursor:pointer}
+  #mic.rec{background:#d33;color:#fff}
+  body.cantalk #mic{display:block}
+  body.student #face{width:min(26vh,30vw);height:min(26vh,30vw);left:16%;top:18%}
+  body.student #name{width:32%;top:calc(18% + min(13vh,15vw) + 2vh);font-size:2.4vh}
+  body.student #slide{left:4vw;top:36vh;bottom:16vh}
+  body.student:not(.lesson) #slide{display:none}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="face"></div>
+<div id="name"></div>
+<div id="sub"></div>
+<div id="slide"></div>
+<div id="join"></div>
+<button id="mic" title="Hold to talk">🎤</button>
+<div id="dot" class="off"></div>
+<div id="tap" hidden>Tap or press OK once to let Altheon speak here</div>
+<script>
+// Altheon stage: the living avatar on a projector, TV or PC screen.
+// It plays the character videos here and listens to the home hub for what to say,
+// so there is no video stream and no lag. Works in any modern browser.
+const K = new URLSearchParams(location.search).get("k") || "";
+const q = p => p + (p.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(K);
+const WHO = ["altheon","buddy","bob","faye","maya","cassie"];
+const NAMES = {altheon:"ALTHEON",buddy:"BUDDY",bob:"BOB",faye:"FAYE",maya:"MAYA",cassie:"CASSIE"};
+const EMO = {laugh:"laugh",sad:"sad",concerned:"worry",worry:"worry",sarcastic:"smirk",smirk:"smirk",flirty:"flirt",flirt:"flirt"};
+const face = document.getElementById("face"), sub = document.getElementById("sub"), nm = document.getElementById("name");
+let who = "altheon", vids = {}, cur = null, talking = false, audio = new Audio(), unlocked = false, subTimer;
+
+function vid(kind){                       // one <video> per clip, created on first use
+  const id = who + "_" + kind;
+  if (vids[id] !== undefined) return vids[id];
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = (kind === "idle" || kind === "talk");
+  v.src = q("/stage/media/" + id + ".mp4");
+  v.onerror = () => { vids[id] = null; v.remove(); if (cur === v) show(talking ? "talk" : "idle"); };
+  face.appendChild(v); vids[id] = v; return v;
+}
+function show(kind){
+  let v = vid(kind);
+  if (!v && kind !== "talk") v = vid(kind === "idle" ? "talk" : "idle");   // no idle clip: hold the talking one still
+  if (!v) return;
+  if (cur && cur !== v) { cur.classList.remove("on"); if (!cur.loop) cur.pause(); }
+  cur = v; v.classList.add("on");
+  if (kind === "idle" && v.src.includes("_talk")) { v.pause(); v.currentTime = 0; return; }
+  v.currentTime = 0; v.play().catch(()=>{});
+}
+function setWho(w){
+  if (!WHO.includes(w) || w === who && cur) return;
+  who = w; nm.textContent = NAMES[w];
+  face.style.backgroundImage = "url('" + q("/stage/media/" + w + ".jpg") + "')";
+  [...face.querySelectorAll("video")].forEach(v => v.classList.remove("on"));
+  cur = null; show("idle");
+}
+function say(ev){
+  if (ev.persona) setWho(ev.persona);
+  clearTimeout(subTimer);
+  sub.textContent = ev.text || "";
+  const emo = EMO[ev.emotion || ""];
+  const talk = () => { talking = true; show("talk"); };
+  const done = () => { talking = false; show("idle"); subTimer = setTimeout(()=> sub.textContent = "", 4000); };
+  if (emo) {                              // the emotion clip once, then talking
+    const v = vid(emo);
+    if (v) { show(emo); v.onended = () => { if (cur === v) (talking ? talk() : (ev.audio ? null : done())); }; }
+  }
+  if (ev.audio && unlocked) {
+    audio.src = ev.audio; audio.onplay = () => { if (!emo || !vid(emo)) talk(); else talking = true; };
+    audio.onended = done; audio.onerror = done; audio.play().catch(done);
+  } else {                                // the panel speaks: just move the lips for about as long
+    if (!emo || !vid(emo)) talk(); else talking = true;
+    setTimeout(done, Math.min(20000, 900 + (ev.text || "").length * 60));
+  }
+}
+function connect(){
+  const es = new EventSource(q("/stage/events"));
+  es.onopen = () => document.getElementById("dot").classList.remove("off");
+  es.onmessage = m => { try {
+      const ev = JSON.parse(m.data);
+      if (ev.type === "say") say(ev);
+      else if (ev.type === "persona") setWho(ev.persona);
+      else if (ev.type === "backdrop") document.getElementById("bg").style.backgroundImage = "url('" + q("/stage/backdrop") + "&t=" + Date.now() + "')";
+      else if (ev.type === "hello") { if (ev.persona) setWho(ev.persona); if (ev.join) document.getElementById("join").textContent = "Join from your tablet or phone: " + ev.join; }
+      else if (ev.type === "slide") slide(ev);
+      else if (ev.type === "quiz") quiz(ev);
+      else if (ev.type === "lesson_end") endLesson();
+      else if (ev.type === "clear") { endLesson(); sub.textContent = ""; }
+      else if (ev.type === "listen") { if (HAS_MIC && !STUDENT) record(ev.seconds || 8, ev.lang); }
+    } catch(e){} };
+  es.onerror = () => { document.getElementById("dot").classList.add("off"); };   // EventSource reconnects by itself
+}
+// ── Lessons: slides and quizzes on every screen (projector, TV, tablet, phone) ──
+const slideEl = document.getElementById("slide"), P = new URLSearchParams(location.search);
+const STUDENT = P.get("student") === "1";
+if (STUDENT) document.body.classList.add("student");
+function esc(t){ const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+function slide(ev){
+  document.body.classList.add("lesson");
+  slideEl.innerHTML = "<h1>" + esc(ev.title) + "</h1><ul>" + (ev.points || []).map(p => "<li>" + esc(p) + "</li>").join("") + "</ul>";
+  [...slideEl.querySelectorAll("li")].forEach((li, i) => setTimeout(() => li.classList.add("on"), 400 + i * 1100));
+}
+function quiz(ev){
+  document.body.classList.add("lesson");
+  slideEl.innerHTML = "<h1>" + esc(ev.question) + "</h1><div class=opts>" +
+    (ev.options || []).map((o, i) => "<button class=opt data-i=" + i + ">" + "ABCD"[i] + ". " + esc(o) + "</button>").join("") + "</div>";
+  let done = false;
+  slideEl.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+    if (done) return; done = true;
+    const i = +b.dataset.i;
+    b.classList.add(i === ev.answer ? "right" : "wrong");
+    slideEl.querySelector('.opt[data-i="' + ev.answer + '"]').classList.add("right");
+    fetch(q("/stage/answer"), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({q: ev.n, choice: i})});
+  });
+}
+function endLesson(){ document.body.classList.remove("lesson"); slideEl.innerHTML = ""; }
+
+// ── Microphone: answer Altheon or ask a question from this screen ──
+let rec = null, stream = null;
+const HAS_MIC = !!(navigator.mediaDevices && window.MediaRecorder);
+if (HAS_MIC && (STUDENT || P.get("mic") === "1")) document.body.classList.add("cantalk");
+async function record(seconds, lang){
+  if (!HAS_MIC || rec) return;
+  try { stream = stream || await navigator.mediaDevices.getUserMedia({audio: true}); } catch(e) { return; }
+  const chunks = [], mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/mp4";
+  rec = new MediaRecorder(stream, {mimeType: mime});
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = () => {
+    document.getElementById("mic").classList.remove("rec");
+    const blob = new Blob(chunks, {type: mime}); rec = null;
+    if (blob.size > 2000) fetch(q("/stage/hear") + "&lang=" + encodeURIComponent(lang || "") + (STUDENT ? "&student=1" : ""),
+                                {method: "POST", headers: {"Content-Type": mime}, body: blob});
+  };
+  document.getElementById("mic").classList.add("rec");
+  rec.start();
+  setTimeout(() => rec && rec.state === "recording" && rec.stop(), seconds * 1000);
+}
+const mic = document.getElementById("mic");
+mic.onpointerdown = e => { e.stopPropagation(); unlock(); record(20); };
+mic.onpointerup = () => { if (rec && rec.state === "recording") setTimeout(() => rec && rec.stop(), 300); };
+addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && document.body.classList.contains("cantalk")) record(7); });
+
+// Browsers only allow sound after one tap / remote OK press.
+function unlock(){ unlocked = true; document.getElementById("tap").hidden = true; audio.play().catch(()=>{}); }
+document.getElementById("tap").hidden = false;
+addEventListener("click", unlock); addEventListener("keydown", unlock);
+audio.play().then(unlock).catch(()=>{});           // kiosk browsers allow it straight away
+document.getElementById("bg").style.backgroundImage = "url('" + q("/stage/backdrop") + "')";
+setWho(new URLSearchParams(location.search).get("who") || "altheon");
+connect();
+</script>
+</body>
+</html>

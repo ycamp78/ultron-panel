@@ -135,3 +135,39 @@ connects to them by itself.
 | POST | `/announce` | `{"text","lang","to":"all"\|"cameras"\|"bluetooth"\|id}` → played on, `clip` URL |
 | GET | `/bt/devices[?scan=1]` | paired / connected / nearby devices |
 | POST | `/bt/connect`, `/bt/disconnect` | `{"mac":"AA:BB:CC:DD:EE:FF"}` |
+
+## Projectors, smart TVs, tablets and phones: the stage
+
+Altheon appears on any screen through a web page on this hub. The screen's own
+browser plays the character videos and gets what to say from here: nothing is
+streamed, so there is no lag and no Miracast dropouts. When the service starts
+it prints the stage link (`http://<hub>:8099/stage?k=...`).
+
+| Screen | How Altheon gets there |
+|--------|------------------------|
+| Android projector or TV (Wimius, Xgimi, Nebula, Android TV) | Say "show yourself on the projector". The hub opens the page over ADB. Once: on the projector, Settings → About → tap *Build* 7 times → Developer options → *Network/ADB debugging* on, then accept "Allow" the first time. It needs a browser app (e.g. Fully Kiosk Browser or TV Bro). |
+| Google Cast projector/TV | Same request; the hub uses Cast (`pip install pychromecast`). |
+| PC or Mac | Open the stage link in Chrome/Edge/Safari, press F11. |
+| Any HDMI projector | Plug the hub (Raspberry Pi) into it by HDMI: "show yourself on HDMI". |
+| Tablets, iPhones, Android phones | Open the link with `&student=1` (shown on the projector during lessons): slides, quiz buttons and a 🎤 button to ask questions. |
+
+Sound: the browser needs one tap or one OK press on the remote before it may play
+Altheon's voice (kiosk apps allow it straight away). Panel setup page → "Voice when
+a screen is on": panel and screen, screen only, or panel only.
+
+### Talking back from the projector room
+
+`stage: room_mic:` in `config.yaml`
+- `stage`: the screen's own microphone (tablets, phones, PCs; most projectors have none).
+- `blink`: a Blink camera's microphone. Blink has no always-on audio, so after
+  Altheon speaks on the projector the hub opens a short Blink live view (about 8 s)
+  and listens for your reply. Setup: `pip install blinkpy`, then
+  `python3 stage.py blink-login` once (Blink sends you a code), and set
+  `blink_camera:` to the camera's name. Expect 3–5 s before it starts listening.
+
+### Lessons
+
+"Give a 10-minute lesson on volcanoes for 10-year-olds": the character prepares
+slides, explains each one aloud with its face on every open screen, answers
+students' questions between slides (from the 🎤 button or the room mic), then runs a
+tap-to-answer quiz and says how many got each question right.

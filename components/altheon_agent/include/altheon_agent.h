@@ -68,6 +68,7 @@ esp_err_t altheon_agent_submit_utterance(const char *text);
 // One reply from the model with another system prompt and no tools (a second
 // character joining the conversation). Writes the text to out. Blocking.
 esp_err_t altheon_agent_complete(const char *system, const char *user_msg, char *out, size_t out_len);
+esp_err_t altheon_agent_complete_ex(const char *system, const char *user_msg, char *out, size_t out_len, int max_tokens);
 // The recent conversation as plain lines ("User: ...", "Assistant: ..."),
 // newest last, for giving another character the context.
 int altheon_agent_recent(char *out, size_t out_len, int max_lines);

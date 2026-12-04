@@ -100,6 +100,10 @@ esp_err_t altheon_vision_report_visitor(int kind, const char *camera_id);
 // Fired when an intruder detection is confirmed (after it went to emergency),
 // so a warning can be played through that camera.
 esp_err_t altheon_vision_set_intruder_cb(void (*cb)(const char *camera_id, void *ctx), void *ctx);
+// From the home hub's stage: words heard in another room (a projector / tablet /
+// Blink microphone), and quiz answers tapped on lesson screens.
+esp_err_t altheon_vision_set_room_cb(void (*cb)(const char *type, const char *text, int a, int b, void *ctx), void *ctx);
+esp_err_t altheon_vision_report_room(const char *type, const char *text, int a, int b);
 
 // Face enrollment. The model-side enroller captures a face from the camera and
 // persists its embedding under person_id (store in flash/NVS so it survives a

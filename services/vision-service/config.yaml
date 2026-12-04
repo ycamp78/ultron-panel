@@ -43,3 +43,9 @@ visitor_hold_s: 90                        # greet the same camera at most once p
 bluetooth:
   enabled: true
   auto_reconnect: true      # paired + trusted speakers reconnect when in range
+
+# The stage: Altheon on projectors, TVs, PCs, tablets and phones (a web page,
+# no video streaming, no lag). The link is printed when the service starts.
+stage:
+  room_mic: stage          # stage = the screen's / tablet's own microphone; blink = a Blink camera; off
+  blink_camera: ""         # the Blink camera's name, if room_mic is blink (run: python3 stage.py blink-login)
