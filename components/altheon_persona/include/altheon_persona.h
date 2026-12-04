@@ -160,6 +160,16 @@ bool altheon_persona_on_detected_language(const char *whisper_lang);
 // couldn't tell). Returns an ISO code ("it", "ja"...) or NULL when unsure.
 const char *altheon_persona_guess_language(const char *text);
 
+// ── The user's mood, read from their words (laughter, sadness, worry, anger,
+// affection) in all 12 languages. It shapes the reply and which faces fit:
+// each character reacts in its own temperament.
+typedef enum { ALTHEON_MOOD_NEUTRAL = 0, ALTHEON_MOOD_JOKING, ALTHEON_MOOD_DOWN,
+               ALTHEON_MOOD_WORRIED, ALTHEON_MOOD_ANNOYED, ALTHEON_MOOD_PLAYFUL } altheon_mood_t;
+altheon_mood_t altheon_mood_read(const char *text);      // pure: one utterance -> mood
+void           altheon_persona_observe_user(const char *text);   // call with each transcript
+altheon_mood_t altheon_persona_mood(void);                // current mood (fades after 3 neutral turns)
+const char    *altheon_mood_name(altheon_mood_t m);
+
 // Returns the TTS language tag for the current language + persona combination.
 const char *altheon_persona_tts_tag(void);
 

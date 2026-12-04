@@ -285,3 +285,15 @@ go2rtc; see `services/vision-service/README.md`).
   household (primary or partner), never with children, guests or unknown voices,
   and the owner can switch it off ("Flirty mood" on the setup page). Tasteful,
   never sexual; it stops if the person doesn't play along.
+
+## Mood-aware characters (v6.3)
+
+- Each utterance is read for the user's mood (12 languages + emoji): joking,
+  down, worried, annoyed, playful, or neutral. It lasts 3 turns, then fades.
+- The mood goes into the prompt with how to respond (laugh along, gentle
+  sympathy, calm help...), and each character has its own temperament for faces:
+  Altheon's dry smirk, Buddy's easy laugh, Bob's understated wit, Faye's warmth,
+  Maya's concern, Cassie's gentle irony.
+- Safeguards on the panel: no smirk or flirt when the user is down, worried or
+  annoyed; no laughing when they're down or worried; at most one face every 12 s
+  (concern excepted); about one tagged reply in three.

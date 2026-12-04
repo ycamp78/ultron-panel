@@ -58,11 +58,20 @@
 #endif
 
 // ---- platform hooks (implement with your TTS / audio) -----------------------
+static int64_t now_ms(void);
 static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
     (void)ctx;
     altheon_emotion_t emo = altheon_emotion_take(text, &text);   // [laugh] / [sad] / [concerned] / [sarcastic]
     if (emo == ALTHEON_EMO_FLIRT && !altheon_persona_flirt_allowed()) emo = ALTHEON_EMO_NONE;   // adults of the house only
+    {   // never smirk at someone who is down, worried or annoyed; don't repeat faces too often
+        altheon_mood_t m = altheon_persona_mood();
+        if (emo == ALTHEON_EMO_SMIRK && (m == ALTHEON_MOOD_DOWN || m == ALTHEON_MOOD_WORRIED || m == ALTHEON_MOOD_ANNOYED)) emo = ALTHEON_EMO_NONE;
+        if (emo == ALTHEON_EMO_LAUGH && (m == ALTHEON_MOOD_DOWN || m == ALTHEON_MOOD_WORRIED)) emo = ALTHEON_EMO_NONE;
+        static int64_t last_face; int64_t t = now_ms();
+        if (emo && last_face && t - last_face < 12000 && emo != ALTHEON_EMO_WORRY) emo = ALTHEON_EMO_NONE;
+        if (emo) last_face = t;
+    }
     if (emo) altheon_avatar_react(emo);                           // the living face shows it
     if (!text || !*text) return;
     ESP_LOGI(TAG, "[TTS] %s", text);
@@ -103,6 +112,7 @@ static void on_transcript(const char *text, void *ctx){
         if (g) { ESP_LOGI(TAG, "language from words: %s", g); altheon_persona_on_detected_language(g); }
     }
     s_lang_heard = false;    // reset for the next utterance
+    altheon_persona_observe_user(text);   // their mood (joking, down, worried...) shapes the reply and the face
     altheon_agent_submit_utterance(text);
 }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).

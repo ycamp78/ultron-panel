@@ -55,12 +55,35 @@ int main(void){
   CHECK(altheon_persona_flirt_allowed() && strstr(altheon_persona_system_prompt(),"[flirty]"),"flirty offered with partner");
   CHECK(strlen(altheon_persona_system_prompt())<sizeof(P.prompt_buf)-1,"prompt with flirty fits buffer");
   altheon_persona_set_speaker("luca");
-  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"never flirty with a child");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty] (a") && strstr(altheon_persona_system_prompt(),"Do not use [flirty]"),"never flirty with a child");
   altheon_persona_set_speaker("stranger");
-  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"never flirty with a guest");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty] (a"),"never flirty with a guest");
   altheon_persona_set_speaker("giulia"); altheon_persona_set_flirt(false);
-  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty]"),"owner can turn flirty off");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty] (a"),"owner can turn flirty off");
   altheon_persona_set_flirt(true); altheon_persona_set_speaker("stranger");
+  // mood from the user's words, 12 languages
+  CHECK(altheon_mood_read("ahahah sei troppo forte")==ALTHEON_MOOD_JOKING,"mood: Italian laughter -> joking");
+  CHECK(altheon_mood_read("Haha that's hilarious \xf0\x9f\x98\x82")==ALTHEON_MOOD_JOKING,"mood: haha + emoji");
+  CHECK(altheon_mood_read("oggi sono stanco e triste")==ALTHEON_MOOD_DOWN,"mood: Italian sad/tired");
+  CHECK(altheon_mood_read("I'm worried about my mum")==ALTHEON_MOOD_WORRIED,"mood: worried");
+  CHECK(altheon_mood_read("haha but honestly I'm scared")==ALTHEON_MOOD_WORRIED,"mood: a worried joke is still a worry");
+  CHECK(altheon_mood_read("ich bin so w\xc3\xbctend")==ALTHEON_MOOD_ANNOYED,"mood: German angry");
+  CHECK(altheon_mood_read("\xe5\x93\x88\xe5\x93\x88")==ALTHEON_MOOD_JOKING,"mood: Chinese laughter");
+  CHECK(altheon_mood_read("\xec\x8a\xac\xed\x8d\xbc\xec\x9a\x94")==ALTHEON_MOOD_DOWN,"mood: Korean sad");
+  CHECK(altheon_mood_read("sei bellissima \xf0\x9f\x98\x98")==ALTHEON_MOOD_PLAYFUL,"mood: playful");
+  CHECK(altheon_mood_read("turn on the lights")==ALTHEON_MOOD_NEUTRAL && altheon_mood_read(NULL)==ALTHEON_MOOD_NEUTRAL,"mood: neutral");
+  altheon_persona_set_speaker("giulia");
+  altheon_persona_observe_user("oggi sono triste");
+  CHECK(altheon_persona_mood()==ALTHEON_MOOD_DOWN && strstr(altheon_persona_system_prompt(),"seem down"),"prompt carries the mood");
+  CHECK(!altheon_persona_flirt_allowed() && !strstr(altheon_persona_system_prompt(),"[flirty] (a"),"no flirting when they're down");
+  altheon_persona_observe_user("ok"); altheon_persona_observe_user("ok");
+  CHECK(altheon_persona_mood()==ALTHEON_MOOD_DOWN,"mood lasts a few turns");
+  altheon_persona_observe_user("ok");
+  CHECK(altheon_persona_mood()==ALTHEON_MOOD_NEUTRAL,"mood fades after 3 neutral turns");
+  for (int p=0;p<ALTHEON_PERSONA_MAX;p++){ altheon_persona_switch((altheon_persona_id_t)p);
+    CHECK(strstr(altheon_persona_system_prompt(),"Your faces:")!=NULL,"each character has its own temperament");
+    CHECK(strlen(altheon_persona_system_prompt())<sizeof(P.prompt_buf)-1,"prompt with temperament fits"); }
+  altheon_persona_switch(ALTHEON_PERSONA_ALTHEON); altheon_persona_set_speaker("stranger");
   // ── automatic language: understand any language, reply in it ──
   printf("-- automatic language --\n");
   altheon_persona_set_speaker("marco");

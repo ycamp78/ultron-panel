@@ -1,3 +1,4 @@
+#include <ctype.h>
 // altheon_persona.c — multi-persona, multi-language AI personality system.
 #include "altheon_persona.h"
 
@@ -111,6 +112,22 @@ static const char PROMPT_CASSIE[] =
     "You never boast. You simply know. When someone asks what will happen, "
     "you give the most probable path, stated as a near-certainty, caveated "
     "only where the data genuinely warrants it.";
+
+// How each character shows emotion (which faces, how often).
+static const char *TEMPERAMENT[ALTHEON_PERSONA_MAX] = {
+    [ALTHEON_PERSONA_ALTHEON] = "Your faces: [sarcastic] is your signature (a dry, knowing smirk); you [laugh] rarely and briefly, only at real wit; "
+                                "[concerned] for genuine risks; [sad] only for real loss; [flirty] cool and understated.",
+    [ALTHEON_PERSONA_BUDDY]   = "Your faces: you [laugh] easily and often when they joke; warm [sad] sympathy; big-brother [concerned]; "
+                                "almost never [sarcastic]; [flirty] goofy and harmless.",
+    [ALTHEON_PERSONA_BOB]     = "Your faces: a restrained, polite [laugh]; dry understated [sarcastic] wit is your trademark; prompt [concerned] about safety; "
+                                "dignified [sad] sympathy; [flirty] gallant and old-fashioned.",
+    [ALTHEON_PERSONA_FAYE]    = "Your faces: you [laugh] readily and warmly; gentle [sad]; protective [concerned]; light, affectionate [sarcastic] teasing; "
+                                "the most [flirty] of all when they invite it.",
+    [ALTHEON_PERSONA_MAYA]    = "Your faces: [concerned] is your most frequent (risks, plans); a brief [laugh]; crisp [sarcastic]; "
+                                "brief, practical [sad]; [flirty] confident and rare.",
+    [ALTHEON_PERSONA_CASSIE]  = "Your faces: a soft [laugh]; gentle irony as [sarcastic]; deep, calm [sad] empathy; [concerned] as quiet foresight; "
+                                "[flirty] mysterious.",
+};
 
 static const char *PERSONA_PROMPTS[ALTHEON_PERSONA_MAX] = {
     [ALTHEON_PERSONA_ALTHEON] = PROMPT_ALTHEON,
@@ -230,8 +247,10 @@ static struct {
     altheon_role_t   default_role;
     char active_name[32];
     char active_person_id[24];
-    char prompt_buf[2816];
+    char prompt_buf[3584];
     bool flirt_off;                    // owner turned the flirty face off
+    altheon_mood_t mood;               // the user's mood, from their words
+    int  mood_turns;                   // turns left before it fades
 } P;
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -560,10 +579,88 @@ const altheon_member_t *altheon_persona_member_at(int i) {
 
 // ── System prompt ─────────────────────────────────────────────────────────────
 
+// ── Mood ─────────────────────────────────────────────────────────────────────
+static int count_any(const char *lower, const char *const *words) {
+    int n = 0;
+    for (; *words; words++) if (strstr(lower, *words)) n++;
+    return n;
+}
+altheon_mood_t altheon_mood_read(const char *text) {
+    if (!text || !*text) return ALTHEON_MOOD_NEUTRAL;
+    char t[512]; size_t i = 0;
+    for (; text[i] && i < sizeof t - 1; i++) t[i] = (char)((unsigned char)text[i] < 128 ? tolower((unsigned char)text[i]) : text[i]);
+    t[i] = 0;
+    static const char *const JOKE[] = { "haha","ahah","hehe","hihi","lol","lmao","rofl","jaja","jeje","mdr","kkkk","xaxa",
+        "\xcf\x87\xce\xb1\xcf\x87\xce\xb1",            /* χαχα */
+        "\xd1\x85\xd0\xb0\xd1\x85\xd0\xb0",            /* хаха */
+        "\xe5\x93\x88\xe5\x93\x88",                    /* 哈哈 */
+        "\xe7\xac\x91",                                  /* 笑 */
+        "\xe3\x85\x8b\xe3\x85\x8b",                    /* ㅋㅋ */
+        "\xd9\x87\xd9\x87\xd9\x87",                    /* ههه */
+        "\xf0\x9f\x98\x82","\xf0\x9f\xa4\xa3","\xf0\x9f\x98\x86","\xf0\x9f\x98\x84",
+        "just kidding","sto scherzando","scherzo","je rigole","es broma","nur spa", NULL };
+    static const char *const DOWN[] = { "sad","tired","lonely","exhausted","i miss","crying","bad day","depressed","heartbroken",
+        "triste","stanco","stanca","solo ","sola ","mi manca","piango","giornata no","giornataccia",
+        "fatigu","seul","je pleure","cansad","me siento mal","echo de menos","traurig","m\xc3\xbcde","einsam","vermisse",
+        "\xce\xbb\xcf\x85\xcf\x80",                    /* λυπ */
+        "\xd8\xad\xd8\xb2\xd9\x8a\xd9\x86",            /* حزين */
+        "\xe9\x9a\xbe\xe8\xbf\x87","\xe7\xb4\xaf",  /* 难过 累 */
+        "\xe6\x82\xb2\xe3\x81\x97","\xe7\x96\xb2\xe3\x82\x8c",   /* 悲し 疲れ */
+        "\xd0\xb3\xd1\x80\xd1\x83\xd1\x81\xd1\x82","\xd1\x83\xd1\x81\xd1\x82\xd0\xb0\xd0\xbb",   /* груст устал */
+        "\xec\x8a\xac\xed\x8d\xbc","\xed\x94\xbc\xea\xb3\xa4",   /* 슬퍼 피곤 */
+        "\xf0\x9f\x98\xa2","\xf0\x9f\x98\xad","\xf0\x9f\x98\x9e", NULL };
+    static const char *const WORRY[] = { "worried","scared","afraid","anxious","stress","panic","nervous","what if","emergency",
+        "preoccupat","paura","ansia","agitat","inquiet","j'ai peur","angoiss","preocupad","miedo","nervios","angst","sorgen","besorgt",
+        "\xcf\x86\xce\xbf\xce\xb2",                    /* φοβ */
+        "\xd9\x82\xd9\x84\xd9\x82",                    /* قلق */
+        "\xe6\x8b\x85\xe5\xbf\x83","\xe5\xae\xb3\xe6\x80\x95",   /* 担心 害怕 */
+        "\xe5\xbf\x83\xe9\x85\x8d","\xe6\x80\x96",  /* 心配 怖 */
+        "\xd0\xb1\xd0\xbe\xd1\x8e\xd1\x81\xd1\x8c","\xd0\xb2\xd0\xbe\xd0\xbb\xd0\xbd\xd1\x83",   /* боюсь волну */
+        "\xea\xb1\xb1\xec\xa0\x95","\xeb\xac\xb4\xec\x84\x9c",   /* 걱정 무서 */
+        "\xf0\x9f\x98\xb0","\xf0\x9f\x98\xa8", NULL };
+    static const char *const ANNOYED[] = { "annoyed","angry","furious","pissed","fed up","stupid","shut up","for god's sake",
+        "arrabbiat","incazzat","che palle","basta!","stufo","stufa","en col\xc3\xa8re","ras le bol","enfadad","harto","harta",
+        "w\xc3\xbctend","genervt","\xd0\xb7\xd0\xbb\xd1\x8e\xd1\x81\xd1\x8c",   /* злюсь */
+        "\xe7\x94\x9f\xe6\xb0\x94","\xe3\x83\xa0\xe3\x82\xab",   /* 生气 ムカ */
+        "\xed\x99\x94\xeb\x82\x98", "\xf0\x9f\x98\xa0","\xf0\x9f\x98\xa1", NULL };   /* 화나 😠 😡 */
+    static const char *const PLAY[] = { "you're cute","you are cute","handsome","beautiful","gorgeous","charming","love you","miss you",
+        "sei carin","sei bell","tesoro","mi piaci","ti voglio bene","tu es mign","eres guap","du bist s\xc3\xbc\xc3\x9f",
+        "\xf0\x9f\x98\x98","\xf0\x9f\x98\x89","\xf0\x9f\x98\x8d","\xe2\x9d\xa4", NULL };
+    int s[6] = { 0, count_any(t, JOKE) * 2, count_any(t, DOWN) * 2, count_any(t, WORRY) * 2, count_any(t, ANNOYED) * 2, count_any(t, PLAY) * 2 };
+    // ties: the serious moods win (a worried joke is still a worry)
+    static const altheon_mood_t order[] = { ALTHEON_MOOD_WORRIED, ALTHEON_MOOD_DOWN, ALTHEON_MOOD_ANNOYED, ALTHEON_MOOD_JOKING, ALTHEON_MOOD_PLAYFUL };
+    altheon_mood_t best = ALTHEON_MOOD_NEUTRAL; int bs = 0;
+    for (int k = 0; k < 5; k++) if (s[order[k]] > bs) { bs = s[order[k]]; best = order[k]; }
+    return best;
+}
+const char *altheon_mood_name(altheon_mood_t m) {
+    static const char *N[] = { "neutral", "joking", "down", "worried", "annoyed", "playful" };
+    return (m >= 0 && m <= ALTHEON_MOOD_PLAYFUL) ? N[m] : "neutral";
+}
+void altheon_persona_observe_user(const char *text) {
+    altheon_mood_t m = altheon_mood_read(text);
+    if (m != ALTHEON_MOOD_NEUTRAL) { P.mood = m; P.mood_turns = 3; }
+    else if (P.mood_turns > 0 && --P.mood_turns == 0) P.mood = ALTHEON_MOOD_NEUTRAL;
+}
+altheon_mood_t altheon_persona_mood(void) { return P.mood; }
+
+static const char *mood_hint(altheon_mood_t m) {
+    switch (m) {
+    case ALTHEON_MOOD_JOKING:  return "They are joking and in a good mood: laugh with them or banter back, in your own way.";
+    case ALTHEON_MOOD_DOWN:    return "They seem down or tired: be gentle and warm; [sad] sympathy fits; no sarcasm, no flirting, no jokes at their expense.";
+    case ALTHEON_MOOD_WORRIED: return "They seem worried or stressed: be calm, clear and helpful; [concerned] fits; no jokes, no sarcasm, no flirting.";
+    case ALTHEON_MOOD_ANNOYED: return "They seem annoyed: stay calm, brief and useful; no sarcasm, no flirting; don't take it personally.";
+    case ALTHEON_MOOD_PLAYFUL: return "They are being playful and affectionate: light, playful banter fits.";
+    default:                   return "Their mood seems neutral: answer naturally; most replies need no face tag.";
+    }
+}
+
 void altheon_persona_set_flirt(bool on) { P.flirt_off = !on; }
 bool altheon_persona_flirt_allowed(void) {
-    // only with a recognised adult of the household, never with children, guests or unknown voices
-    return !P.flirt_off && (P.active_role == ALTHEON_ROLE_PRIMARY || P.active_role == ALTHEON_ROLE_PARTNER);
+    // only with a recognised adult of the household, never with children, guests or unknown
+    // voices, and never when they are down, worried or annoyed
+    return !P.flirt_off && (P.active_role == ALTHEON_ROLE_PRIMARY || P.active_role == ALTHEON_ROLE_PARTNER)
+        && P.mood != ALTHEON_MOOD_DOWN && P.mood != ALTHEON_MOOD_WORRIED && P.mood != ALTHEON_MOOD_ANNOYED;
 }
 
 const char *altheon_persona_system_prompt(void) {
@@ -587,11 +684,15 @@ const char *altheon_persona_system_prompt(void) {
              "Face: when an emotion truly fits, start the reply with ONE tag, which is not spoken: "
              "[laugh] (something funny), [sad] (bad news, sympathy), [concerned] (a worry or a risk), "
              "[sarcastic] (playful irony, only in light banter, never about safety or feelings)%s. "
-             "Otherwise no tag. Never put a tag anywhere else.",
+             "Otherwise no tag. Never put a tag anywhere else. Use a tag in at most about one reply in three.\n"
+             "%s%s\nThe user's mood, read from their words: %s %s",
              base, speaker, role, lang,
              altheon_persona_flirt_allowed()
                ? ", [flirty] (a charming, teasing, playful compliment in light banter with this adult; "
-                 "tasteful, never sexual, never pushy, and stop if they don't play along)" : "");
+                 "tasteful, never sexual, never pushy, and stop if they don't play along)" : "",
+             TEMPERAMENT[P.active_persona],
+             altheon_persona_flirt_allowed() ? "" : " Do not use [flirty] in this conversation.",
+             altheon_mood_name(P.mood), mood_hint(P.mood));
     return P.prompt_buf;
 }
 
