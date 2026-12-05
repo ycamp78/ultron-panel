@@ -24,6 +24,8 @@
   #face video.on{opacity:1}
   #lips{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;display:none;animation:breathe 4s ease-in-out infinite}
   #lips.on{display:block}
+  #simv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:3;opacity:0;transition:opacity .35s;pointer-events:none}
+  #simv.on{opacity:1}
   @keyframes breathe{50%{transform:scale(1.012) translateY(-.3%)}}
   #name{position:fixed;left:0;right:0;top:calc(44% + min(31vh,26vw) + 3.5vh);text-align:center;font-weight:700;letter-spacing:.35em;font-size:3.2vh;color:#e8d9a8}
   #sub{position:fixed;left:8vw;right:8vw;bottom:7vh;text-align:center;font-size:4.2vh;line-height:1.35;text-shadow:0 2px 12px #000;min-height:12vh}
@@ -167,7 +169,8 @@
 </head>
 <body>
 <div id="bg"></div>
-<div id="face"><img id="lips" alt=""></div>
+<div id="face"><img id="lips" alt=""><video id="simv" autoplay playsinline muted></video></div>
+<audio id="sima" autoplay></audio>
 <div id="name"></div>
 <div id="sub"></div>
 <div id="duoL" class="duo"></div><div id="duoR" class="duo"></div>
@@ -278,17 +281,85 @@ function say(ev){
     const v = vid(emo);
     if (v) { show(emo); v.onended = () => { if (cur === v) (talking ? talk() : (ev.audio ? null : done())); }; }
   }
-  if (ev.audio && unlocked) {
+  if (ev.audio && unlocked && SIMLI_ON && SIM.faces[ev.persona] && !ev.duet) {   // live face: Simli moves the whole face with the voice
+    talking = true;
+    simliSay(ev).then(ok => {
+      if (!ok) return playLocal();
+      const t = setInterval(() => { if (performance.now() > SIM.until) { clearInterval(t); done(); } }, 150);
+    });
+    return;
+  }
+  if (ev.audio && unlocked) playLocal();
+  else {                                // the panel speaks: just move the lips for about as long
+    if (!emo || !vid(emo)) talk(); else talking = true;
+    setTimeout(done, Math.min(20000, 900 + (ev.text || "").length * 60));
+  }
+  function playLocal(){
     audio.pause();
     audio.onplaying = () => { if (!emo || !vid(emo)) talk(); else talking = true; };   // "playing": fires even if the element was already un-paused
     audio.onended = done; audio.onerror = done;
     audio.src = ev.audio;
     audio.play().catch(e => { if (e.name !== "AbortError") done(); });
-  } else {                                // the panel speaks: just move the lips for about as long
-    if (!emo || !vid(emo)) talk(); else talking = true;
-    setTimeout(done, Math.min(20000, 900 + (ev.text || "").length * 60));
   }
 }
+
+// ── Live faces (Simli): the character's whole face is rendered live from its voice ──
+let SIMLI_ON = false;
+const SIM = {faces: {}, client: null, who: null, starting: null, startWho: null, last: 0, until: 0, mod: null};
+const simv = document.getElementById("simv"), sima = document.getElementById("sima");
+async function simliRefresh(){ try { SIM.faces = await (await fetch(q("/stage/simli-faces"))).json(); } catch (e) {} }
+async function simliSession(w){
+  if (SIM.client && SIM.who === w) return SIM.client;
+  if (SIM.starting && SIM.startWho === w) return SIM.starting;
+  await simliStop();
+  SIM.startWho = w;
+  SIM.starting = (async () => {
+    if (!SIM.mod) {
+      try { SIM.mod = await import("https://esm.sh/simli-client@3.2.0"); }
+      catch (e) { SIM.mod = await import("https://cdn.jsdelivr.net/npm/simli-client@3.2.0/+esm"); }
+    }
+    const r = await fetch(q("/stage/simli") + "&persona=" + w, {method: "POST"});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.session_token) throw new Error(j.error || ("token " + r.status));
+    const c = new SIM.mod.SimliClient(j.session_token, simv, sima, null, SIM.mod.LogLevel.ERROR);
+    c.on("stop", () => { if (SIM.client === c) { SIM.client = null; SIM.who = null; simv.classList.remove("on"); } });
+    c.on("error", d => console.warn("Simli", d));
+    await c.start();                                     // resolves when the first frame is on screen
+    SIM.client = c; SIM.who = w; SIM.last = performance.now();
+    return c;
+  })();
+  try { return await SIM.starting; } finally { SIM.starting = null; }
+}
+async function simliStop(){
+  const c = SIM.client; SIM.client = null; SIM.who = null; simv.classList.remove("on");
+  if (c) { try { await c.stop(); } catch (e) {} }
+}
+function wavPcm(buf){                                    // our clips are 16 kHz mono PCM16 WAV: Simli wants the raw samples
+  const dv = new DataView(buf); let p = 12;
+  while (p + 8 <= dv.byteLength) {
+    const id = String.fromCharCode(dv.getUint8(p), dv.getUint8(p + 1), dv.getUint8(p + 2), dv.getUint8(p + 3)), sz = dv.getUint32(p + 4, true);
+    if (id === "data") return new Uint8Array(buf, p + 8, Math.min(sz, dv.byteLength - p - 8));
+    p += 8 + sz + (sz & 1);
+  }
+  return new Uint8Array(buf, 44);
+}
+async function simliSay(ev){
+  try {
+    const [c, wav] = await Promise.all([simliSession(ev.persona), fetch(ev.audio).then(r => r.arrayBuffer())]);
+    const pcm = wavPcm(wav);
+    simv.classList.add("on");
+    for (let i = 0; i < pcm.length; i += 6000) c.sendAudioData(pcm.slice(i, i + 6000));
+    SIM.last = performance.now();
+    SIM.until = performance.now() + pcm.length / 32 + 700;   // 16 kHz x 2 bytes = 32 bytes per ms
+    return true;
+  } catch (e) {
+    console.warn("Simli", e);
+    const you = document.getElementById("you"); if (you) { you.textContent = "⚠ Live face: " + (e.message || e); you.classList.add("warn"); }
+    return false;
+  }
+}
+setInterval(() => { if (SIM.client && !talking && performance.now() - SIM.last > 30000) simliStop(); }, 5000);   // save the minutes
+addEventListener("pagehide", () => { if (SIM.client) SIM.client.stop(); });
 function connect(){
   const es = new EventSource(q("/stage/events"));
   es.onopen = () => { document.getElementById("dot").classList.remove("off"); document.body.classList.add("online"); };
@@ -312,6 +383,7 @@ function connect(){
         const warn = (ev.text || "").startsWith("⚠"); you.classList.toggle("warn", warn);
         you.textContent = warn ? ev.text : "You: " + ev.text;
         if (!warn) document.body.classList.add("thinking");
+        if (!warn && SIMLI_ON && SIM.faces[who]) simliSession(who).catch(() => {});   // warm up the live face while it thinks
         clearTimeout(you.t); you.t = setTimeout(() => you.textContent = "", warn ? 15000 : 6000); }
       else if (ev.type === "music") { radio.src = ev.url; radio.volume = .6; radio.play().catch(()=>{}); you.textContent = "♪ " + (ev.name || ""); }
       else if (ev.type === "music_stop") { radio.pause(); radio.removeAttribute("src"); }
@@ -436,6 +508,7 @@ const DESK = P.get("desk") === "1", you = document.getElementById("you"), radio 
 if (DESK) {
   document.body.classList.add("desk", "cantalk");
   document.getElementById("deskbar").prepend(document.getElementById("mic"));
+  SIMLI_ON = true; simliRefresh(); setInterval(simliRefresh, 5 * 60 * 1000);
   document.getElementById("tap").textContent = (matchMedia("(max-width: 700px)").matches ? "Tap" : "Click") + " anywhere to start Altheon";
   const box = document.getElementById("say");
   box.addEventListener("keydown", e => {

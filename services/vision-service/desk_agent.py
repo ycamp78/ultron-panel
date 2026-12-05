@@ -682,8 +682,8 @@ TOOLS = [
 
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
-SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"voice_{w}" for w in WHO)
+SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -703,6 +703,8 @@ def save_settings(path, form, agent=None):
     d = load_settings(path)
     for k in SETTING_KEYS + SETTING_FIELDS:
         v = (form.get(k) or "").strip()
+        if k.startswith("simli_face_") and v:
+            d[k.replace("simli_face_", "simli_state_")] = "manual"      # an avatar id pasted from the Simli dashboard
         if k.startswith("voice_") and v == "auto":
             d.pop(k, None)
             continue
@@ -754,7 +756,7 @@ def qr_svg(text):
         return ""
 
 
-def setup_page(d, stage_link, phone_link=""):
+def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
     def has(k):
         return "saved ✓ (leave empty to keep)" if d.get(k) else ""
     opts = "".join(f'<option value="{c}"{" selected" if d.get("character", "altheon") == c else ""}>{c.title()}</option>' for c in WHO)
@@ -773,6 +775,17 @@ def setup_page(d, stage_link, phone_link=""):
         return f'<label>{w.title()}</label><select name=voice_{w}>{o}</select>'
     voice_rows = "".join(vrow(w) for w in WHO)
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+    names = {"completed": "ready ✓", "building": "being built (about 4 hours)", "failed": "failed", "manual": "set by hand ✓", "": "not built"}
+    simli_rows = ""
+    if d.get("SIMLI_API_KEY") or os.environ.get("SIMLI_API_KEY"):
+        st = simli_status or {}
+        simli_rows = "<p>" + " · ".join(f"<b>{w.title()}</b>: {names.get((st.get(w) or {}).get('state', ''), '?')}" for w in WHO) + "</p>"
+        if simli_msg:
+            simli_rows += f"<p><small>{esc(simli_msg)}</small></p>"
+        simli_rows += ('<button formaction="/desk/simli/build" formmethod="post" type="submit">Build the avatars</button>'
+                       '<details><summary><small>Already made avatars on app.simli.com? Paste their face IDs</small></summary>' +
+                       "".join(f'<label>{w.title()}</label><input name=simli_face_{w} value="{esc(d.get("simli_face_" + w, ""))}">' for w in WHO) +
+                       "</details>")
     return f"""<!doctype html><meta charset=utf-8><title>Altheon setup</title>
 <style>body{{font:16px system-ui;background:#0b0f17;color:#e8eefc;max-width:620px;margin:30px auto;padding:0 16px}}
 label{{display:block;margin:14px 0 4px;font-weight:600}}input,select{{width:100%;padding:10px;border-radius:8px;border:1px solid #334;background:#121a28;color:#fff}}
@@ -792,6 +805,10 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <label>When you switch character</label><select name=handoff>
 <option value="joke"{" selected" if d.get("handoff", "joke") == "joke" else ""}>The old one makes a joke and leaves</option>
 <option value="plain"{" selected" if d.get("handoff") == "plain" else ""}>Just switch</option></select>
+<h2>Live faces (Simli)</h2>
+<p><small>The most realistic option: the whole face moves with the voice, live. Free plan: 50 minutes a month. Create an account at app.simli.com, copy the API key here, Save, then press "Build the avatars" (Simli takes about 4 hours).</small></p>
+<label>Simli API key</label><input name=SIMLI_API_KEY type=password placeholder="{has('SIMLI_API_KEY')}">
+{simli_rows}
 <h2>Voices</h2><p><small>Each character's voice from your ElevenLabs account. "Automatic" = the same choice as the panel (it follows the language you speak).</small></p>
 {voice_rows}
 <h2>TV Cube / projector</h2>

@@ -246,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
     desk = None                        # desk_agent.DeskAgent when running as the PC app (Altheon for Windows)
     desk_settings: str = ""
     phone_link: str = ""               # https link for phones (Tailscale), set by the Windows launcher
+    simli = None                       # simli.FaceBuilder: live talking faces
+    simli_last = 0.0
 
     def _stage_ok(self, q):
         k = q.get("k", [""])[0]
@@ -364,6 +366,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"error": "not found"})
 
+    def _desk_simli_build(self):
+        relayed = any(self.headers.get(h) for h in ("X-Forwarded-For", "Tailscale-User-Login", "Forwarded", "X-Real-IP"))
+        if Handler.desk is None or Handler.simli is None or self.client_address[0] not in ("127.0.0.1", "::1") or relayed:
+            return self._json(404, {"error": "not found"})
+        import desk_agent
+        from urllib.parse import parse_qs
+        n = min(int(self.headers.get("Content-Length", 0)), 20000)
+        form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
+        desk_agent.save_settings(Handler.desk_settings, form, Handler.desk)      # the same form: keep what was typed
+        if os.environ.get("SIMLI_API_KEY"):
+            Handler.simli.message = "Started: the avatars are being sent to Simli." if Handler.simli.start() else "Already working on it."
+        else:
+            Handler.simli.message = "Paste the Simli API key first."
+        self.send_response(303)
+        self.send_header("Location", "/desk/setup")
+        self.end_headers()
+
     def _desk_setup(self, post):
         """First-run page of the PC app: only from this computer itself."""
         import desk_agent
@@ -380,7 +399,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         d = desk_agent.load_settings(Handler.desk_settings)
-        data = desk_agent.setup_page(d, self.stage_url(), Handler.phone_link).encode()
+        sb = Handler.simli
+        data = desk_agent.setup_page(d, self.stage_url(), Handler.phone_link,
+                                     sb.status() if sb else None, sb.message if sb else "").encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -401,6 +422,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if route == "/stage/simli-faces":
+            import simli
+            faces = Handler.simli.ready_faces() if (Handler.simli and simli.key()) else {}
+            return self._json(200, {w: True for w in faces})
         if route == "/stage/manifest.json":
             # makes the stage installable as a phone/PC app ("Add to Home screen")
             start = f"/stage?k={Handler.stage_key}&desk=1"      # phones get the phone layout by screen size
@@ -497,6 +522,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self._json(400, {"error": "bad answer"})
             return self._json(200, {"ok": True})
+        if Handler.desk is not None and route == "/stage/simli":
+            # a short-lived token for one live-face session (the Simli key never leaves this computer)
+            import simli
+            faces = Handler.simli.ready_faces() if Handler.simli else {}
+            face = faces.get((q.get("persona", [""])[0] or "").lower())
+            if not face or not simli.key():
+                return self._json(404, {"error": "no live face for this character"})
+            if time.time() - Handler.simli_last < 2:
+                return self._json(429, {"error": "slow down"})
+            Handler.simli_last = time.time()
+            try:
+                return self._json(200, {"session_token": simli.session_token(face)})
+            except Exception as e:
+                why = simli.explain(e)
+                Handler.stage_bus.push({"type": "heard", "text": "⚠ " + why})
+                return self._json(502, {"error": why})
         if Handler.desk is not None and route == "/stage/type":
             # typed in the app window
             try:
@@ -516,7 +557,9 @@ class Handler(BaseHTTPRequestHandler):
         from urllib.parse import urlparse as _up, parse_qs as _pq
         if _up(self.path).path == "/desk/setup":
             return self._desk_setup(True)
-        if _up(self.path).path in ("/stage/hear", "/stage/answer", "/stage/type", "/stage/see"):
+        if _up(self.path).path == "/desk/simli/build":
+            return self._desk_simli_build()
+        if _up(self.path).path in ("/stage/hear", "/stage/answer", "/stage/type", "/stage/see", "/stage/simli"):
             return self._stage_post(_up(self.path).path, _pq(_up(self.path).query))
         if not self._auth():
             return self._json(401, {"error": "unauthorized"})
@@ -694,6 +737,10 @@ def main():
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
         Handler.desk.voice_choice = desk_agent.voice_choices(s)
         Handler.desk.tv_ip = s.get("tv_ip", "")
+        import simli as _simli
+        Handler.simli = _simli.FaceBuilder(stage.MEDIA, Handler.desk_settings, desk_agent.WHO)
+        if any(v["state"] == "building" for v in Handler.simli.status().values()) and _simli.key():
+            Handler.simli.start()       # keep watching builds started before a restart
         Handler.desk.handoff_jokes = s.get("handoff", "joke") != "plain"
         if desk_agent.public_url(s) and Handler.doorstep:
             Handler.doorstep.public = desk_agent.public_url(s)

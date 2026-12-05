@@ -154,6 +154,33 @@ check(r.get("dev") == "192.168.1.40" and r["url"].startswith("http://192.168.1.2
 dsp.speech_error = ""
 check(ds.lang_code("english") == "en" and ds.lang_code("ita") == "it" and ds.el_reason(401, "") .startswith("ElevenLabs refuses"), "language names and voice errors")
 
+# live faces (Simli): portraits -> avatars, token only for ready faces, key never sent to the page
+import simli, stage as _stg
+os.environ["SIMLI_API_KEY"] = "sk-simli"
+vs.Handler.simli = simli.FaceBuilder(_stg.MEDIA, vs.Handler.desk_settings, da.WHO)
+calls = []
+def fake_req(method, path, body=None, headers=None, timeout=60):
+    calls.append((method, path))
+    if path == "/faces/trinity/preprocess": return 200, {"target-ratio": "0.75"}, b"PNG"
+    if path.startswith("/faces/trinity?face_name="): return 200, {}, json.dumps({"face_id": "f-" + path.split("_")[-1]}).encode()
+    if path.startswith("/faces/trinity/generation_status"): return 200, {}, b'{"status":"completed"}'
+    if path == "/compose/token": return 200, {}, json.dumps({"session_token": "tok-" + json.loads(body)["faceId"]}).encode()
+    raise AssertionError(path)
+simli._req = fake_req
+_sleep = simli.time.sleep; simli.time.sleep = lambda s: None
+vs.Handler.simli._run()
+simli.time.sleep = _sleep
+check(set(vs.Handler.simli.ready_faces()) == set(da.WHO) and sum(1 for c in calls if c[1].startswith("/faces/trinity?")) == 6, "six avatars built from the portraits")
+st, faces = req(f"/stage/simli-faces?k={k}"); faces = json.loads(faces)
+check(faces.get("faye") is True and "f-faye" not in json.dumps(faces), "page learns which faces are ready (no ids, no key)")
+st, tok = req(f"/stage/simli?k={k}&persona=faye", data=b"", method="POST")
+check(st == 200 and json.loads(tok)["session_token"] == "tok-f-faye", "session token for Faye's live face")
+check(req(f"/stage/simli?persona=faye", data=b"", method="POST")[0] == 403, "token needs the stage key")
+time.sleep(2.1)
+check(req(f"/stage/simli?k={k}&persona=nobody", data=b"", method="POST")[0] == 404, "unknown character: no token")
+st, page = req("/desk/setup"); check(b"Live faces (Simli)" in page and b"ready" in page and b"sk-simli" not in page, "setup shows avatar status, never the key")
+os.environ.pop("SIMLI_API_KEY")
+
 # brain: Groq (free) first, model picked from what the account has, gpt-oss thinks "low"
 import brain, io, urllib.error
 for k in ("OPENAI_API_KEY",): os.environ.pop(k, None)
