@@ -224,6 +224,7 @@ class DeskAgent:
         self.voice_choice = {}             # voices picked on the setup page
         self.voice_warned = ""
         self.tv_ip = ""
+        self.handoff_jokes = True          # the old character jokes and leaves when you switch
         self.eye, self.eye_at = None, 0.0  # latest picture from the PC's webcam
         self.last_greet = 0.0
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -346,7 +347,7 @@ class DeskAgent:
             # "Faye, ..." / "switch to Faye": the named character answers
             first = re.match(r"^\s*(?:hey\s+|ciao\s+|ok\s+)?(altheon|buddy|bob|faye|maya|cassie)\b", text, re.I)
             if first and first.group(1).lower() != self.who and not re.search(r"agree|d'accordo|ask|chiedi|discuss", text, re.I):
-                self.who = first.group(1).lower(); self.push({"type": "persona", "persona": self.who})
+                self.handoff(first.group(1).lower(), text)
             self.history.append({"role": "user", "content": text})
             self.history = self.history[-16:]
             msgs = [{"role": "system", "content": self.system_prompt()}] + self.history
@@ -379,8 +380,37 @@ class DeskAgent:
     def t_switch_character(self, character):
         c = character.lower()
         if c not in WHO: return {"error": "unknown character"}
-        self.who = c; self.push({"type": "persona", "persona": c})
-        return {"now_speaking": self.chars[c]["name"], "note": "the next reply is in their voice"}
+        if c != self.who:
+            self.handoff(c)
+        return {"now_speaking": self.chars[c]["name"], "note": "the previous character already said goodbye and left; the next reply is in the new voice"}
+
+    def handoff(self, new, said=""):
+        """Switching character: the new one comes in, the old one makes one parting joke in their own voice, then leaves."""
+        old = self.who
+        self.who = new
+        quip = ""
+        if self.handoff_jokes:
+            tone = ("The user seems down or worried: no joke, just one warm, kind goodbye line."
+                    if self.mood in ("down", "worried", "annoyed") else
+                    f"Make ONE short, playful parting joke in your own style, to the user or teasing {self.chars[new]['name']} kindly.")
+            lang = LANG_NAMES.get(self.reply_lang or self.lang, "English")
+            try:
+                quip = self.complete([{"role": "system", "content": self.chars[old]["prompt"] + "\n\n" + self.chars[old].get("temperament", "")},
+                                      {"role": "user", "content": f"The user just switched from you to {self.chars[new]['name']}"
+                                       + (f" (they said: \"{said[:200]}\")" if said else "") +
+                                       f". {tone} Max 15 words, in {lang}, spoken, no emojis, no tags. Then you leave the screen."}],
+                                     max_tokens=80).get("content") or ""
+            except Exception as e:
+                print("[desk] handoff joke skipped:", e)
+            quip = re.sub(r"^\s*\[[a-z]+\]\s*", "", quip).strip().strip('"')
+        if quip:
+            self.duet = {"host": old, "guest": new}          # both on screen: the old one (left) talks to the new one
+            self.say(("[laugh] " if self.mood not in ("down", "worried", "annoyed") else "") + quip, who=old)
+            self.push({"type": "duet_exit", "leaving": old, "next": new})
+            time.sleep(0.8)
+            self.duet = None
+        else:
+            self.push({"type": "persona", "persona": new})
 
     def _guest(self, guest, ask):
         recent = "\n".join(f"{m['role']}: {m['content']}" for m in self.history[-8:] if m.get("content"))
@@ -653,7 +683,7 @@ TOOLS = [
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
 SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip") + tuple(f"voice_{w}" for w in WHO)
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"voice_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -699,6 +729,7 @@ def save_settings(path, form, agent=None):
         if public_url(d) and agent.H.doorstep:
             agent.H.doorstep.public = public_url(d)
         agent.tv_ip = d.get("tv_ip", "")
+        agent.handoff_jokes = d.get("handoff", "joke") != "plain"
         agent.voice_warned = ""
     return d
 
@@ -758,6 +789,9 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <label>Your name</label><input name=owner_name value="{esc(d.get('owner_name'))}">
 <label>Your city (weather)</label><input name=home_city value="{esc(d.get('home_city'))}">
 <label>Who greets you</label><select name=character>{opts}</select>
+<label>When you switch character</label><select name=handoff>
+<option value="joke"{" selected" if d.get("handoff", "joke") == "joke" else ""}>The old one makes a joke and leaves</option>
+<option value="plain"{" selected" if d.get("handoff") == "plain" else ""}>Just switch</option></select>
 <h2>Voices</h2><p><small>Each character's voice from your ElevenLabs account. "Automatic" = the same choice as the panel (it follows the language you speak).</small></p>
 {voice_rows}
 <h2>TV Cube / projector</h2>

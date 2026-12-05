@@ -57,6 +57,8 @@
   .duo video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .duo.speak{box-shadow:0 0 0 .7vh rgba(201,162,39,.75),0 0 8vh rgba(201,162,39,.35)}
   #duoL{left:28%} #duoR{left:72%}
+  .duo.leaving{opacity:0;transform:translate(-50%,-50%) translateX(-8vw) scale(.8);transition:opacity .7s,transform .7s}
+  .duoName.leaving{opacity:0;transition:opacity .5s}
   .duoName{position:fixed;top:calc(40% + min(27vh,20vw) + 2.5vh);width:40vw;text-align:center;font-weight:700;letter-spacing:.3em;font-size:2.8vh;color:#e8d9a8;transform:translateX(-50%);display:none}
   #duoNL{left:28%} #duoNR{left:72%}
   body.duet .duo, body.duet .duoName{display:block}
@@ -280,6 +282,11 @@ function connect(){
       else if (ev.type === "lesson_end") endLesson();
       else if (ev.type === "clear") { endLesson(); setDuet(null); sub.textContent = ""; }
       else if (ev.type === "duet_end") setDuet(null);
+      else if (ev.type === "duet_exit") {          // the old character leaves; the new one takes the middle
+        const L = document.getElementById("duoL"), NL = document.getElementById("duoNL");
+        L.classList.add("leaving"); NL.classList.add("leaving");
+        setTimeout(() => { L.classList.remove("leaving"); NL.classList.remove("leaving"); setDuet(null); if (ev.next) setWho(ev.next); }, 750);
+      }
       else if (ev.type === "heard") {
         const warn = (ev.text || "").startsWith("⚠"); you.classList.toggle("warn", warn);
         you.textContent = warn ? ev.text : "You: " + ev.text;

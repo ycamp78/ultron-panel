@@ -694,6 +694,7 @@ def main():
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
         Handler.desk.voice_choice = desk_agent.voice_choices(s)
         Handler.desk.tv_ip = s.get("tv_ip", "")
+        Handler.desk.handoff_jokes = s.get("handoff", "joke") != "plain"
         if desk_agent.public_url(s) and Handler.doorstep:
             Handler.doorstep.public = desk_agent.public_url(s)
         base = os.environ.get("ALTHEON_PHONE_BASE", "")

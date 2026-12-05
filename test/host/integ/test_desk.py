@@ -86,6 +86,20 @@ req(f"/stage/type?k={k}", data=json.dumps({"text": "Buddy, do you agree?"}).enco
 ev = events(4)
 check(any(e["type"] == "say" and e["persona"] == "buddy" and e.get("duet") == {"host": "faye", "guest": "buddy"} for e in ev), "Buddy joins face to face")
 
+# switching: the new one comes in, the old one jokes in its own voice and leaves
+agent.who = "buddy"; agent.mood = "neutral"; said.clear()
+req(f"/stage/type?k={k}", data=json.dumps({"text": "Faye, tell me something"}).encode(), method="POST")
+ev = events(5)
+quip = [e for e in ev if e["type"] == "say" and e["persona"] == "buddy"]
+check(quip and quip[0].get("duet") == {"host": "buddy", "guest": "faye"}, "old character jokes, both on screen")
+check(any(e["type"] == "duet_exit" and e["leaving"] == "buddy" and e["next"] == "faye" for e in ev), "old character leaves")
+check(any(e["type"] == "say" and e["persona"] == "faye" and not e.get("duet") for e in ev) and agent.who == "faye", "new character answers alone")
+req("/desk/setup", data=b"handoff=plain", method="POST"); agent.who = "buddy"
+req(f"/stage/type?k={k}", data=json.dumps({"text": "Faye, again"}).encode(), method="POST")
+ev = events(3)
+check(not any(e["type"] == "duet_exit" for e in ev) and any(e["type"] == "persona" and e["persona"] == "faye" for e in ev), "'just switch' option")
+req("/desk/setup", data=b"handoff=joke", method="POST")
+
 # hands-free: only when a name is said (or a follow-up)
 heard = []
 orig = agent.handle; agent.handle = lambda t, silent_user=False: heard.append(t)
