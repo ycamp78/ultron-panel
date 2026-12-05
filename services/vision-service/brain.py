@@ -25,6 +25,16 @@ PROVIDERS = {
                "vision": ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"], "vision_hint": ("flash",)},
 }
 ORDER = ("groq", "openai", "gemini")
+
+
+def install_user_agent():
+    """Some AI services sit behind Cloudflare, which refuses Python's default "Python-urllib" (403, error 1010)."""
+    o = urllib.request.build_opener()
+    o.addheaders = [("User-Agent", "Altheon/6.6 (+https://github.com/ycamp78/ultron-panel)")]
+    urllib.request.install_opener(o)
+
+
+install_user_agent()
 _cache, _lock = {}, threading.Lock()
 
 
@@ -41,7 +51,8 @@ def provider():
 def _http(url, body=None, key="", timeout=60):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET",
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          "User-Agent": "Altheon/6.6 (+https://github.com/ycamp78/ultron-panel)"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"{}")
 

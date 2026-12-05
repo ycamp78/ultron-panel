@@ -99,7 +99,7 @@ class ClipStore:
 
 
 def _http(url, data=None, headers=None, timeout=30):
-    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "Altheon/6.6", **(headers or {})}, method="POST" if data is not None else "GET")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 

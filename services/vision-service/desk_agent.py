@@ -60,12 +60,14 @@ def explain_error(e, lang="en"):
         who, prov = "OpenAI", "openai"
     code, msg, kind = getattr(e, "code", None), "", ""
     if isinstance(e, urllib.error.HTTPError):
+        raw = b""
         try:
-            err = json.loads(e.read() or b"{}")
+            raw = e.read() or b"{}"
+            err = json.loads(raw)
             err = (err[0] if isinstance(err, list) else err).get("error", {}) or {}
             msg, kind = (err.get("message") or "")[:200], str(err.get("code") or err.get("type") or err.get("status") or "")
         except Exception:
-            pass
+            msg = raw.decode("utf-8", "replace")[:120].strip()
     it = (lang or "").startswith("it")
     T = lambda i, en: i if it else en
     setup = "localhost:8099/desk/setup"
@@ -94,7 +96,7 @@ def explain_error(e, lang="en"):
 
 def http_json(url, body=None, headers=None, timeout=60):
     data = json.dumps(body).encode() if body is not None else None
-    h = {"Content-Type": "application/json", **(headers or {})}
+    h = {"Content-Type": "application/json", "User-Agent": "Altheon/6.6", **(headers or {})}
     req = urllib.request.Request(url, data=data, headers=h, method="POST" if data is not None else "GET")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"{}")
