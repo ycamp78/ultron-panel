@@ -19,5 +19,7 @@ Terminal=false
 Categories=Utility;
 DESK
 echo "== Done. Altheon is starting; next time open it from the launcher (Linux apps -> Altheon) =="
-nohup python3 "$dest/altheon_windows.py" >/dev/null 2>&1 &
+pkill -f altheon_windows.py || true; sleep 1
+mkdir -p "$HOME/.config/Altheon"
+nohup python3 "$dest/altheon_windows.py" >> "$HOME/.config/Altheon/altheon.log" 2>&1 &
 sleep 4

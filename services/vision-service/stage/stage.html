@@ -25,6 +25,7 @@
   #name{position:fixed;left:0;right:0;top:calc(44% + min(31vh,26vw) + 3.5vh);text-align:center;font-weight:700;letter-spacing:.35em;font-size:3.2vh;color:#e8d9a8}
   #sub{position:fixed;left:8vw;right:8vw;bottom:7vh;text-align:center;font-size:4.2vh;line-height:1.35;text-shadow:0 2px 12px #000;min-height:12vh}
   #tap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:3vh;color:#9aa4b0;background:rgba(7,9,12,.75);cursor:pointer}
+  #tap[hidden]{display:none}
   #dot{position:fixed;right:2vh;bottom:2vh;width:1.2vh;height:1.2vh;border-radius:50%;background:#3a3}
   #dot.off{background:#a33}
   /* lessons: the face moves left, the slide sits on the right */
@@ -71,7 +72,10 @@
   @media (max-aspect-ratio:1/1){ body:not(.student).lesson #slide{left:6vw;top:48vh} body:not(.student).lesson #face{left:50%;top:22%} }
   /* Altheon for Windows: the app window on the PC */
   body.desk{cursor:auto}
-  body.desk #sub{bottom:13vh}
+  body.desk:not(.phone) #face{top:38%;width:min(50vh,44vw);height:min(50vh,44vw)}
+  body.desk:not(.phone) #name{top:calc(38% + min(25vh,22vw) + 2.5vh)}
+  body.desk #sub{bottom:12vh;min-height:0;font-size:3.4vh}
+  body.desk:not(.phone) #you{bottom:auto;top:2.5vh;left:3vw;right:30vh;text-align:left}
   #deskbar{position:fixed;left:2vw;right:2vw;bottom:2vh;display:none;gap:1vw;align-items:center}
   body.desk #deskbar{display:flex}
   body.desk #mic{position:static;display:block;width:7vh;height:7vh;font-size:3.2vh;flex:none}
@@ -281,6 +285,7 @@ const DESK = P.get("desk") === "1", you = document.getElementById("you"), radio 
 if (DESK) {
   document.body.classList.add("desk", "cantalk");
   document.getElementById("deskbar").prepend(document.getElementById("mic"));
+  document.getElementById("tap").textContent = "Click anywhere once so Altheon can speak";
   const box = document.getElementById("say");
   box.addEventListener("keydown", e => {
     e.stopPropagation();
