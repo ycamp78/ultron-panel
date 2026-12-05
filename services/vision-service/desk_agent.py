@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WHO = ["altheon", "buddy", "bob", "faye", "maya", "cassie"]
 EMO_TAGS = {"[laugh]": "laugh", "[laughing]": "laugh", "[sad]": "sad", "[concerned]": "worry", "[worried]": "worry",
-            "[sarcastic]": "smirk", "[sarcasm]": "smirk", "[flirty]": "flirt", "[flirt]": "flirt", "[neutral]": ""}
+            "[sarcastic]": "smirk", "[sarcasm]": "smirk", "[surprised]": "surprise", "[smile]": "smile", "[flirty]": "flirt", "[flirt]": "flirt", "[neutral]": ""}
 LANG_NAMES = {"en": "English", "it": "Italian", "fr": "French", "es": "Spanish", "de": "German", "el": "Greek",
               "ar": "Arabic", "zh": "Chinese", "ja": "Japanese", "pt": "Portuguese", "ru": "Russian", "ko": "Korean"}
 
@@ -299,7 +299,7 @@ class DeskAgent:
              + (f"The user is speaking {LANG_NAMES.get(self.reply_lang, self.reply_lang)}: answer in {LANG_NAMES.get(self.reply_lang, self.reply_lang)}. "
                 if self.reply_lang else f"Answer in the language of the user's last message (default {LANG_NAMES.get(self.lang, 'English')}). ") +
              f"Local time: {now}." + (f" The user's name is {self.owner}." if self.owner else "") +
-             "\nFace: when an emotion truly fits, start with ONE silent tag: [laugh], [sad], [concerned], [sarcastic]. "
+             "\nFace: when an emotion truly fits, start with ONE silent tag: [laugh], [smile], [surprised], [sad], [concerned], [sarcastic]. "
              "Otherwise none; at most one reply in three.\n" + c.get("temperament", "") +
              f"\nThe user's mood: {self.mood}. {hints.get(self.mood, '')}\n"
              "Other characters live here too (Altheon, Buddy, Bob, Faye, Maya, Cassie): when the user asks one to join in "

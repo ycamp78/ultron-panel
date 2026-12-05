@@ -44,7 +44,7 @@ HERE = Path(__file__).resolve().parent
 MEDIA = HERE / "stage" / "media"
 PAGE = HERE / "stage" / "stage.html"
 WHO = ("altheon", "buddy", "bob", "faye", "maya", "cassie")
-MEDIA_RE = re.compile(r"^(altheon|buddy|bob|faye|maya|cassie)(_(idle|talk|laugh|sad|worry|smirk|flirt|tinL|tinR|turnL|turnR))?\.(mp4|jpg)$")
+MEDIA_RE = re.compile(r"^(altheon|buddy|bob|faye|maya|cassie)(_(idle|talk|laugh|sad|worry|smirk|flirt|tinL|tinR|turnL|turnR|listen|think|surprise|smile|m0|m1|m2|m3))?\.(mp4|jpg)$")
 IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 

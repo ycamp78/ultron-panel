@@ -22,6 +22,9 @@
         box-shadow:0 0 0 .6vh rgba(201,162,39,.55),0 0 8vh rgba(201,162,39,.30);background:#111 center/cover}
   #face video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .18s}
   #face video.on{opacity:1}
+  #lips{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;display:none;animation:breathe 4s ease-in-out infinite}
+  #lips.on{display:block}
+  @keyframes breathe{50%{transform:scale(1.012) translateY(-.3%)}}
   #name{position:fixed;left:0;right:0;top:calc(44% + min(31vh,26vw) + 3.5vh);text-align:center;font-weight:700;letter-spacing:.35em;font-size:3.2vh;color:#e8d9a8}
   #sub{position:fixed;left:8vw;right:8vw;bottom:7vh;text-align:center;font-size:4.2vh;line-height:1.35;text-shadow:0 2px 12px #000;min-height:12vh}
   #tap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:3vh;color:#9aa4b0;background:rgba(7,9,12,.75);cursor:pointer}
@@ -164,7 +167,7 @@
 </head>
 <body>
 <div id="bg"></div>
-<div id="face"></div>
+<div id="face"><img id="lips" alt=""></div>
 <div id="name"></div>
 <div id="sub"></div>
 <div id="duoL" class="duo"></div><div id="duoR" class="duo"></div>
@@ -193,7 +196,8 @@ const K = new URLSearchParams(location.search).get("k") || "";
 const q = p => p + (p.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(K);
 const WHO = ["altheon","buddy","bob","faye","maya","cassie"];
 const NAMES = {altheon:"ALTHEON",buddy:"BUDDY",bob:"BOB",faye:"FAYE",maya:"MAYA",cassie:"CASSIE"};
-const EMO = {laugh:"laugh",sad:"sad",concerned:"worry",worry:"worry",sarcastic:"smirk",smirk:"smirk",flirty:"flirt",flirt:"flirt"};
+const EMO = {laugh:"laugh",sad:"sad",concerned:"worry",worry:"worry",sarcastic:"smirk",smirk:"smirk",flirty:"flirt",flirt:"flirt",
+             surprised:"surprise",surprise:"surprise",smile:"smile",happy:"smile"};
 const face = document.getElementById("face"), sub = document.getElementById("sub"), nm = document.getElementById("name");
 let who = "altheon", vids = {}, cur = null, talking = false, audio = new Audio(), unlocked = false, subTimer;
 
@@ -201,7 +205,7 @@ function vid(kind){                       // one <video> per clip, created on fi
   const id = who + "_" + kind;
   if (vids[id] !== undefined) return vids[id];
   const v = document.createElement("video");
-  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = (kind === "idle" || kind === "talk");
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = ["idle", "talk", "listen", "think"].includes(kind);
   v.src = q("/stage/media/" + id + ".mp4");
   v.onerror = () => { vids[id] = null; v.remove(); if (cur === v) show(talking ? "talk" : "idle"); };
   face.appendChild(v); vids[id] = v; return v;
@@ -215,9 +219,18 @@ function show(kind){
   if (kind === "idle" && v.src.includes("_talk")) { v.pause(); v.currentTime = 0; return; }
   v.currentTime = 0; v.play().catch(()=>{});
 }
+// ── Mouth shapes (closed .. wide open) for real lip sync, when the character has them ──
+const mouths = {};
+function loadMouths(w){
+  if (mouths[w] !== undefined) return;
+  mouths[w] = null;
+  const imgs = [0, 1, 2, 3].map(i => { const im = new Image(); im.src = q("/stage/media/" + w + "_m" + i + ".jpg"); return im; });
+  let ok = 0, bad = false;
+  imgs.forEach(im => { im.onload = () => { if (++ok === 4 && !bad) mouths[w] = imgs; }; im.onerror = () => { bad = true; }; });
+}
 function setWho(w){
   if (!WHO.includes(w) || w === who && cur) return;
-  who = w; nm.textContent = NAMES[w];
+  who = w; nm.textContent = NAMES[w]; loadMouths(w);
   face.style.backgroundImage = "url('" + q("/stage/media/" + w + ".jpg") + "')";
   [...face.querySelectorAll("video")].forEach(v => v.classList.remove("on"));
   cur = null; show("idle");
@@ -261,8 +274,11 @@ function say(ev){
     if (v) { show(emo); v.onended = () => { if (cur === v) (talking ? talk() : (ev.audio ? null : done())); }; }
   }
   if (ev.audio && unlocked) {
-    audio.src = ev.audio; audio.onplay = () => { if (!emo || !vid(emo)) talk(); else talking = true; };
-    audio.onended = done; audio.onerror = done; audio.play().catch(done);
+    audio.pause();
+    audio.onplaying = () => { if (!emo || !vid(emo)) talk(); else talking = true; };   // "playing": fires even if the element was already un-paused
+    audio.onended = done; audio.onerror = done;
+    audio.src = ev.audio;
+    audio.play().catch(e => { if (e.name !== "AbortError") done(); });
   } else {                                // the panel speaks: just move the lips for about as long
     if (!emo || !vid(emo)) talk(); else talking = true;
     setTimeout(done, Math.min(20000, 900 + (ev.text || "").length * 60));
@@ -349,7 +365,12 @@ mic.onpointerup = () => { if (rec && rec.state === "recording") setTimeout(() =>
 addEventListener("keydown", e => { if (!DESK && (e.key === "Enter" || e.key === " ") && document.body.classList.contains("cantalk")) record(7); });
 
 // Browsers only allow sound after one tap / remote OK press.
-function unlock(e){ unlocked = true; document.getElementById("tap").hidden = true; audio.play().catch(()=>{}); if (e && e.isTrusted) lipInit(); }
+const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+function unlock(e){
+  if (!unlocked) { unlocked = true; document.getElementById("tap").hidden = true;
+    if (!audio.src) { audio.src = SILENT; audio.play().then(() => audio.pause()).catch(()=>{}); } }   // phones need one sound inside the tap
+  if (e && e.isTrusted) lipInit();
+}
 document.getElementById("tap").hidden = false;
 addEventListener("click", unlock); addEventListener("keydown", unlock);
 
@@ -366,22 +387,41 @@ async function lipInit(){
     src.connect(lip); lip.connect(lipCtx.destination);
   } catch (e) { lip = null; }
 }
+const lips = document.getElementById("lips");
+let lipLevel = 0, lipEnv = 0, lipHold = 0, lipFreq = null, lipPeak = .05;
 function lipLoop(){
   requestAnimationFrame(lipLoop);
-  if (!lip || !talking || audio.paused) { lipQuiet = 0; return; }
+  const shapes = mouths[who];
+  const speakingAloud = lip && talking && !audio.paused;
+  if (!speakingAloud) { lipQuiet = 0; lips.classList.remove("on"); return; }
   if (lipCtx.state !== "running") lipCtx.resume();
   lip.getFloatTimeDomainData(lipBuf);
   let e = 0; for (const x of lipBuf) e += x * x; e = Math.sqrt(e / lipBuf.length);
+  lipEnv = e > lipEnv ? lipEnv * .35 + e * .65 : lipEnv * .82 + e * .18;      // opens fast, closes softly
+  if (shapes && !duet) {
+    // real lip sync: pick the mouth shape from the voice (silence = closed, louder = wider; hiss = teeth)
+    lipFreq = lipFreq || new Uint8Array(lip.frequencyBinCount); lip.getByteFrequencyData(lipFreq);
+    let lo = 0, hi = 0; for (let i = 2; i < 24; i++) lo += lipFreq[i]; for (let i = 60; i < 120; i++) hi += lipFreq[i];
+    lipPeak = Math.max(lipPeak * .997, lipEnv, .02);                       // adapts to how loud this voice is
+    const r = lipEnv / lipPeak;
+    let lvl = lipEnv < .008 || r < .14 ? 0 : r < .38 ? 1 : r < .68 ? 2 : 3;
+    if (lvl > 1 && hi > lo * 1.1) lvl = 1;                                  // "s", "z", "sh": teeth, not a wide mouth
+    const now = performance.now();
+    if (lvl !== lipLevel && now - lipHold > 55) { lipLevel = lvl; lipHold = now; lips.src = shapes[lvl].src; }
+    if (!lips.classList.contains("on")) { lips.src = shapes[lipLevel].src; lips.classList.add("on"); }
+    return;
+  }
+  lips.classList.remove("on");
   const movers = [];
   if (cur && cur.src.includes("_talk")) movers.push(cur);
   const duo = document.querySelector(".speak video"); if (duo) movers.push(duo);
   for (const v of movers) {
-    if (e < 0.012) { if (++lipQuiet > 5 && !v.paused) v.pause(); }      // a pause in the sentence: mouth still
-    else { lipQuiet = 0; if (v.paused) v.play().catch(()=>{}); v.playbackRate = Math.min(1.4, 0.75 + e * 6); }
+    if (lipEnv < 0.012) { if (++lipQuiet > 5 && !v.paused) v.pause(); }      // a pause in the sentence: mouth still
+    else { lipQuiet = 0; if (v.paused) v.play().catch(()=>{}); v.playbackRate = Math.min(1.4, 0.75 + lipEnv * 6); }
   }
 }
 requestAnimationFrame(lipLoop);
-audio.play().then(unlock).catch(()=>{});           // kiosk browsers allow it straight away
+audio.src = SILENT; audio.play().then(() => { audio.pause(); unlock(); }).catch(()=>{});   // kiosk browsers allow it straight away
 document.getElementById("bg").style.backgroundImage = "url('" + q("/stage/backdrop") + "')";
 setWho(new URLSearchParams(location.search).get("who") || "altheon");
 connect();
@@ -470,7 +510,15 @@ if (DESK) {
     document.body.classList.toggle("listening", listening && !speaking);
     document.body.classList.toggle("speaking", speaking);
     if (speaking) document.body.classList.remove("thinking");
-    stateEl.textContent = speaking ? "" : listening ? "Listening" : document.body.classList.contains("thinking") ? "Thinking" : (ear ? "Say a name to talk" : "");
+    const thinking = document.body.classList.contains("thinking");
+    stateEl.textContent = speaking ? "" : listening ? "Listening" : thinking ? "Thinking" : (ear ? "Say a name to talk" : "");
+    // the face reacts too: nods while you talk, looks thoughtful while it thinks (if the character has those clips)
+    if (!speaking && !duet) {
+      const want = listening ? "listen" : thinking ? "think" : null;
+      const now = cur && (cur.src.includes("_listen") ? "listen" : cur.src.includes("_think") ? "think" : null);
+      if (want && now !== want && vid(want)) show(want);
+      else if (!want && now) show("idle");
+    }
   }, 120);
   document.getElementById("swGear").onclick = e => { e.stopPropagation(); open("/desk/setup", "_blank"); };
   document.getElementById("sendBtn").onclick = e => { e.stopPropagation(); box.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter"})); };
