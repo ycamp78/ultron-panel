@@ -107,7 +107,7 @@ check(agent.eye.startswith(b"\xff\xd8"), "non-pictures ignored")
 
 # phone app
 st, m = req(f"/stage/manifest.json?k={k}"); m = json.loads(m)
-check(st == 200 and m["display"] == "standalone" and "phone=1" in m["start_url"] and m["icons"], "installable phone app")
+check(st == 200 and m["display"] == "standalone" and "desk=1" in m["start_url"] and m["icons"], "installable phone app")
 check(req(f"/stage/icon.png?k={k}")[0] == 200 and req("/stage/manifest.json")[0] == 403, "icon served; manifest needs the key")
 st, page = req(f"/stage?k={k}&desk=1&phone=1")
 check(b"apple-mobile-web-app-capable" in page and b"deskbar" in page and b"PHONE" in page, "page has phone + PC modes")
@@ -131,6 +131,12 @@ check(agent.voice_for("faye") == "I4sNkypeJT2BEJ9vU2QH", "voice picked on the se
 req("/desk/setup", data=b"voice_faye=auto", method="POST")
 check(agent.voice_for("faye") == it_voice, "back to automatic voice")
 agent.handle = orig_handle
+req("/desk/setup", data=b"this_ip=192.168.1.23&tv_ip=192.168.1.40", method="POST")
+check(dsp.public == "http://192.168.1.23:8099" and agent.tv_ip == "192.168.1.40", "Chromebook address and TV Cube saved")
+import stage as _st
+_st.open_adb = lambda dev, url: {"ok": True, "dev": dev, "url": url}
+r = agent.t_projector("show")
+check(r.get("dev") == "192.168.1.40" and r["url"].startswith("http://192.168.1.23:8099/stage"), "'show yourself on the TV Cube' uses the saved TV and this computer's address")
 dsp.speech_error = ""
 check(ds.lang_code("english") == "en" and ds.lang_code("ita") == "it" and ds.el_reason(401, "") .startswith("ElevenLabs refuses"), "language names and voice errors")
 

@@ -403,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == "/stage/manifest.json":
             # makes the stage installable as a phone/PC app ("Add to Home screen")
-            start = f"/stage?k={Handler.stage_key}&desk=1&phone=1"
+            start = f"/stage?k={Handler.stage_key}&desk=1"      # phones get the phone layout by screen size
             m = {"name": "Altheon", "short_name": "Altheon", "start_url": start, "scope": "/", "display": "standalone",
                  "background_color": "#07090c", "theme_color": "#07090c", "orientation": "any",
                  "icons": [{"src": f"/stage/icon.png?k={Handler.stage_key}", "sizes": "512x512", "type": "image/png", "purpose": "any"},
@@ -693,6 +693,9 @@ def main():
                 cfg["desk"][k] = s[k]
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
         Handler.desk.voice_choice = desk_agent.voice_choices(s)
+        Handler.desk.tv_ip = s.get("tv_ip", "")
+        if desk_agent.public_url(s) and Handler.doorstep:
+            Handler.doorstep.public = desk_agent.public_url(s)
         base = os.environ.get("ALTHEON_PHONE_BASE", "")
         if base:
             Handler.phone_link = f"{base.rstrip('/')}/stage?k={Handler.stage_key}&desk=1&phone=1"

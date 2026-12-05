@@ -223,6 +223,7 @@ class DeskAgent:
         self.reply_lang = None             # the language the user last spoke (answers follow it)
         self.voice_choice = {}             # voices picked on the setup page
         self.voice_warned = ""
+        self.tv_ip = ""
         self.eye, self.eye_at = None, 0.0  # latest picture from the PC's webcam
         self.last_greet = 0.0
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -523,6 +524,8 @@ class DeskAgent:
 
     def t_projector(self, action="list", device="", method="auto"):
         import stage
+        if not device and action in ("show", "stop") and self.tv_ip:
+            device = self.tv_ip
         url = f"{self.H.doorstep.public}/stage?k={self.H.stage_key}"
         if action == "list": return {"screens": stage.discover(), "stage_link": url}
         if action == "stop":
@@ -650,7 +653,7 @@ TOOLS = [
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
 SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain") + tuple(f"voice_{w}" for w in WHO)
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip") + tuple(f"voice_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -693,8 +696,17 @@ def save_settings(path, form, agent=None):
         if d.get("character", "").lower() in WHO:
             agent.who = d["character"].lower()
         agent.voice_choice = voice_choices(d)
+        if public_url(d) and agent.H.doorstep:
+            agent.H.doorstep.public = public_url(d)
+        agent.tv_ip = d.get("tv_ip", "")
         agent.voice_warned = ""
     return d
+
+
+def public_url(d):
+    """The address TVs/projectors use to reach this computer (a Chromebook's Wi-Fi address, given on the setup page)."""
+    ip = (d.get("this_ip") or "").strip()
+    return f"http://{ip}:8099" if re.match(r"^(\d{1,3}\.){3}\d{1,3}$", ip) else ""
 
 
 def voice_choices(d):
@@ -748,6 +760,11 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <label>Who greets you</label><select name=character>{opts}</select>
 <h2>Voices</h2><p><small>Each character's voice from your ElevenLabs account. "Automatic" = the same choice as the panel (it follows the language you speak).</small></p>
 {voice_rows}
+<h2>TV Cube / projector</h2>
+<label>This computer's Wi-Fi address (Chromebook only)</label><input name=this_ip value="{esc(d.get('this_ip'))}" placeholder="e.g. 192.168.1.23">
+<label>TV Cube / Fire TV / Android projector address</label><input name=tv_ip value="{esc(d.get('tv_ip'))}" placeholder="e.g. 192.168.1.40">
+<small>On the TV Cube: Settings → My Fire TV → About → Network. The first time, accept "Allow USB debugging" on the TV.</small>
+<small><br>Chromebook: Settings → Network → Wi-Fi → your network → IP address. Then Settings → About ChromeOS → Developers → Linux → Port forwarding → Add: port 8099, TCP, turn it on.</small>
 <label>Home Assistant address (optional)</label><input name=ha_url value="{esc(d.get('ha_url'))}" placeholder="http://homeassistant.local:8123">
 <label>Home Assistant token (optional)</label><input name=HA_TOKEN type=password placeholder="{has('HA_TOKEN')}">
 <button>Save and start</button></form>
