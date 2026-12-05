@@ -41,6 +41,26 @@ def take_emotion(text):
     return "", t
 
 
+STOP = {
+    "en": "the and is are you what how my to of it this that i'm can please do with your for".split(),
+    "it": "il la che è sono non per una mi ti come cosa ciao della di un ho hai perché questo".split(),
+    "es": "el los las que es por una para cómo qué hola tengo estoy pero muy".split(),
+    "fr": "le les est je vous que une pour comment quoi bonjour avec mais très".split(),
+    "de": "der die das ist und ich nicht ein wie was hallo mit aber sehr".split(),
+    "pt": "o os é que não uma para como você olá com mas muito".split(),
+}
+
+
+def detect_lang(text, default=None):
+    """A quick guess of the language of a typed message (en/it/es/fr/de/pt), or default."""
+    words = re.findall(r"[a-zà-ÿ']+", (text or "").lower())
+    if not words:
+        return default
+    score = {l: sum(w in ws for w in words) for l, ws in STOP.items()}
+    best = max(score, key=score.get)
+    return best if score[best] > 0 else default
+
+
 def mood_of(text):
     t = (text or "").lower()
     if re.search(r"scared|worried|anxious|paura|preoccupat|ansia|emergency", t): return "worried"
@@ -200,6 +220,9 @@ class DeskAgent:
         self.busy = threading.Lock()
         self.last_talk = 0.0              # when the last exchange ended (hands-free follow-ups)
         self.failed = False
+        self.reply_lang = None             # the language the user last spoke (answers follow it)
+        self.voice_choice = {}             # voices picked on the setup page
+        self.voice_warned = ""
         self.eye, self.eye_at = None, 0.0  # latest picture from the PC's webcam
         self.last_greet = 0.0
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -223,10 +246,13 @@ class DeskAgent:
         return {"seen": hub.describe([("webcam", self.eye)], question or "Describe briefly what you see in front of the computer.")}
 
     # ── voice and face ────────────────────────────────────────────────────
-    def voice_for(self, who):
+    def voice_for(self, who, lang=None):
         c = self.chars[who]
+        chosen = (self.voice_choice or {}).get(who)
+        if chosen: return chosen                       # picked on the setup page
         if c.get("voice"): return c["voice"]
-        pool = [v["id"] for v in self.voices if v["lang"] == self.lang and v["gender"] == c["gender"]]
+        lang = lang or self.reply_lang or self.lang
+        pool = [v["id"] for v in self.voices if v["lang"] == lang and v["gender"] == c["gender"]]
         if not pool: pool = [v["id"] for v in self.voices if v["lang"] == "en" and v["gender"] == c["gender"]]
         return pool[min(c.get("slot", 0), len(pool) - 1)] if pool else None
 
@@ -239,11 +265,15 @@ class DeskAgent:
         if self.duet: ev["duet"] = dict(self.duet)
         secs = 0
         if ds:
-            wav = ds.speech(text, self.lang, self.voice_for(who))
+            wav = ds.speech(text, "auto", self.voice_for(who))
             if wav:
                 from doorstep import wav_seconds
                 ev["audio"] = f"/stage/clip?id={ds.clips.put(wav)}&k={self.H.stage_key}"
                 secs = wav_seconds(wav)
+            why = getattr(ds, "speech_error", "")
+            if why and why != self.voice_warned:              # say once what's wrong with the voice
+                self.voice_warned = why
+                self.push({"type": "heard", "text": "⚠ " + why})
         self.H.stage_bus.push(ev)
         print(f"[{who}] {text}")
         if wait: time.sleep((secs or min(20, 1 + len(text) * 0.06)) + 0.4)
@@ -263,7 +293,9 @@ class DeskAgent:
                  "neutral": "Answer naturally."}
         now = datetime.now().strftime("%A %d %B %Y, %H:%M")
         s = (f"{c['prompt']}\n\nYou are running on the user's computer and on the home's screens. Keep replies short and spoken "
-             f"(1-3 sentences), no lists or markdown. Speak {LANG_NAMES.get(self.lang, 'the user’s language')}, or the language the user uses. "
+             f"(1-3 sentences), no lists or markdown. "
+             + (f"The user is speaking {LANG_NAMES.get(self.reply_lang, self.reply_lang)}: answer in {LANG_NAMES.get(self.reply_lang, self.reply_lang)}. "
+                if self.reply_lang else f"Answer in the language of the user's last message (default {LANG_NAMES.get(self.lang, 'English')}). ") +
              f"Local time: {now}." + (f" The user's name is {self.owner}." if self.owner else "") +
              "\nFace: when an emotion truly fits, start with ONE silent tag: [laugh], [sad], [concerned], [sarcastic]. "
              "Otherwise none; at most one reply in three.\n" + c.get("temperament", "") +
@@ -282,9 +314,11 @@ class DeskAgent:
         return brain.chat(messages, tools, max_tokens)
 
     # ── a turn ────────────────────────────────────────────────────────────
-    def on_heard(self, text, room="desk"):
+    def on_heard(self, text, room="desk", lang=None):
         text = (text or "").strip()
         if not text: return
+        lang = lang or detect_lang(text)
+        if lang: self.reply_lang = lang
         if room == "desk-auto":
             # hands-free: answer when a character is named, or as a follow-up within 20 s
             named = re.search(r"\b(altheon|buddy|bob|faye|maya|cassie)\b", text, re.I)
@@ -616,7 +650,7 @@ TOOLS = [
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
 SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain")
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain") + tuple(f"voice_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -636,6 +670,9 @@ def save_settings(path, form, agent=None):
     d = load_settings(path)
     for k in SETTING_KEYS + SETTING_FIELDS:
         v = (form.get(k) or "").strip()
+        if k.startswith("voice_") and v == "auto":
+            d.pop(k, None)
+            continue
         if v:
             d[k] = v[:300]
             if k in SETTING_KEYS:
@@ -655,7 +692,13 @@ def save_settings(path, form, agent=None):
         agent.ha_token = d.get("HA_TOKEN", agent.ha_token)
         if d.get("character", "").lower() in WHO:
             agent.who = d["character"].lower()
+        agent.voice_choice = voice_choices(d)
+        agent.voice_warned = ""
     return d
+
+
+def voice_choices(d):
+    return {w: d[f"voice_{w}"] for w in WHO if re.match(r"^[A-Za-z0-9]{10,40}$", d.get(f"voice_{w}") or "")}
 
 
 def qr_svg(text):
@@ -675,6 +718,17 @@ def setup_page(d, stage_link, phone_link=""):
     langs = "".join(f'<option value="{k}"{" selected" if d.get("language", "it") == k else ""}>{v}</option>' for k, v in LANG_NAMES.items())
     brains = "".join(f'<option value="{k}"{" selected" if d.get("brain", "auto") == k else ""}>{v}</option>' for k, v in
                      (("auto", "Automatic (the first key I have: Groq, OpenAI, Gemini)"), ("groq", "Groq"), ("openai", "OpenAI"), ("gemini", "Gemini")))
+    voices = []
+    try:
+        voices = json.loads((HERE / "personas.json").read_text(encoding="utf-8"))["voices"]
+    except Exception:
+        pass
+    def vrow(w):
+        cur = d.get(f"voice_{w}", "auto")
+        o = f'<option value="auto">Automatic</option>' + "".join(
+            f'<option value="{v["id"]}"{" selected" if cur == v["id"] else ""}>{v["name"]} ({"any language" if v["lang"] == "*" else v["lang"]}, {"man" if v["gender"] == "m" else "woman"})</option>' for v in voices)
+        return f'<label>{w.title()}</label><select name=voice_{w}>{o}</select>'
+    voice_rows = "".join(vrow(w) for w in WHO)
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     return f"""<!doctype html><meta charset=utf-8><title>Altheon setup</title>
 <style>body{{font:16px system-ui;background:#0b0f17;color:#e8eefc;max-width:620px;margin:30px auto;padding:0 16px}}
@@ -692,6 +746,8 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <label>Your name</label><input name=owner_name value="{esc(d.get('owner_name'))}">
 <label>Your city (weather)</label><input name=home_city value="{esc(d.get('home_city'))}">
 <label>Who greets you</label><select name=character>{opts}</select>
+<h2>Voices</h2><p><small>Each character's voice from your ElevenLabs account. "Automatic" = the same choice as the panel (it follows the language you speak).</small></p>
+{voice_rows}
 <label>Home Assistant address (optional)</label><input name=ha_url value="{esc(d.get('ha_url'))}" placeholder="http://homeassistant.local:8123">
 <label>Home Assistant token (optional)</label><input name=HA_TOKEN type=password placeholder="{has('HA_TOKEN')}">
 <button>Save and start</button></form>

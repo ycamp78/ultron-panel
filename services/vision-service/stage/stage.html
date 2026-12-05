@@ -272,9 +272,38 @@ mic.onpointerup = () => { if (rec && rec.state === "recording") setTimeout(() =>
 addEventListener("keydown", e => { if (!DESK && (e.key === "Enter" || e.key === " ") && document.body.classList.contains("cantalk")) record(7); });
 
 // Browsers only allow sound after one tap / remote OK press.
-function unlock(){ unlocked = true; document.getElementById("tap").hidden = true; audio.play().catch(()=>{}); }
+function unlock(e){ unlocked = true; document.getElementById("tap").hidden = true; audio.play().catch(()=>{}); if (e && e.isTrusted) lipInit(); }
 document.getElementById("tap").hidden = false;
 addEventListener("click", unlock); addEventListener("keydown", unlock);
+
+// ── Lips follow the voice: the talking clip moves only while there is sound, faster when louder ──
+let lipCtx = null, lip = null, lipBuf = null, lipQuiet = 0;
+async function lipInit(){
+  if (lip || lipCtx) return;
+  try {
+    lipCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await lipCtx.resume();
+    if (lipCtx.state !== "running") { lipCtx = null; return; }   // never route the voice through a silent context
+    const src = lipCtx.createMediaElementSource(audio);
+    lip = lipCtx.createAnalyser(); lip.fftSize = 512; lipBuf = new Float32Array(lip.fftSize);
+    src.connect(lip); lip.connect(lipCtx.destination);
+  } catch (e) { lip = null; }
+}
+function lipLoop(){
+  requestAnimationFrame(lipLoop);
+  if (!lip || !talking || audio.paused) { lipQuiet = 0; return; }
+  if (lipCtx.state !== "running") lipCtx.resume();
+  lip.getFloatTimeDomainData(lipBuf);
+  let e = 0; for (const x of lipBuf) e += x * x; e = Math.sqrt(e / lipBuf.length);
+  const movers = [];
+  if (cur && cur.src.includes("_talk")) movers.push(cur);
+  const duo = document.querySelector(".speak video"); if (duo) movers.push(duo);
+  for (const v of movers) {
+    if (e < 0.012) { if (++lipQuiet > 5 && !v.paused) v.pause(); }      // a pause in the sentence: mouth still
+    else { lipQuiet = 0; if (v.paused) v.play().catch(()=>{}); v.playbackRate = Math.min(1.4, 0.75 + e * 6); }
+  }
+}
+requestAnimationFrame(lipLoop);
 audio.play().then(unlock).catch(()=>{});           // kiosk browsers allow it straight away
 document.getElementById("bg").style.backgroundImage = "url('" + q("/stage/backdrop") + "')";
 setWho(new URLSearchParams(location.search).get("who") || "altheon");

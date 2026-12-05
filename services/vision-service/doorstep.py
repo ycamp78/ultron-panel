@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 import wave
 
@@ -115,23 +116,38 @@ class Doorstep:
         self.listen_max = int(d.get("listen_max_s", 12))
         self.cameras = {c["id"]: c for c in cameras}
         self.clips = ClipStore()
+        self.speech_error, self.heard_lang = "", None
         self.busy = {}                                   # camera -> time a talk started
         self._lock = threading.Lock()
 
     # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
     def speech(self, text, lang="en", voice=None):
+        """Text to speech. lang "auto": ElevenLabs works out the language from the text itself."""
         el_key, oa_key = os.environ.get("ELEVENLABS_API_KEY"), os.environ.get("OPENAI_API_KEY")
         order = {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
+        self.speech_error = ""
         for which in order:
             try:
                 if which == "el" and el_key:
-                    body = json.dumps({"text": text, "model_id": "eleven_multilingual_v2",
-                                       "language_code": lang[:2],
-                                       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode()
                     vid = voice if voice and re.match(r"^[A-Za-z0-9]{10,40}$", voice) else self.el_voice
-                    pcm = _http(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}?output_format=pcm_16000",
-                                body, {"xi-api-key": el_key, "Content-Type": "application/json"})
-                    return wav_from_pcm16(pcm)
+                    for v in dict.fromkeys([vid, self.el_voice, "JBFqnCBsd6RMkjVDRZzb"]):   # chosen voice, then fallbacks
+                        b = {"text": text, "model_id": "eleven_multilingual_v2",
+                             "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}
+                        if lang and lang != "auto":
+                            b["language_code"] = lang[:2]
+                        try:
+                            pcm = _http(f"https://api.elevenlabs.io/v1/text-to-speech/{v}?output_format=pcm_16000",
+                                        json.dumps(b).encode(), {"xi-api-key": el_key, "Content-Type": "application/json"})
+                            if v != vid:
+                                self.speech_error = f"voice {vid} isn't in this ElevenLabs account: used another voice"
+                            return wav_from_pcm16(pcm)
+                        except urllib.error.HTTPError as e:
+                            body = (e.read() or b"")[:300].decode("utf-8", "replace")
+                            if e.code in (400, 404) and "voice" in body.lower():
+                                print(f"[doorstep] voice {v} not usable: {body[:120]}")
+                                continue
+                            self.speech_error = el_reason(e.code, body)
+                            raise
                 if which == "oa" and oa_key:
                     body = json.dumps({"model": "gpt-4o-mini-tts", "voice": self.oa_voice, "input": text,
                                        "response_format": "pcm"}).encode()
@@ -140,6 +156,10 @@ class Doorstep:
                     return wav_from_pcm16(resample_24k_to_16k(pcm))
             except Exception as e:  # try the next engine
                 print(f"[doorstep] {which} speech failed: {e}")
+                if which == "el" and not self.speech_error:
+                    self.speech_error = f"ElevenLabs: {e}"
+        if not el_key and not self.speech_error:
+            self.speech_error = "no ElevenLabs key"
         return None
 
     # ── play on the camera ─────────────────────────────────────────────────
@@ -180,24 +200,35 @@ class Doorstep:
             return open(f.name, "rb").read()
 
     def transcribe(self, wav, lang="en", mime="audio/wav"):
-        """Speech to text: Groq Whisper (free), then OpenAI, then ElevenLabs; the next one if one fails."""
+        """Speech to text: Groq Whisper (free), then OpenAI, then ElevenLabs; the next one if one fails.
+        lang "auto": the language is detected, and kept in self.heard_lang ("en", "it", ...)."""
         ext = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/mpeg": "mp3"}.get(mime, "wav")
         f = {"file": (f"audio.{ext}", wav, mime)}
+        auto = not lang or lang == "auto"
+        self.heard_lang = None if auto else lang[:2]
         tries = []
         if os.environ.get("GROQ_API_KEY"):
-            tries.append(("groq", "https://api.groq.com/openai/v1/audio/transcriptions",
-                          {"model": "whisper-large-v3-turbo", "language": lang[:2]}, {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}))
+            fields = {"model": "whisper-large-v3-turbo", "response_format": "verbose_json"}
+            if not auto: fields["language"] = lang[:2]
+            tries.append(("groq", "https://api.groq.com/openai/v1/audio/transcriptions", fields,
+                          {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}))
         if os.environ.get("OPENAI_API_KEY"):
-            tries.append(("openai", "https://api.openai.com/v1/audio/transcriptions",
-                          {"model": "gpt-4o-mini-transcribe", "language": lang[:2]}, {"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}))
+            fields = {"model": "gpt-4o-mini-transcribe"}
+            if not auto: fields["language"] = lang[:2]
+            tries.append(("openai", "https://api.openai.com/v1/audio/transcriptions", fields,
+                          {"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}))
         if os.environ.get("ELEVENLABS_API_KEY"):
-            tries.append(("elevenlabs", "https://api.elevenlabs.io/v1/speech-to-text",
-                          {"model_id": "scribe_v1", "language_code": lang[:2]}, {"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}))
+            fields = {"model_id": "scribe_v1"}
+            if not auto: fields["language_code"] = lang[:2]
+            tries.append(("elevenlabs", "https://api.elevenlabs.io/v1/speech-to-text", fields,
+                          {"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}))
         for who, url, fields, auth in tries:
             try:
                 body, ctype = multipart(fields, f)
-                r = _http(url, body, {**auth, "Content-Type": ctype}, timeout=60)
-                return (json.loads(r).get("text") or "").strip()
+                r = json.loads(_http(url, body, {**auth, "Content-Type": ctype}, timeout=60))
+                if auto:
+                    self.heard_lang = lang_code(r.get("language") or r.get("language_code") or "")
+                return (r.get("text") or "").strip()
             except Exception as e:
                 print(f"[doorstep] transcription with {who} failed: {e}")
         return ""
@@ -214,6 +245,33 @@ class Doorstep:
         except Exception as e:
             return {"ok": True, "heard": "", "note": f"camera microphone not reachable: {e}"}
         return {"ok": True, "heard": heard[:500]}
+
+
+LANG_CODES = {"english": "en", "eng": "en", "italian": "it", "ita": "it", "french": "fr", "fra": "fr", "fre": "fr",
+              "spanish": "es", "spa": "es", "german": "de", "deu": "de", "ger": "de", "portuguese": "pt", "por": "pt",
+              "greek": "el", "ell": "el", "gre": "el", "arabic": "ar", "ara": "ar", "chinese": "zh", "zho": "zh", "cmn": "zh",
+              "japanese": "ja", "jpn": "ja", "russian": "ru", "rus": "ru", "korean": "ko", "kor": "ko"}
+
+
+def lang_code(x):
+    """'english' / 'eng' / 'en' -> 'en' (None if unknown)."""
+    x = (x or "").strip().lower()
+    if len(x) == 2:
+        return x
+    return LANG_CODES.get(x)
+
+
+def el_reason(code, body):
+    b = body.lower()
+    if code == 401 or "invalid_api_key" in b:
+        return "ElevenLabs refuses the key (wrong or deleted)"
+    if "quota" in b or "credits" in b or code == 402:
+        return "ElevenLabs has no characters left this month (free plan finished)"
+    if "unusual_activity" in b or "free tier" in b:
+        return "ElevenLabs blocked the free plan for this connection (it needs a paid plan)"
+    if "permission" in b or "missing_permissions" in b:
+        return "this ElevenLabs key isn't allowed to speak (give it the Text to Speech permission)"
+    return f"ElevenLabs error {code}: {body[:100]}"
 
 
 def resample_24k_to_16k(pcm):

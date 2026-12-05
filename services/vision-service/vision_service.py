@@ -258,13 +258,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _transcribe_push(self, audio, lang, room="stage", mime="audio/wav"):
         ds = Handler.doorstep
-        text = ds.transcribe(audio, lang, mime) if ds else ""
+        desk = Handler.desk
+        text = ds.transcribe(audio, "auto" if desk is not None else lang, mime) if ds else ""   # the PC app hears any language
         if text:
             Handler.bus.push({"type": "utterance", "text": text[:500], "room": room})
-            if Handler.desk is not None and room != "student":
-                Handler.desk.on_heard(text, room)
-            elif Handler.desk is not None and Handler.desk.lesson is not None:
-                Handler.desk.on_heard(text, room)
+            if desk is not None and (room != "student" or desk.lesson is not None):
+                desk.on_heard(text, room, getattr(ds, "heard_lang", None))
         return text
 
     def _listen_after(self, seconds_before, lang, listen_s=8):
@@ -693,6 +692,7 @@ def main():
             if s.get(k):
                 cfg["desk"][k] = s[k]
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
+        Handler.desk.voice_choice = desk_agent.voice_choices(s)
         base = os.environ.get("ALTHEON_PHONE_BASE", "")
         if base:
             Handler.phone_link = f"{base.rstrip('/')}/stage?k={Handler.stage_key}&desk=1&phone=1"

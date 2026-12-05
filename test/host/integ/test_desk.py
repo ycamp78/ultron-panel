@@ -117,6 +117,23 @@ agent.ha_url, agent.ha_token = "http://ha", "t"
 agent._ha = lambda path, body=None: [] if body is None else {}
 check("never unlocked" in agent.t_home_control("lock.front", "unlock")["error"], "doors never unlocked by voice")
 
+# language follows the user; voices follow the language unless picked on the setup page
+check(da.detect_lang("what is the weather like today?") == "en" and da.detect_lang("che tempo fa oggi?") == "it", "typed language guessed")
+agent.reply_lang = None; agent.on_heard.__func__  # noqa
+agent.lesson = None
+orig_handle = agent.handle; agent.handle = lambda t, silent_user=False: None
+agent.on_heard("Faye, what time is it?", "stage", "en")
+check(agent.reply_lang == "en" and "answer in English" in agent.system_prompt(), "answers in the language just spoken")
+en_voice = agent.voice_for("faye"); agent.reply_lang = "it"; it_voice = agent.voice_for("faye")
+check(en_voice != it_voice, "Faye's voice follows the language (like the panel)")
+req("/desk/setup", data=b"voice_faye=I4sNkypeJT2BEJ9vU2QH", method="POST")
+check(agent.voice_for("faye") == "I4sNkypeJT2BEJ9vU2QH", "voice picked on the setup page")
+req("/desk/setup", data=b"voice_faye=auto", method="POST")
+check(agent.voice_for("faye") == it_voice, "back to automatic voice")
+agent.handle = orig_handle
+dsp.speech_error = ""
+check(ds.lang_code("english") == "en" and ds.lang_code("ita") == "it" and ds.el_reason(401, "") .startswith("ElevenLabs refuses"), "language names and voice errors")
+
 # brain: Groq (free) first, model picked from what the account has, gpt-oss thinks "low"
 import brain, io, urllib.error
 for k in ("OPENAI_API_KEY",): os.environ.pop(k, None)
