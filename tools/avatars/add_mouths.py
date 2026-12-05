@@ -47,7 +47,7 @@ def mouth_box(ref, shapes):
         for j in range(i + 1, len(g)):
             diff += np.abs(g[i] - g[j])
     diff = cv2.GaussianBlur(diff, (25, 25), 0)
-    mask = np.zeros_like(diff); mask[int(H * .35):int(H * .92), int(W * .2):int(W * .8)] = 1
+    mask = np.zeros_like(diff); mask[int(H * .45):int(H * .85), int(W * .33):int(W * .67)] = 1   # lips: lower middle of a centred portrait
     diff *= mask
     cy, cx = np.unravel_index(diff.argmax(), diff.shape)
     return int(cx), int(cy), int(W * .14), int(H * .10)
