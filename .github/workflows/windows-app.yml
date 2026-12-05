@@ -25,7 +25,7 @@ jobs:
           pyinstaller --noconfirm --windowed --name Altheon --icon altheon.ico
           --add-data "stage;stage" --add-data "personas.json;." --add-data "config.yaml;."
           --hidden-import vision_service --hidden-import desk_agent --hidden-import doorstep
-          --hidden-import hub --hidden-import stage --hidden-import qrcode.image.svg
+          --hidden-import hub --hidden-import stage --hidden-import brain --hidden-import qrcode.image.svg
           altheon_windows.py
       - name: Check the app starts
         working-directory: services/vision-service

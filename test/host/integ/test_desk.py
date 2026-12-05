@@ -4,7 +4,7 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../../services/vision-service"))
 os.environ["ALTHEON_VISION_TOKEN"] = "t0k"
-for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN"): os.environ.pop(k, None)
+for k in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "ALTHEON_BRAIN"): os.environ.pop(k, None)
 import vision_service as vs, doorstep as ds, stage, desk_agent as da
 from http.server import ThreadingHTTPServer
 
@@ -116,6 +116,31 @@ check(agent.t_home_control("light.kitchen", "on").get("error") is not None, "no 
 agent.ha_url, agent.ha_token = "http://ha", "t"
 agent._ha = lambda path, body=None: [] if body is None else {}
 check("never unlocked" in agent.t_home_control("lock.front", "unlock")["error"], "doors never unlocked by voice")
+
+# brain: Groq (free) first, model picked from what the account has, gpt-oss thinks "low"
+import brain, io, urllib.error
+for k in ("OPENAI_API_KEY",): os.environ.pop(k, None)
+os.environ["GROQ_API_KEY"] = "gsk"; os.environ["OPENAI_API_KEY"] = "sk"
+check(brain.provider() == "groq", "Groq preferred when its key is set")
+os.environ["ALTHEON_BRAIN"] = "openai"; check(brain.provider() == "openai", "choice of brain respected"); os.environ["ALTHEON_BRAIN"] = "auto"
+seen = []
+def fake_http(url, body=None, key="", timeout=60):
+    seen.append((url, body))
+    if url.endswith("/models"):
+        return {"data": [{"id": "whisper-large-v3"}, {"id": "llama-3.3-70b-versatile"}, {"id": "openai/gpt-oss-120b"}, {"id": "meta-llama/llama-4-scout-17b-16e-instruct"}]}
+    if len([x for x in seen if x[0].endswith("/chat/completions")]) == 1:
+        raise urllib.error.HTTPError(url, 429, "busy", {"retry-after": "0.05"}, io.BytesIO(b'{"error":{"code":"rate_limit_exceeded"}}'))
+    return {"choices": [{"message": {"content": "ciao", "reasoning": "hmm"}}]}
+brain._http, brain._cache = fake_http, {}
+m = brain.chat([{"role": "user", "content": "x"}], max_tokens=300)
+last = [b for u, b in seen if u.endswith("/chat/completions")][-1]
+check(m == {"content": "ciao"} and last["model"] == "openai/gpt-oss-120b" and last["reasoning_effort"] == "low" and last["max_tokens"] >= 1500, "Groq gpt-oss chat, retried after 'busy'")
+check(brain.model_for("groq", vision=True).startswith("meta-llama/llama-4"), "Groq vision model for the webcam")
+e = urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(json.dumps({"error": {"message": "Rate limit reached for model on tokens per day (TPD): Limit 200000, Used 199000"}}).encode()))
+check("limite gratuito di Groq" in da.explain_error(e, "it") and "200000" in da.explain_error(
+    urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(json.dumps({"error": {"message": "on tokens per day (TPD): Limit 200000"}}).encode())), "en"), "free-limit message names Groq")
+os.environ.pop("GROQ_API_KEY"); os.environ.pop("OPENAI_API_KEY")
+check(brain.provider() is None and "Groq" in da.explain_error(RuntimeError("no AI key: x"), "en"), "no key: tells where to get one")
 
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

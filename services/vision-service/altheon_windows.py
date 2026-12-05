@@ -179,7 +179,7 @@ def main():
     settings = desk_agent.load_settings(d / "altheon_settings.json")
     host = "127.0.0.1" if os.name == "nt" else "localhost"
     page = f"http://{host}:{PORT}/stage?k={vision_service.Handler.stage_key}&desk=1"
-    if not settings.get("OPENAI_API_KEY"):
+    if not any(settings.get(k) for k in ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")):
         page = f"http://{host}:{PORT}/desk/setup"
     edge = find_edge() if os.name == "nt" else None
     if not edge:

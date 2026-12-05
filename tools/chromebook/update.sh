@@ -7,7 +7,7 @@ echo "== Downloading the latest Altheon =="
 curl -fsSL https://codeload.github.com/ycamp78/ultron-panel/tar.gz/main | tar xz --wildcards 'ultron-panel-main/services/vision-service/*'
 src=ultron-panel-main/services/vision-service; dest="$HOME/altheon-app"
 mkdir -p "$dest"
-cp "$src"/altheon_windows.py "$src"/desk_agent.py "$src"/vision_service.py "$src"/doorstep.py "$src"/hub.py "$src"/stage.py "$src"/personas.json "$dest"/
+cp "$src"/*.py "$src"/personas.json "$dest"/
 rm -rf "$dest/stage"; cp -r "$src/stage" "$dest/"
 cd; rm -rf "$t"
 pkill -f altheon_windows.py || true; sleep 1

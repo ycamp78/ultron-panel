@@ -180,23 +180,26 @@ class Doorstep:
             return open(f.name, "rb").read()
 
     def transcribe(self, wav, lang="en", mime="audio/wav"):
-        oa_key, el_key = os.environ.get("OPENAI_API_KEY"), os.environ.get("ELEVENLABS_API_KEY")
+        """Speech to text: Groq Whisper (free), then OpenAI, then ElevenLabs; the next one if one fails."""
         ext = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/mpeg": "mp3"}.get(mime, "wav")
-        try:
-            if oa_key:
-                body, ctype = multipart({"model": "gpt-4o-mini-transcribe", "language": lang[:2]},
-                                        {"file": (f"audio.{ext}", wav, mime)})
-                r = _http("https://api.openai.com/v1/audio/transcriptions", body,
-                          {"Authorization": f"Bearer {oa_key}", "Content-Type": ctype}, timeout=60)
+        f = {"file": (f"audio.{ext}", wav, mime)}
+        tries = []
+        if os.environ.get("GROQ_API_KEY"):
+            tries.append(("groq", "https://api.groq.com/openai/v1/audio/transcriptions",
+                          {"model": "whisper-large-v3-turbo", "language": lang[:2]}, {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}))
+        if os.environ.get("OPENAI_API_KEY"):
+            tries.append(("openai", "https://api.openai.com/v1/audio/transcriptions",
+                          {"model": "gpt-4o-mini-transcribe", "language": lang[:2]}, {"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}))
+        if os.environ.get("ELEVENLABS_API_KEY"):
+            tries.append(("elevenlabs", "https://api.elevenlabs.io/v1/speech-to-text",
+                          {"model_id": "scribe_v1", "language_code": lang[:2]}, {"xi-api-key": os.environ["ELEVENLABS_API_KEY"]}))
+        for who, url, fields, auth in tries:
+            try:
+                body, ctype = multipart(fields, f)
+                r = _http(url, body, {**auth, "Content-Type": ctype}, timeout=60)
                 return (json.loads(r).get("text") or "").strip()
-            if el_key:
-                body, ctype = multipart({"model_id": "scribe_v1", "language_code": lang[:2]},
-                                        {"file": (f"audio.{ext}", wav, mime)})
-                r = _http("https://api.elevenlabs.io/v1/speech-to-text", body,
-                          {"xi-api-key": el_key, "Content-Type": ctype}, timeout=60)
-                return (json.loads(r).get("text") or "").strip()
-        except Exception as e:
-            print(f"[doorstep] transcription failed: {e}")
+            except Exception as e:
+                print(f"[doorstep] transcription with {who} failed: {e}")
         return ""
 
     def converse(self, camera, text, lang="en", listen_s=8):

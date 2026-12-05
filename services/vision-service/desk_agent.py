@@ -7,7 +7,7 @@ PC, with the stage page as the face. You talk with the microphone (hold the
 button or the space bar, or hands-free) or type. Everything the hub does is
 available too: TV Cube / projectors, cameras, lessons.
 
-Needs OPENAI_API_KEY (thinking, listening) and, for the characters' own
+Needs one AI key (brain.py: Groq free, OpenAI or Gemini) and, for the characters' own
 voices, ELEVENLABS_API_KEY. Home Assistant is optional (ha_url + ha_token).
 """
 
@@ -51,37 +51,45 @@ def mood_of(text):
 
 
 def explain_error(e, lang="en"):
-    """Turn an OpenAI / network failure into one sentence the user can act on."""
+    """Turn an AI / network failure into one sentence the user can act on."""
     import urllib.error
+    try:
+        import brain
+        who, prov = brain.name(), brain.provider()
+    except Exception:
+        who, prov = "OpenAI", "openai"
     code, msg, kind = getattr(e, "code", None), "", ""
     if isinstance(e, urllib.error.HTTPError):
         try:
-            err = json.loads(e.read() or b"{}").get("error", {}) or {}
-            msg, kind = (err.get("message") or "")[:160], (err.get("code") or err.get("type") or "")
+            err = json.loads(e.read() or b"{}")
+            err = (err[0] if isinstance(err, list) else err).get("error", {}) or {}
+            msg, kind = (err.get("message") or "")[:200], str(err.get("code") or err.get("type") or err.get("status") or "")
         except Exception:
             pass
     it = (lang or "").startswith("it")
-    if "no OpenAI key" in str(e):
-        return "Manca la chiave OpenAI: apri la pagina localhost:8099/desk/setup e incollala." if it else "There's no OpenAI key: open localhost:8099/desk/setup and paste it."
-    if code == 401:
-        return "OpenAI rifiuta la chiave: è sbagliata o cancellata. Creane una nuova e incollala in localhost:8099/desk/setup." if it else "OpenAI refuses the key (wrong or deleted). Make a new one and paste it at localhost:8099/desk/setup."
-    if code == 429 and "quota" in (kind + msg).lower():
-        return "Il conto OpenAI non ha credito. Aggiungi credito su platform.openai.com, alla voce Billing." if it else "The OpenAI account has no credit: add some at platform.openai.com → Billing."
+    T = lambda i, en: i if it else en
+    setup = "localhost:8099/desk/setup"
+    if "no AI key" in str(e):
+        return T(f"Manca la chiave per pensare: apri {setup} e incolla una chiave Groq (gratis), OpenAI o Gemini.",
+                 f"There's no AI key: open {setup} and paste a Groq (free), OpenAI or Gemini key.")
+    if code in (400, 401, 403) and re.search(r"api.?key|invalid|unauthori|permission", (kind + msg).lower()) or code == 401:
+        return T(f"{who} rifiuta la chiave: è sbagliata o cancellata. Creane una nuova e incollala in {setup}.",
+                 f"{who} refuses the key (wrong or deleted). Make a new one and paste it at {setup}.")
     if code == 429:
-        m = re.search(r"on (requests|tokens) per (min|day)[^:]*: Limit (\d+)", msg + " " + kind)
+        m = re.search(r"(requests|tokens) per (min|day)[^:]*: Limit (\d+)", msg)
+        limit = ""
         if m:
             per = {"min": ("al minuto", "per minute"), "day": ("al giorno", "per day")}[m.group(2)]
             what = {"requests": ("richieste", "requests"), "tokens": ("token", "tokens")}[m.group(1)]
-            return (f"OpenAI limita questo conto a {m.group(3)} {what[0]} {per[0]}: è il limite dei conti senza credito. Aggiungi almeno 5 dollari su platform.openai.com, Billing, e il limite sale."
-                    if it else f"OpenAI limits this account to {m.group(3)} {what[1]} {per[1]} (the limit for accounts without credit). Add at least $5 at platform.openai.com → Billing to raise it.")
-        return ("OpenAI dice troppe richieste anche dopo tre tentativi. Di solito succede ai conti senza credito: aggiungi almeno 5 dollari su platform.openai.com, Billing."
-                if it else "OpenAI still says too many requests after three tries. This usually means the account has no credit: add at least $5 at platform.openai.com → Billing.")
-    if code == 403 or code == 404:
-        return (f"OpenAI non permette questo modello o progetto ({kind or code}): controlla i permessi della chiave." if it
-                else f"OpenAI doesn't allow this model or project ({kind or code}): check the key's permissions.")
+            limit = T(f" (limite: {m.group(3)} {what[0]} {per[0]})", f" (limit: {m.group(3)} {what[1]} {per[1]})")
+        if prov == "openai":
+            return T(f"OpenAI dice troppe richieste{limit}: il conto non ha credito. Usa una chiave Groq gratis, oppure aggiungi 5 dollari su platform.openai.com.",
+                     f"OpenAI says too many requests{limit}: the account has no credit. Use a free Groq key, or add $5 at platform.openai.com.")
+        return T(f"Ho usato tutto il limite gratuito di {who}{limit}. Riprova tra poco, o domani se è il limite del giorno.",
+                 f"I've used up the free {who} limit{limit}. Try again shortly, or tomorrow if it's the daily limit.")
     if code:
-        return f"OpenAI ha dato errore {code}: {msg}" if it else f"OpenAI error {code}: {msg}"
-    return "Non riesco a raggiungere internet da Linux: controlla la connessione." if it else "I can't reach the internet: check the connection."
+        return T(f"{who} ha dato errore {code}: {msg}", f"{who} error {code}: {msg}")
+    return T("Non riesco a raggiungere internet: controlla la connessione.", "I can't reach the internet: check the connection.")
 
 
 def http_json(url, body=None, headers=None, timeout=60):
@@ -268,27 +276,8 @@ class DeskAgent:
         return s
 
     def complete(self, messages, tools=None, max_tokens=400):
-        key = os.environ.get("OPENAI_API_KEY")
-        if not key:
-            raise RuntimeError("no OpenAI key: open the setup page")
-        body = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
-        if tools: body["tools"] = tools
-        import urllib.error
-        for attempt in range(3):
-            try:
-                r = http_json("https://api.openai.com/v1/chat/completions", body, {"Authorization": f"Bearer {key}"})
-                return r["choices"][0]["message"]
-            except urllib.error.HTTPError as e:
-                # "too many requests": wait as OpenAI asks and try again (not for "no credit")
-                if e.code != 429 or attempt == 2:
-                    raise
-                peek = e.read() or b""
-                e.read = lambda b=peek: b
-                if b"quota" in peek:
-                    raise
-                wait = float(e.headers.get("retry-after") or 0) or (4 * (attempt + 1))
-                print(f"[desk] OpenAI busy, retrying in {wait:.0f}s")
-                time.sleep(min(wait, 20))
+        import brain
+        return brain.chat(messages, tools, max_tokens)
 
     # ── a turn ────────────────────────────────────────────────────────────
     def on_heard(self, text, room="desk"):
@@ -624,8 +613,8 @@ TOOLS = [
 
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
-SETTING_KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character")
+SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN")
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain")
 
 
 def load_settings(path):
@@ -636,6 +625,8 @@ def load_settings(path):
     for k in SETTING_KEYS:
         if d.get(k) and not os.environ.get(k):
             os.environ[k] = d[k]
+    if d.get("brain"):
+        os.environ["ALTHEON_BRAIN"] = d["brain"]
     return d
 
 
@@ -647,6 +638,8 @@ def save_settings(path, form, agent=None):
             d[k] = v[:300]
             if k in SETTING_KEYS:
                 os.environ[k] = d[k]
+            if k == "brain":
+                os.environ["ALTHEON_BRAIN"] = d[k]
     Path(path).write_text(json.dumps(d), encoding="utf-8")
     try:
         os.chmod(path, 0o600)
@@ -678,6 +671,8 @@ def setup_page(d, stage_link, phone_link=""):
         return "saved ✓ (leave empty to keep)" if d.get(k) else ""
     opts = "".join(f'<option value="{c}"{" selected" if d.get("character", "altheon") == c else ""}>{c.title()}</option>' for c in WHO)
     langs = "".join(f'<option value="{k}"{" selected" if d.get("language", "it") == k else ""}>{v}</option>' for k, v in LANG_NAMES.items())
+    brains = "".join(f'<option value="{k}"{" selected" if d.get("brain", "auto") == k else ""}>{v}</option>' for k, v in
+                     (("auto", "Automatic (the first key I have: Groq, OpenAI, Gemini)"), ("groq", "Groq"), ("openai", "OpenAI"), ("gemini", "Gemini")))
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     return f"""<!doctype html><meta charset=utf-8><title>Altheon setup</title>
 <style>body{{font:16px system-ui;background:#0b0f17;color:#e8eefc;max-width:620px;margin:30px auto;padding:0 16px}}
@@ -685,7 +680,11 @@ label{{display:block;margin:14px 0 4px;font-weight:600}}input,select{{width:100%
 small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-radius:10px;background:#3b82f6;color:#fff;font-size:17px}}a{{color:#7fb0ff}}</style>
 <h1>Altheon for Windows</h1><p>Paste your keys once. They stay on this computer only.</p>
 <form method=post action="/desk/setup">
-<label>OpenAI key (needed: thinking and hearing)</label><input name=OPENAI_API_KEY type=password placeholder="{has('OPENAI_API_KEY')}"><small>platform.openai.com → API keys</small>
+<p><b>Thinking and hearing:</b> one key is enough. Groq is free (no card).</p>
+<label>Groq key (free)</label><input name=GROQ_API_KEY type=password placeholder="{has('GROQ_API_KEY')}"><small>console.groq.com → API Keys → Create API Key</small>
+<label>OpenAI key (paid, optional)</label><input name=OPENAI_API_KEY type=password placeholder="{has('OPENAI_API_KEY')}"><small>platform.openai.com → API keys</small>
+<label>Google Gemini key (optional)</label><input name=GEMINI_API_KEY type=password placeholder="{has('GEMINI_API_KEY')}"><small>aistudio.google.com → Get API key</small>
+<label>Who does the thinking</label><select name=brain>{brains}</select>
 <label>ElevenLabs key (the characters' own voices)</label><input name=ELEVENLABS_API_KEY type=password placeholder="{has('ELEVENLABS_API_KEY')}"><small>Use a NEW key (rotate the old one).</small>
 <label>Language</label><select name=language>{langs}</select>
 <label>Your name</label><input name=owner_name value="{esc(d.get('owner_name'))}">

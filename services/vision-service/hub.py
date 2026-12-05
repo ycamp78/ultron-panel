@@ -158,9 +158,9 @@ def play_on_sinks(wav, sinks):
 
 # ── Cameras: look ───────────────────────────────────────────────────────────
 def describe(jpegs, question):
-    """jpegs: [(camera_id, bytes)] -> {camera_id: text}. Needs OPENAI_API_KEY."""
-    key = os.environ.get("OPENAI_API_KEY")
-    if not key or not jpegs:
+    """jpegs: [(camera_id, bytes)] -> {camera_id: text}. Uses whichever AI is set up (brain.py)."""
+    import brain
+    if not jpegs or not brain.provider():
         return {}
     content = [{"type": "text", "text":
                 "These are live pictures from the owner's own home cameras, one per camera, in order: "
@@ -168,15 +168,12 @@ def describe(jpegs, question):
                 "'camera_id: answer' lines. Describe people by what they do and wear, never guess identities. "
                 "Question: " + (question or "What do you see?")}]
     for _, j in jpegs:
-        content.append({"type": "image_url", "image_url": {
-            "url": "data:image/jpeg;base64," + base64.b64encode(j).decode(), "detail": "low"}})
-    body = json.dumps({"model": "gpt-4o-mini", "max_tokens": 400,
-                       "messages": [{"role": "user", "content": content}]}).encode()
-    req = urllib.request.Request("https://api.openai.com/v1/chat/completions", data=body,
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        img = {"url": "data:image/jpeg;base64," + base64.b64encode(j).decode()}
+        if brain.provider() == "openai":
+            img["detail"] = "low"
+        content.append({"type": "image_url", "image_url": img})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            text = json.loads(r.read())["choices"][0]["message"]["content"]
+        text = brain.chat([{"role": "user", "content": content}], max_tokens=400, vision=True).get("content") or ""
     except Exception as e:
         print("[hub] look failed:", e)
         return {}
