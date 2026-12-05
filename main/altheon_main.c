@@ -45,6 +45,12 @@
 #include "altheon_circle.h"
 #include "altheon_doorstep.h"
 #include "altheon_lesson.h"
+#include "altheon_daily.h"
+#include "esp_http_client.h"
+#include "esp_crt_bundle.h"
+#include "esp_sntp.h"
+#include <time.h>
+#include <math.h>
 #include "altheon_region.h"
 #include "altheon_config.h"
 #include "nvs_flash.h"
@@ -63,6 +69,8 @@ static int64_t now_ms(void);
 static void growth_after_turn(void);
 static bool stage_mirror(const char *text, altheon_emotion_t emo);   // true: the screen speaks, panel stays quiet
 static volatile bool s_lesson_on;
+static void stage_push(cJSON *ev);
+static void duet_end(void);
 static const char *el_voice_for(altheon_persona_id_t p);
 static void voice_mirror(const char *text);   // Altheon's voice on Bluetooth speakers / cameras
 static void my_tts_speak(const char *text, void *ctx) {
@@ -119,13 +127,16 @@ static void on_transcript(const char *text, void *ctx){
         if (g) { ESP_LOGI(TAG, "language from words: %s", g); altheon_persona_on_detected_language(g); }
     }
     s_lang_heard = false;    // reset for the next utterance
+    duet_end();              // the user speaks again: back to one face
     altheon_persona_observe_user(text);   // their mood (joking, down, worried...) shapes the reply and the face
     altheon_agent_submit_utterance(text);
     growth_after_turn();     // every few conversations the character reflects and grows
 }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
+static void clock_start(void);
 static void on_net_state(altheon_net_state_t s, const char *ip, void *ctx){
     (void)ip; (void)ctx;
+    if (s == ALTHEON_NET_ONLINE) clock_start();     // real time for alarms and reminders
     altheon_ui_set_net(
         s==ALTHEON_NET_ONLINE   ? "Online" :
         s==ALTHEON_NET_CAPTIVE  ? "Wi-Fi portal — finish login" :
@@ -540,6 +551,13 @@ static void voice_mirror(const char *text) {
 // ---- characters talking to each other ("Buddy, do you agree?") -------------
 // The active character (host) brings another one in: that character answers in
 // its own voice and face, then the host reacts. discuss_with alternates them.
+static volatile int s_duet_host = -1, s_duet_guest = -1;     // two characters on screen, facing each other
+static void duet_end(void) {
+    if (s_duet_host < 0) return;
+    s_duet_host = s_duet_guest = -1;
+    altheon_avatar_duet(NULL);
+    cJSON *e = cJSON_CreateObject(); cJSON_AddStringToObject(e, "type", "duet_end"); stage_push(e);
+}
 static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, const char *ask, char *said, size_t n) {
     static char sys[5200], ctx[2600];
     char recent[1800];
@@ -548,9 +566,12 @@ static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, con
     snprintf(ctx, sizeof ctx, "The conversation so far:\n%s\n%s, %s",
              recent, altheon_persona_display_name(host), ask);
     if (altheon_agent_complete(sys, ctx, said, n) != ESP_OK) return -1;
+    if (s_duet_host < 0 || (s_duet_host != (int)host && s_duet_guest != (int)host)) { s_duet_host = host; s_duet_guest = guest; }
     altheon_persona_switch_quiet(guest);          // its voice and its face on the panel
+    altheon_avatar_duet(PID[host]);               // ...turned toward the host's bubble
     my_tts_speak(said, NULL);
     altheon_persona_switch_quiet(host);
+    altheon_avatar_duet(PID[guest]);              // the host now turns to the guest to react
     return 0;
 }
 static int tool_ask_character(const char *args,char *out,size_t n,void *u){
@@ -616,6 +637,10 @@ static bool stage_mirror(const char *text, altheon_emotion_t emo) {
     const char *vid = el_voice_for(p);
     if (vid) cJSON_AddStringToObject(b, "voice", vid);
     cJSON_AddBoolToObject(b, "listen", s_reply_to_room && !s_lesson_on);
+    if (s_duet_host >= 0 && s_duet_guest >= 0) {          // both on the screens, facing each other
+        cJSON *d2 = cJSON_AddObjectToObject(b, "duet");
+        cJSON_AddStringToObject(d2, "host", PID[s_duet_host]); cJSON_AddStringToObject(d2, "guest", PID[s_duet_guest]);
+    }
     char *js = cJSON_PrintUnformatted(b); cJSON_Delete(b);
     char r[160]; int st = js ? hub_post_str("/stage/say", js, r, sizeof r) : -1;
     cJSON_free(js);
@@ -751,10 +776,262 @@ static void on_room(const char *type, const char *text, int qn, int choice, void
         if (c && xQueueSend(s_lesson_q, &c, 0) != pdTRUE) free(c);
         return;
     }
+    duet_end();
     s_reply_to_room = true;                                     // answer there, then listen there again
     altheon_persona_observe_user(text);
     altheon_agent_submit_utterance(text);
     growth_after_turn();
+}
+
+// ---- everyday assistant: clock, timers, alarms, reminders, lists, routines --
+// Everything people ask Alexa for, kept on the panel (NVS) and rung by the panel,
+// with the voice mirrored to the screens and speakers chosen in the settings.
+static void door_notify(const char *text);
+static altheon_dues_t s_dues; static altheon_lists_t s_lists; static altheon_routines_t s_routines;
+static SemaphoreHandle_t s_daily_mx;
+static bool clock_ok(void) { time_t t = time(NULL); struct tm lt; localtime_r(&t, &lt); return lt.tm_year >= 124; }
+static void clock_start(void) {
+    static bool started;
+    setenv("TZ", altheon_config_get("tz", "CET-1CEST,M3.5.0,M10.5.0/3"), 1); tzset();
+    if (started) return;
+    started = true;
+    esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, "pool.ntp.org"); esp_sntp_setservername(1, "time.google.com");
+    esp_sntp_init();
+}
+static void daily_save(void) {
+    static char buf[6000]; nvs_handle_t h;
+    if (nvs_open("daily", NVS_READWRITE, &h) != ESP_OK) return;
+    if (!altheon_dues_to_json(&s_dues, buf, sizeof buf)) nvs_set_str(h, "dues", buf);
+    if (!altheon_lists_to_json(&s_lists, buf, sizeof buf)) nvs_set_str(h, "lists", buf);
+    if (!altheon_routines_to_json(&s_routines, buf, sizeof buf)) nvs_set_str(h, "routines", buf);
+    nvs_commit(h); nvs_close(h);
+}
+static void daily_load(void) {
+    static char buf[6000]; nvs_handle_t h; size_t len;
+    if (nvs_open("daily", NVS_READONLY, &h) != ESP_OK) return;
+    len = sizeof buf; if (nvs_get_str(h, "dues", buf, &len) == ESP_OK) altheon_dues_from_json(&s_dues, buf);
+    len = sizeof buf; if (nvs_get_str(h, "lists", buf, &len) == ESP_OK) altheon_lists_from_json(&s_lists, buf);
+    len = sizeof buf; if (nvs_get_str(h, "routines", buf, &len) == ESP_OK) altheon_routines_from_json(&s_routines, buf);
+    nvs_close(h);
+}
+static void daily_task(void *arg) {
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (!clock_ok()) continue;
+        time_t now = time(NULL); int ids[6], n;
+        char say[6][220]; int ns = 0; char run[3][40]; int nr = 0; bool changed = false;
+        xSemaphoreTake(s_daily_mx, portMAX_DELAY);
+        n = altheon_dues_fire(&s_dues, now, ids, 6);
+        for (int i = 0; i < n; i++) {
+            altheon_due_t *x = altheon_dues_get(&s_dues, ids[i]); if (!x) continue;
+            changed = true;
+            if (x->kind == AD_ROUTINE) { if (nr < 3) snprintf(run[nr++], 40, "%s", x->label); if (!x->days) altheon_dues_remove(&s_dues, x->id); continue; }
+            struct tm lt; localtime_r(&now, &lt);
+            if (x->kind == AD_TIMER) snprintf(say[ns++], 220, "Your %s timer is done.", x->label[0] ? x->label : "");
+            else if (x->kind == AD_ALARM) snprintf(say[ns++], 220, "It's %02d:%02d. %s Time to get up.", lt.tm_hour, lt.tm_min, x->label);
+            else snprintf(say[ns++], 220, "Reminder: %s.", x->label);
+        }
+        for (int i = 0; i < s_dues.n && ns < 6; i++) {      // still ringing: again every 30 s, up to 6 times
+            altheon_due_t *x = &s_dues.item[i];
+            if (!x->ringing || x->kind == AD_REMINDER) continue;
+            if ((now - x->at) % 30 == 0 && ++x->rings <= 6 && x->rings > 1)
+                snprintf(say[ns++], 220, x->kind == AD_TIMER ? "The %s timer is still ringing. Say stop." : "Wake up! It's time. Say stop or snooze.", x->label);
+            if (x->rings > 6) { x->ringing = false; if (!x->days) { altheon_dues_remove(&s_dues, x->id); i--; } changed = true; }
+        }
+        if (changed) daily_save();
+        xSemaphoreGive(s_daily_mx);
+        for (int i = 0; i < ns; i++) {
+            my_tts_speak(say[i], NULL);
+            if (s_anyone_home == 0 && !strncmp(say[i], "Reminder", 8)) door_notify(say[i]);   // nobody home: text it
+        }
+        for (int i = 0; i < nr; i++) { char u[80]; snprintf(u, sizeof u, "Run my routine \"%s\" now.", run[i]); altheon_agent_submit_utterance(u); }
+    }
+}
+static int tool_now(const char *args,char *out,size_t n,void *u){
+    (void)args; (void)u;
+    if (!clock_ok()) { snprintf(out,n,"{\"error\":\"the clock isn't set yet (no internet time)\"}"); return 0; }
+    time_t t=time(NULL); struct tm lt; localtime_r(&t,&lt); char b[64]; strftime(b,sizeof b,"%A %d %B %Y, %H:%M",&lt);
+    snprintf(out,n,"{\"local_time\":\"%s\"}",b); return 0;
+}
+static int tool_timer(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *kind=cJSON_GetStringValue(cJSON_GetObjectItem(a,"kind")),
+               *label=cJSON_GetStringValue(cJSON_GetObjectItem(a,"label")), *at=cJSON_GetStringValue(cJSON_GetObjectItem(a,"time")),
+               *days=cJSON_GetStringValue(cJSON_GetObjectItem(a,"repeat"));
+    cJSON *mi=cJSON_GetObjectItem(a,"in_minutes"); cJSON *id=cJSON_GetObjectItem(a,"id");
+    altheon_due_kind_t k = kind&&!strcmp(kind,"alarm")?AD_ALARM:kind&&!strcmp(kind,"reminder")?AD_REMINDER:AD_TIMER;
+    time_t now=time(NULL);
+    xSemaphoreTake(s_daily_mx, portMAX_DELAY);
+    if (!act||!strcmp(act,"list")) altheon_dues_describe(&s_dues, now, out, n);
+    else if (!strcmp(act,"stop")) snprintf(out,n,"{\"stopped\":%d}", altheon_dues_stop_ringing(&s_dues));
+    else if (!strcmp(act,"snooze")) { cJSON *sm=cJSON_GetObjectItem(a,"in_minutes"); snprintf(out,n,"{\"snoozed\":%s}", altheon_dues_snooze(&s_dues,now,cJSON_IsNumber(sm)?sm->valueint:9)?"true":"false"); }
+    else if (!strcmp(act,"cancel")) {
+        int i = cJSON_IsNumber(id) ? id->valueint : altheon_dues_find(&s_dues, k, label);
+        snprintf(out,n,"{\"cancelled\":%s}", i && altheon_dues_remove(&s_dues, i) ? "true" : "false");
+    } else if (!strcmp(act,"set")) {
+        time_t when = 0; uint8_t dm = altheon_daily_days(days);
+        if (!clock_ok() && !cJSON_IsNumber(mi)) snprintf(out,n,"{\"error\":\"the clock isn't set yet\"}");
+        else {
+            if (cJSON_IsNumber(mi) && mi->valuedouble > 0 && mi->valuedouble <= 24*60*7) when = now + (time_t)(mi->valuedouble * 60);
+            else if (at) when = altheon_daily_next(now, altheon_daily_hhmm(at), dm);
+            int got = when ? altheon_dues_add(&s_dues, k, when, cJSON_IsNumber(mi) ? 0 : dm, label ? label : "") : -1;
+            if (got > 0) { struct tm lt; char hm[24]; localtime_r(&when,&lt); strftime(hm,sizeof hm,"%a %H:%M",&lt);
+                           snprintf(out,n,"{\"set\":true,\"id\":%d,\"goes_off\":\"%s\",\"in_minutes\":%d}", got, hm, (int)((when-now+59)/60)); }
+            else snprintf(out,n,"{\"error\":\"give a time (e.g. 7:30) or in_minutes; at most %d at once\"}", ALTHEON_DAILY_ITEMS);
+        }
+    } else snprintf(out,n,"{\"error\":\"action: set, cancel, list, stop or snooze\"}");
+    daily_save();
+    xSemaphoreGive(s_daily_mx);
+    cJSON_Delete(a); return 0;
+}
+static int tool_list(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *name=cJSON_GetStringValue(cJSON_GetObjectItem(a,"list"));
+    cJSON *items=cJSON_GetObjectItem(a,"items");
+    xSemaphoreTake(s_daily_mx, portMAX_DELAY);
+    altheon_list_t *l = altheon_lists_get(&s_lists, name, act && !strcmp(act,"add"));
+    int changed = 0;
+    if (!l) snprintf(out,n,"{\"list\":\"%s\",\"items\":[]}", name?name:"shopping");
+    else if (act && (!strcmp(act,"add") || !strcmp(act,"remove"))) {
+        cJSON *it; cJSON_ArrayForEach(it, items) if (cJSON_IsString(it)) changed += !strcmp(act,"add") ? (altheon_list_add(l, it->valuestring) > 0) : altheon_list_remove(l, it->valuestring);
+        snprintf(out,n,"{\"list\":\"%s\",\"changed\":%d,\"now_has\":%d}", l->name, changed, l->n);
+    } else if (act && !strcmp(act,"clear")) { l->n = 0; changed = 1; snprintf(out,n,"{\"cleared\":\"%s\"}", l->name); }
+    else {
+        cJSON *r=cJSON_CreateObject(); cJSON_AddStringToObject(r,"list",l->name); cJSON *arr=cJSON_AddArrayToObject(r,"items");
+        for (int i=0;i<l->n;i++) cJSON_AddItemToArray(arr, cJSON_CreateString(l->item[i]));
+        if (act && !strcmp(act,"send")) {                    // to the owner's phone
+            char msg[700]; int k = snprintf(msg, sizeof msg, "%s list:", l->name);
+            for (int i=0;i<l->n && k < (int)sizeof msg - 70;i++) k += snprintf(msg+k, sizeof msg-k, "\n- %s", l->item[i]);
+            const char *own = altheon_config_get("owner_phone","");
+            cJSON_AddBoolToObject(r,"sent", own[0] && altheon_circle_alert(own, msg) == ESP_OK);
+        }
+        char *js=cJSON_PrintUnformatted(r); snprintf(out,n,"%s",js?js:"{}"); cJSON_free(js); cJSON_Delete(r);
+    }
+    if (changed) daily_save();
+    xSemaphoreGive(s_daily_mx);
+    cJSON_Delete(a); return 0;
+}
+static int tool_routine(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *name=cJSON_GetStringValue(cJSON_GetObjectItem(a,"name")),
+               *steps=cJSON_GetStringValue(cJSON_GetObjectItem(a,"steps")), *at=cJSON_GetStringValue(cJSON_GetObjectItem(a,"time")),
+               *days=cJSON_GetStringValue(cJSON_GetObjectItem(a,"repeat"));
+    xSemaphoreTake(s_daily_mx, portMAX_DELAY);
+    altheon_routine_t *r = name ? altheon_routine_find(&s_routines, name) : NULL;
+    if (act && !strcmp(act,"save")) snprintf(out,n,"{\"saved\":%s}", altheon_routine_save(&s_routines,name,steps)>=0?"true":"false");
+    else if (act && !strcmp(act,"delete")) snprintf(out,n,"{\"deleted\":%s}", altheon_routine_delete(&s_routines,name)?"true":"false");
+    else if (act && !strcmp(act,"run")) {
+        if (!r) snprintf(out,n,"{\"error\":\"no routine called %s\"}", name?name:"");
+        else snprintf(out,n,"{\"do_these_steps_now_with_your_tools\":\"%s\"}", r->steps);
+    } else if (act && !strcmp(act,"schedule")) {
+        int mod = altheon_daily_hhmm(at); time_t when = r && clock_ok() ? altheon_daily_next(time(NULL), mod, altheon_daily_days(days)) : 0;
+        int id = when ? altheon_dues_add(&s_dues, AD_ROUTINE, when, altheon_daily_days(days), r->name) : -1;
+        snprintf(out,n, id > 0 ? "{\"scheduled\":true,\"id\":%d}" : "{\"error\":\"save the routine first and give a time like 22:30\"}", id);
+    } else { altheon_routines_to_json(&s_routines, out, n); }
+    daily_save();
+    xSemaphoreGive(s_daily_mx);
+    cJSON_Delete(a); return 0;
+}
+static int tool_home_control(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *dev=cJSON_GetStringValue(cJSON_GetObjectItem(a,"device")), *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action"));
+    cJSON *v=cJSON_GetObjectItem(a,"value");
+    char ent[96] = "";
+    if (dev && strchr(dev,'.') && !strchr(dev,' ')) snprintf(ent,sizeof ent,"%s",dev);           // an entity id
+    else if (dev) {                                                                     // a name: look it up
+        xSemaphoreTake(s_home_mx, portMAX_DELAY);
+        const altheon_home_item_t *it = altheon_home_find(s_home, s_home_n, dev, (altheon_home_kind_t)-1);
+        if (it) snprintf(ent,sizeof ent,"%s",it->entity);
+        xSemaphoreGive(s_home_mx);
+    }
+    char path[96], body[200];
+    if (!s_ha.token || !s_ha.token[0]) snprintf(out,n,"{\"error\":\"Home Assistant isn't connected (setup page)\"}");
+    else if (!ent[0]) snprintf(out,n,"{\"error\":\"no device called %s; use home_devices to see names, or give its entity id (e.g. scene.good_night)\"}", dev?dev:"");
+    else if (altheon_home_control_body(ent, act?act:"", cJSON_IsNumber(v)?(float)v->valuedouble:NAN, path,sizeof path, body,sizeof body))
+        snprintf(out,n,"{\"error\":\"%s can't do '%s'%s\"}", ent, act?act:"", !strncmp(ent,"lock.",5)?" (doors are only locked by voice, never unlocked)":"");
+    else { esp_err_t e = altheon_home_post(s_ha.base_url, s_ha.token, path, body); s_home_now = true;
+           snprintf(out,n,"{\"done\":%s,\"device\":\"%s\"}", e==ESP_OK?"true":"false", ent); }
+    cJSON_Delete(a); return 0;
+}
+static int https_get(const char *url, char *buf, size_t n) {
+    esp_http_client_config_t c = { .url = url, .timeout_ms = 10000, .crt_bundle_attach = esp_crt_bundle_attach };
+    esp_http_client_handle_t h = esp_http_client_init(&c); if (!h) return -1;
+    int got = 0, st = -1;
+    if (esp_http_client_open(h, 0) == ESP_OK) {
+        esp_http_client_fetch_headers(h); st = esp_http_client_get_status_code(h);
+        int r; while (got < (int)n - 1 && (r = esp_http_client_read(h, buf + got, (int)n - 1 - got)) > 0) got += r;
+    }
+    buf[got] = 0; esp_http_client_close(h); esp_http_client_cleanup(h);
+    return st == 200 ? got : -1;
+}
+static void url_enc(const char *s, char *o, size_t n) {
+    size_t k = 0;
+    for (; s && *s && k + 4 < n; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (isalnum(c) || c == '-' || c == '_' || c == '.') o[k++] = (char)c; else k += (size_t)snprintf(o + k, n - k, "%%%02X", c);
+    }
+    o[k] = 0;
+}
+static int tool_weather(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *place=cJSON_GetStringValue(cJSON_GetObjectItem(a,"place")); cJSON *dd=cJSON_GetObjectItem(a,"days");
+    if (!place||!*place) place = altheon_config_get("address","");
+    if (!place[0]) place = altheon_config_get("region","Rome");
+    static char buf[6000]; char q[160], url[400];
+    url_enc(place, q, sizeof q);
+    snprintf(url, sizeof url, "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=1&format=json", q);
+    cJSON *g = https_get(url, buf, sizeof buf) > 0 ? cJSON_Parse(buf) : NULL;
+    cJSON *r0 = g ? cJSON_GetArrayItem(cJSON_GetObjectItem(g,"results"),0) : NULL;
+    if (!r0) { snprintf(out,n,"{\"error\":\"couldn't find %s\"}", place); cJSON_Delete(g); cJSON_Delete(a); return 0; }
+    double lat = cJSON_GetNumberValue(cJSON_GetObjectItem(r0,"latitude")), lon = cJSON_GetNumberValue(cJSON_GetObjectItem(r0,"longitude"));
+    char name[80]; snprintf(name, sizeof name, "%s", cJSON_GetStringValue(cJSON_GetObjectItem(r0,"name")) ?: place);
+    cJSON_Delete(g);
+    int days = cJSON_IsNumber(dd) ? dd->valueint : 3; if (days < 1) days = 1; if (days > 7) days = 7;
+    snprintf(url, sizeof url, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation"
+             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=%d", lat, lon, days);
+    if (https_get(url, buf, sizeof buf) <= 0) { snprintf(out,n,"{\"error\":\"weather service not reachable\"}"); cJSON_Delete(a); return 0; }
+    snprintf(out, n, "{\"place\":\"%s\",\"note\":\"weather_code is WMO (0 clear, 1-3 cloudy, 45 fog, 51-67 rain, 71-77 snow, 80-82 showers, 95-99 storm)\",\"forecast\":%.*s}",
+             name, (int)(n > 300 ? n - 300 : 0), buf);
+    cJSON_Delete(a); return 0;
+}
+static int tool_music(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *act=cJSON_GetStringValue(cJSON_GetObjectItem(a,"action")), *what=cJSON_GetStringValue(cJSON_GetObjectItem(a,"query")),
+               *where=cJSON_GetStringValue(cJSON_GetObjectItem(a,"where"));
+    if (act && !strcmp(act,"stop")) {
+        hub_post_str("/music/stop", "{}", out, n);
+        xSemaphoreTake(s_home_mx, portMAX_DELAY);
+        for (int i=0;i<s_home_n;i++) if (!strncmp(s_home[i].entity,"media_player.",13) && s_ha.token) {
+            char p[96], b[160]; if (!altheon_home_control_body(s_home[i].entity,"stop",NAN,p,sizeof p,b,sizeof b)) altheon_home_post(s_ha.base_url,s_ha.token,p,b); }
+        xSemaphoreGive(s_home_mx);
+        snprintf(out,n,"{\"stopped\":true}"); cJSON_Delete(a); return 0;
+    }
+    // Internet radio: a station by name or genre, from the free radio-browser.info directory
+    static char buf[8000]; char q[120], url[300];
+    url_enc(what?what:"radio", q, sizeof q);
+    snprintf(url, sizeof url, "https://de1.api.radio-browser.info/json/stations/search?name=%s&limit=3&hidebroken=true&order=clickcount&reverse=true", q);
+    cJSON *s = https_get(url, buf, sizeof buf) > 0 ? cJSON_Parse(buf) : NULL;
+    if (!cJSON_GetArraySize(s)) { cJSON_Delete(s); snprintf(url, sizeof url, "https://de1.api.radio-browser.info/json/stations/search?tag=%s&limit=3&hidebroken=true&order=clickcount&reverse=true", q);
+                                 s = https_get(url, buf, sizeof buf) > 0 ? cJSON_Parse(buf) : NULL; }
+    cJSON *st = cJSON_GetArrayItem(s, 0);
+    const char *stream = st ? cJSON_GetStringValue(cJSON_GetObjectItem(st,"url_resolved")) : NULL, *sname = st ? cJSON_GetStringValue(cJSON_GetObjectItem(st,"name")) : NULL;
+    if (!stream || strncmp(stream,"http",4)) { snprintf(out,n,"{\"error\":\"no radio station found for '%s'\"}", what?what:""); cJSON_Delete(s); cJSON_Delete(a); return 0; }
+    char played[200] = ""; int pk = 0;
+    cJSON *b = cJSON_CreateObject(); cJSON_AddStringToObject(b,"url",stream); cJSON_AddStringToObject(b,"to", where&&*where?where:"all");
+    char r[300]; if (hub_post("/music/play", b, r, sizeof r) == 0 && strstr(r,"\"played\"")) pk += snprintf(played+pk, sizeof played-pk, "hub speakers and screens; ");
+    cJSON_Delete(b);
+    if (s_ha.token && s_ha.token[0]) {                                   // and Home Assistant speakers (Sonos, Google, Echo via HA...)
+        xSemaphoreTake(s_home_mx, portMAX_DELAY);
+        for (int i=0;i<s_home_n;i++) if (!strncmp(s_home[i].entity,"media_player.",13) && (!where || !strcmp(where,"all") || strcasestr(s_home[i].name, where))) {
+            altheon_home_play_media(s_ha.base_url, s_ha.token, s_home[i].entity, stream);
+            if (pk < (int)sizeof played - 40) pk += snprintf(played+pk, sizeof played-pk, "%s; ", s_home[i].name);
+        }
+        xSemaphoreGive(s_home_mx);
+    }
+    snprintf(out,n,"{\"station\":\"%s\",\"playing_on\":\"%s\"}", sname?sname:"radio", played[0]?played:"nothing: connect the home hub or Home Assistant speakers");
+    cJSON_Delete(s); cJSON_Delete(a); return 0;
 }
 
 // ---- growth: each character's own personality, built over time -------------
@@ -1806,6 +2083,30 @@ void app_main(void) {
         .description="Give a lesson to students on every open screen (projector, smart TV, tablets, phones): slides with your face, spoken explanations, students' spoken questions answered between slides, and a tap-to-answer quiz. topic, audience (e.g. '10-year-olds', 'high school', 'adults'), minutes (2-20, default 6), quiz (default true). action stop ends it.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"},\"audience\":{\"type\":\"string\"},\"minutes\":{\"type\":\"integer\"},\"quiz\":{\"type\":\"boolean\"},\"action\":{\"type\":\"string\",\"enum\":[\"start\",\"stop\"]}}}", .run=tool_teach };
     altheon_agent_register_tool(&t_proj); altheon_agent_register_tool(&t_teach);
+    static altheon_tool_t t_now={ .name="clock", .description="The current local date and time.", .params_schema="{\"type\":\"object\",\"properties\":{}}", .run=tool_now };
+    static altheon_tool_t t_tmr={ .name="timer_alarm_reminder",
+        .description="Timers, alarms and reminders, rung by the panel (and on screens/speakers). action set: kind timer (in_minutes), alarm (time like 7:30, repeat e.g. 'weekdays', 'every day', 'mon,wed') or reminder (label = what to remind; time or in_minutes; repeat). action list, cancel (id or label), stop (the ringing one), snooze (in_minutes, default 9).",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"set\",\"list\",\"cancel\",\"stop\",\"snooze\"]},\"kind\":{\"type\":\"string\",\"enum\":[\"timer\",\"alarm\",\"reminder\"]},\"label\":{\"type\":\"string\"},\"time\":{\"type\":\"string\"},\"in_minutes\":{\"type\":\"number\"},\"repeat\":{\"type\":\"string\"},\"id\":{\"type\":\"integer\"}},\"required\":[\"action\"]}", .run=tool_timer };
+    static altheon_tool_t t_lst={ .name="lists",
+        .description="Shopping list, to-do list or any named list. action add/remove (items[]), read, clear, send (texts it to the owner's phone). list defaults to shopping.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"remove\",\"read\",\"clear\",\"send\"]},\"list\":{\"type\":\"string\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"action\"]}", .run=tool_list };
+    static altheon_tool_t t_rtn={ .name="routine",
+        .description="Routines like 'good night' or 'I'm home': save (name + steps in plain words), run (returns the steps: then do each with your tools), schedule (time like 22:30, repeat), list, delete. Run a routine when the user says its name.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"save\",\"run\",\"schedule\",\"list\",\"delete\"]},\"name\":{\"type\":\"string\"},\"steps\":{\"type\":\"string\"},\"time\":{\"type\":\"string\"},\"repeat\":{\"type\":\"string\"}},\"required\":[\"action\"]}", .run=tool_routine };
+    static altheon_tool_t t_hc={ .name="home_control",
+        .description="Control any Home Assistant device by name or entity id: lights (on/off/toggle, brightness 0-100, warmth 2000-6500 K), switches/plugs/fans, covers and blinds (open/close/stop/position 0-100), scenes and scripts (activate), media players (play/pause/stop/next/previous/volume 0-100/on/off), locks (lock only; never unlock).",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"device\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"},\"value\":{\"type\":\"number\"}},\"required\":[\"device\",\"action\"]}", .run=tool_home_control };
+    static altheon_tool_t t_wx={ .name="weather", .description="Current weather and forecast (1-7 days) for a place (default: home).",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"place\":{\"type\":\"string\"},\"days\":{\"type\":\"integer\"}}}", .run=tool_weather };
+    static altheon_tool_t t_mu={ .name="music",
+        .description="Play internet radio (a station name or a genre like 'jazz', 'RTL 102.5', 'classical') on the home's speakers: the hub's Bluetooth speakers, open screens and Home Assistant speakers. where = 'all' or a speaker name. action stop.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"play\",\"stop\"]},\"query\":{\"type\":\"string\"},\"where\":{\"type\":\"string\"}}}", .run=tool_music };
+    altheon_agent_register_tool(&t_now); altheon_agent_register_tool(&t_tmr); altheon_agent_register_tool(&t_lst);
+    altheon_agent_register_tool(&t_rtn); altheon_agent_register_tool(&t_hc);  altheon_agent_register_tool(&t_wx); altheon_agent_register_tool(&t_mu);
+    s_daily_mx = xSemaphoreCreateMutex();
+    daily_load();
+    setenv("TZ", altheon_config_get("tz", "CET-1CEST,M3.5.0,M10.5.0/3"), 1); tzset();
+    xTaskCreate(daily_task, "daily", 6144, NULL, 3, NULL);
     static altheon_tool_t t_voice={ .name="set_voice",
         .description="Change a character's voice. voice: 'native' (a native ElevenLabs voice for whichever language is spoken; the default for all but Altheon), an ElevenLabs voice by name (e.g. Chiara, Donovan, Otto, Kyoko, or the owner's own voices Altheon and Denisa), an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'default', or for Altheon 'custom' (his own voice). For Altheon only: delivery 'matched' (to the owner's recording, default) or 'current', and chamber_effect true/false (extra depth and a faint metallic room).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]},\"voice\":{\"type\":\"string\"},\"delivery\":{\"type\":\"string\"},\"chamber_effect\":{\"type\":\"boolean\"}}}",

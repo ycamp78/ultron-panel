@@ -331,3 +331,21 @@ go2rtc; see `services/vision-service/README.md`).
   or sarcastic faces during lessons; content kept age-appropriate.
 - Hub: `services/vision-service/install_hub.sh` sets the hub up on a Raspberry Pi in one command and starts it at boot.
 - Fire TV Stick / Cube over ADB (Silk or Fully Kiosk); Echo Show via a Silk bookmark; Echo speakers as Bluetooth voice.
+
+## Facing each other, and everything Alexa did (v6.6)
+
+- Turning faces: every character has a clip turned toward someone beside them
+  (skin `live_turn` on the panel; `<who>_turnL/turnR`, mirrored, on the stage).
+  During `ask_character` / `discuss_with` the screens show both characters side
+  by side facing each other (host left, guest right, the speaker lit); the panel
+  shows the speaker turned toward a small bubble of the other. Ends when the user
+  speaks again.
+- Everyday assistant (component `altheon_daily`): internet clock (SNTP, `tz`
+  setting, default Europe/Rome); timers, alarms (repeat on weekdays...),
+  reminders (texted to the owner when nobody is home), snooze/stop; shopping,
+  to-do and any named lists (send to phone); routines ("good night") saved,
+  run on request or on a schedule; `home_control` for any Home Assistant device
+  (lights with brightness/warmth, switches, fans, covers, scenes, scripts, media,
+  locks lock-only); `weather` (Open-Meteo, no key); `music` (internet radio from
+  radio-browser.info on hub speakers, screens and Home Assistant speakers).
+  Tool limit raised to 64.

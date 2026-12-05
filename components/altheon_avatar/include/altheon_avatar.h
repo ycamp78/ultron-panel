@@ -80,6 +80,9 @@ bool altheon_avatar_set_backdrop(const uint8_t *jpg, size_t len, int avatar_x, i
 void altheon_avatar_set_level(float level);         // any task (speaker loudness)
 // Play the character's emotion clip once (if it has one), then carry on as before.
 void altheon_avatar_react(altheon_emotion_t e);     // any task
+// Two characters talking to each other: the speaking face turns toward a small
+// bubble of the other one at the left edge (skin live_turn). NULL ends it. Any task.
+void altheon_avatar_duet(const char *partner);
 
 #ifdef __cplusplus
 }

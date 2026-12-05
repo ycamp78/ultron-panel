@@ -23,6 +23,11 @@ idf_component_register(
         altheon_home
         altheon_doorstep
         altheon_lesson
+        altheon_daily
+        esp_http_client
+        esp_netif
+        lwip
+        mbedtls
         nvs_flash
         json
 )

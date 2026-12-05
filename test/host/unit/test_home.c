@@ -39,6 +39,15 @@ int main(void){
       CHECK(altheon_home_play_body("light.kitchen", "http://x", pb, sizeof pb) == -1, "only media players");
       CHECK(altheon_home_play_body("media_player.k", "http://x\",\"y", pb, sizeof pb) == -1, "url checked");
       CHECK(altheon_home_play_body("media_player.k", "file:///etc", pb, sizeof pb) == -1, "http only"); }
+    { char pa[96], bo[200];
+      CHECK(!altheon_home_control_body("light.kitchen","brightness",40,pa,sizeof pa,bo,sizeof bo) && !strcmp(pa,"/api/services/light/turn_on") && strstr(bo,"\"brightness_pct\":40"),"dim a light");
+      CHECK(!altheon_home_control_body("cover.living_blinds","close",NAN,pa,sizeof pa,bo,sizeof bo) && !strcmp(pa,"/api/services/cover/close_cover"),"close the blinds");
+      CHECK(!altheon_home_control_body("scene.movie_night","activate",NAN,pa,sizeof pa,bo,sizeof bo) && !strcmp(pa,"/api/services/scene/turn_on"),"scene");
+      CHECK(!altheon_home_control_body("media_player.tv","volume",30,pa,sizeof pa,bo,sizeof bo) && strstr(bo,"0.30"),"volume");
+      CHECK(!altheon_home_control_body("lock.front_door","lock",NAN,pa,sizeof pa,bo,sizeof bo),"lock the door");
+      CHECK(altheon_home_control_body("lock.front_door","unlock",NAN,pa,sizeof pa,bo,sizeof bo)==-1,"never unlock by voice");
+      CHECK(altheon_home_control_body("light.x\",\"y","on",NAN,pa,sizeof pa,bo,sizeof bo)==-1,"entity id checked");
+      CHECK(altheon_home_control_body("light.k","brightness",140,pa,sizeof pa,bo,sizeof bo)==-1,"brightness range"); }
     printf("== Heating follows people ==\n");
   { altheon_heat_cfg_t c={.on=true,.comfort=21,.eco=18,.away=16,.empty_min=15,.hold_min=120}; char m;
     CHECK(altheon_heat_target(&c,0,true,-1,NAN,&m)==21 && m=='c',"people in the room -> comfort 21");

@@ -65,3 +65,22 @@ esp_err_t altheon_home_play_url(const char *base, const char *token, const char 
     esp_http_client_cleanup(h);
     return (e == ESP_OK && st < 300) ? ESP_OK : ESP_FAIL;
 }
+
+esp_err_t altheon_home_post(const char *base, const char *token, const char *path, const char *body) {
+    char u[224];
+    if (!base || !token || !path || !body) return ESP_ERR_INVALID_ARG;
+    snprintf(u, sizeof u, "%s%s", base, path);
+    esp_http_client_handle_t h = open_req(u, token, true);
+    if (!h) return ESP_FAIL;
+    esp_http_client_set_header(h, "Content-Type", "application/json");
+    esp_http_client_set_post_field(h, body, strlen(body));
+    esp_err_t e = esp_http_client_perform(h);
+    int st = esp_http_client_get_status_code(h);
+    esp_http_client_cleanup(h);
+    return (e == ESP_OK && st < 300) ? ESP_OK : ESP_FAIL;
+}
+esp_err_t altheon_home_play_media(const char *base, const char *token, const char *entity, const char *url) {
+    char body[400];
+    if (altheon_home_play_body_ex(entity, url, false, body, sizeof body)) return ESP_ERR_INVALID_ARG;
+    return altheon_home_post(base, token, "/api/services/media_player/play_media", body);
+}

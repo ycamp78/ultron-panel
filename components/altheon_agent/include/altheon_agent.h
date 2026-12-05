@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #ifndef ALTHEON_MAX_TOOLS
-#define ALTHEON_MAX_TOOLS 48   // every agent the panel registers (was 16: later tools were dropped)
+#define ALTHEON_MAX_TOOLS 64   // every agent the panel registers (was 16: later tools were dropped)
 #endif
 #ifndef ALTHEON_MAX_TURNS
 #define ALTHEON_MAX_TURNS 8   // tool-call loop guard

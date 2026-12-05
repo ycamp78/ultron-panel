@@ -518,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
             persona = req.get("persona") if req.get("persona") in stage.WHO else Handler.stage_bus.last_persona
             lang = (req.get("lang") or "en")[:5]
             ev = {"type": "say", "persona": persona, "text": text, "emotion": req.get("emotion", "")}
+            duet = req.get("duet") or {}
+            if duet.get("host") in stage.WHO and duet.get("guest") in stage.WHO and duet["host"] != duet["guest"]:
+                ev["duet"] = {"host": duet["host"], "guest": duet["guest"]}     # two characters facing each other
             secs = 0.0
             if req.get("speak") and Handler.doorstep and text:
                 wav = Handler.doorstep.speech(text, lang, req.get("voice"))
@@ -534,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/stage/push":
             # Lesson slides, quizzes and the like, straight to every screen
             ev = req.get("event") or {}
-            if ev.get("type") not in ("slide", "quiz", "lesson_end", "persona", "backdrop", "clear"):
+            if ev.get("type") not in ("slide", "quiz", "lesson_end", "persona", "backdrop", "clear", "duet_end"):
                 return self._json(400, {"error": "unknown event"})
             Handler.stage_bus.push(ev)
             return self._json(200, {"screens": Handler.stage_bus.count()})

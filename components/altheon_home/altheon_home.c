@@ -172,9 +172,48 @@ bool altheon_heat_zone_match(const altheon_home_item_t *h, const char *zone) {
 }
 
 int altheon_home_play_body(const char *entity, const char *url, char *out, size_t n) {
+    return altheon_home_play_body_ex(entity, url, true, out, n);
+}
+int altheon_home_play_body_ex(const char *entity, const char *url, bool announce, char *out, size_t n) {
     if (!entity || strncmp(entity, "media_player.", 13) || !url || strncmp(url, "http", 4) || !out) return -1;
     for (const char *q = entity; *q; q++) if (!isalnum((unsigned char)*q) && *q != '_' && *q != '.') return -1;
     for (const char *q = url; *q; q++) if (*q == '"' || *q == '\\' || (unsigned char)*q < 0x20) return -1;
-    int w = snprintf(out, n, "{\"entity_id\":\"%s\",\"media_content_id\":\"%s\",\"media_content_type\":\"music\",\"announce\":true}", entity, url);
+    int w = snprintf(out, n, "{\"entity_id\":\"%s\",\"media_content_id\":\"%s\",\"media_content_type\":\"music\"%s}", entity, url,
+                     announce ? ",\"announce\":true" : "");
     return (w < 0 || (size_t)w >= n) ? -1 : 0;
+}
+
+int altheon_home_control_body(const char *entity, const char *action, float v, char *path, size_t pn, char *body, size_t bn) {
+    if (!entity || !action || !path || !body) return -1;
+    const char *dot = strchr(entity, '.');
+    char dom[24];
+    if (!dot || dot == entity || (size_t)(dot - entity) >= sizeof dom || strlen(entity) > 80) return -1;
+    for (const char *p = entity; *p; p++) if (!isalnum((unsigned char)*p) && *p != '_' && *p != '.') return -1;
+    memcpy(dom, entity, (size_t)(dot - entity)); dom[dot - entity] = 0;
+    const char *svc = NULL; char extra[64] = "";
+    bool has_v = !isnan(v);
+    if (!strcmp(dom, "scene") || !strcmp(dom, "script")) { if (!strcmp(action, "activate") || !strcmp(action, "on")) svc = "turn_on"; }
+    else if (!strcmp(dom, "cover")) {
+        if (!strcmp(action, "open")) svc = "open_cover"; else if (!strcmp(action, "close")) svc = "close_cover";
+        else if (!strcmp(action, "stop")) svc = "stop_cover";
+        else if (!strcmp(action, "position") && has_v && v >= 0 && v <= 100) { svc = "set_cover_position"; snprintf(extra, sizeof extra, ",\"position\":%d", (int)v); }
+    } else if (!strcmp(dom, "media_player")) {
+        if (!strcmp(action, "play")) svc = "media_play"; else if (!strcmp(action, "pause")) svc = "media_pause";
+        else if (!strcmp(action, "stop")) svc = "media_stop"; else if (!strcmp(action, "next")) svc = "media_next_track";
+        else if (!strcmp(action, "previous")) svc = "media_previous_track";
+        else if (!strcmp(action, "on")) svc = "turn_on"; else if (!strcmp(action, "off")) svc = "turn_off";
+        else if (!strcmp(action, "volume") && has_v && v >= 0 && v <= 100) { svc = "volume_set"; snprintf(extra, sizeof extra, ",\"volume_level\":%.2f", v / 100.0f); }
+    } else if (!strcmp(dom, "lock")) {
+        if (!strcmp(action, "lock")) svc = "lock";                     // unlock: never by voice
+    } else if (!strcmp(dom, "light")) {
+        if (!strcmp(action, "on")) svc = "turn_on"; else if (!strcmp(action, "off")) svc = "turn_off"; else if (!strcmp(action, "toggle")) svc = "toggle";
+        else if (!strcmp(action, "brightness") && has_v && v >= 0 && v <= 100) { svc = "turn_on"; snprintf(extra, sizeof extra, ",\"brightness_pct\":%d", (int)v); }
+        else if (!strcmp(action, "warmth") && has_v && v >= 2000 && v <= 6500) { svc = "turn_on"; snprintf(extra, sizeof extra, ",\"color_temp_kelvin\":%d", (int)v); }
+    } else if (!strcmp(dom, "switch") || !strcmp(dom, "fan") || !strcmp(dom, "input_boolean") || !strcmp(dom, "humidifier")) {
+        if (!strcmp(action, "on")) svc = "turn_on"; else if (!strcmp(action, "off")) svc = "turn_off"; else if (!strcmp(action, "toggle")) svc = "toggle";
+    }
+    if (!svc) return -1;
+    int a = snprintf(path, pn, "/api/services/%s/%s", dom, svc);
+    int b = snprintf(body, bn, "{\"entity_id\":\"%s\"%s}", entity, extra);
+    return (a > 0 && (size_t)a < pn && b > 0 && (size_t)b < bn) ? 0 : -1;
 }

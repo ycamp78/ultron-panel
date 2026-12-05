@@ -39,6 +39,18 @@
   body.student #name{left:0;right:0;width:auto;top:calc(15% + min(11vh,20vw) + 1.5vh);font-size:2.2vh}
   body.student #slide{left:4vw;top:36vh;bottom:16vh}
   body.student:not(.lesson) #slide{display:none}
+  /* duet: two characters facing each other (host left looks right, guest right looks left) */
+  .duo{position:fixed;top:40%;width:min(54vh,40vw);height:min(54vh,40vw);border-radius:50%;overflow:hidden;transform:translate(-50%,-50%);
+       box-shadow:0 0 0 .5vh rgba(201,162,39,.35);background:#111 center/cover;display:none;transition:box-shadow .3s,opacity .5s,transform .5s}
+  .duo video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .duo.speak{box-shadow:0 0 0 .7vh rgba(201,162,39,.75),0 0 8vh rgba(201,162,39,.35)}
+  #duoL{left:28%} #duoR{left:72%}
+  .duoName{position:fixed;top:calc(40% + min(27vh,20vw) + 2.5vh);width:40vw;text-align:center;font-weight:700;letter-spacing:.3em;font-size:2.8vh;color:#e8d9a8;transform:translateX(-50%);display:none}
+  #duoNL{left:28%} #duoNR{left:72%}
+  body.duet .duo, body.duet .duoName{display:block}
+  body.duet #face, body.duet #name{display:none}
+  body.duet.lesson .duo{display:none}
+  @media (max-aspect-ratio:1/1){ #duoL{left:27%} #duoR{left:73%} .duo{width:42vw;height:42vw} .duoName{top:calc(40% + 21vw + 2vh)} }
   body.student #slide{bottom:22vh}
   body.student #slide h1{font-size:3.4vh;margin-bottom:2vh}
   body.student #slide li{font-size:2.3vh}
@@ -53,6 +65,8 @@
 <div id="face"></div>
 <div id="name"></div>
 <div id="sub"></div>
+<div id="duoL" class="duo"></div><div id="duoR" class="duo"></div>
+<div id="duoNL" class="duoName"></div><div id="duoNR" class="duoName"></div>
 <div id="slide"></div>
 <div id="join"></div>
 <button id="mic" title="Hold to talk">🎤</button>
@@ -95,13 +109,39 @@ function setWho(w){
   [...face.querySelectorAll("video")].forEach(v => v.classList.remove("on"));
   cur = null; show("idle");
 }
+// ── Duet: "Buddy, is Altheon right?" both on screen, facing each other ──
+let duet = null;
+function duoClip(box, who, side, play){
+  const want = who + "_turn" + side;
+  let v = box.querySelector("video");
+  if (!v || v.dataset.k !== want) {
+    box.innerHTML = ""; box.style.backgroundImage = "url('" + q("/stage/media/" + who + ".jpg") + "')";
+    v = document.createElement("video"); v.muted = true; v.playsInline = true; v.loop = true; v.dataset.k = want;
+    v.src = q("/stage/media/" + want + ".mp4");
+    v.onerror = () => v.remove();                          // no turning clip: the still portrait stays
+    box.appendChild(v);
+  }
+  if (play) v.play().catch(()=>{}); else { v.pause(); v.currentTime = 0.4; }
+}
+function setDuet(d, speaker){
+  if (!d) { if (duet) { duet = null; document.body.classList.remove("duet"); } return; }
+  duet = d; document.body.classList.add("duet");
+  document.getElementById("duoNL").textContent = NAMES[d.host]; document.getElementById("duoNR").textContent = NAMES[d.guest];
+  const L = document.getElementById("duoL"), R = document.getElementById("duoR");
+  duoClip(L, d.host, "R", speaker === d.host); duoClip(R, d.guest, "L", speaker === d.guest);
+  L.classList.toggle("speak", speaker === d.host); R.classList.toggle("speak", speaker === d.guest);
+}
+function duetQuiet(){ if (!duet) return; ["duoL","duoR"].forEach(id => { const v = document.querySelector("#" + id + " video"); if (v) v.pause(); document.getElementById(id).classList.remove("speak"); }); }
+
 function say(ev){
+  setDuet(ev.duet || null, ev.persona);
   if (ev.persona) setWho(ev.persona);
   clearTimeout(subTimer);
   sub.textContent = ev.text || "";
   const emo = EMO[ev.emotion || ""];
   const talk = () => { talking = true; show("talk"); };
-  const done = () => { talking = false; show("idle"); subTimer = setTimeout(()=> sub.textContent = "", 4000); };
+  const done = () => { talking = false; show("idle"); duetQuiet(); subTimer = setTimeout(()=> sub.textContent = "", 4000); };
+  if (ev.duet) sub.textContent = (NAMES[ev.persona] ? NAMES[ev.persona].charAt(0) + NAMES[ev.persona].slice(1).toLowerCase() + ": " : "") + (ev.text || "");
   if (emo) {                              // the emotion clip once, then talking
     const v = vid(emo);
     if (v) { show(emo); v.onended = () => { if (cur === v) (talking ? talk() : (ev.audio ? null : done())); }; }
@@ -126,7 +166,8 @@ function connect(){
       else if (ev.type === "slide") slide(ev);
       else if (ev.type === "quiz") quiz(ev);
       else if (ev.type === "lesson_end") endLesson();
-      else if (ev.type === "clear") { endLesson(); sub.textContent = ""; }
+      else if (ev.type === "clear") { endLesson(); setDuet(null); sub.textContent = ""; }
+      else if (ev.type === "duet_end") setDuet(null);
       else if (ev.type === "listen") { if (HAS_MIC && !STUDENT) record(ev.seconds || 8, ev.lang); }
     } catch(e){} };
   es.onerror = () => { document.getElementById("dot").classList.add("off"); };   // EventSource reconnects by itself

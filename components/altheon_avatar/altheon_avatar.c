@@ -71,6 +71,40 @@ static bool decode(const char *skin, const char *who, int frame, uint16_t *dst) 
     return true;
 }
 
+// Duet: the other character in a bubble at the left edge; this face turns toward it.
+static char s_partner_req[9], s_partner[9]; static atomic_int s_partner_gen; static int s_partner_seen;
+static lv_obj_t *s_bub; static uint16_t *s_bub_buf; static lv_img_dsc_t s_bub_dsc;
+static int s_turn_len, s_turn_frame;
+void altheon_avatar_duet(const char *partner) {
+    snprintf(s_partner_req, sizeof s_partner_req, "%s", partner ? partner : "");
+    atomic_fetch_add(&s_partner_gen, 1);
+}
+static void duet_apply(void) {                  // LVGL task only
+    snprintf(s_partner, sizeof s_partner, "%s", s_partner_req);
+    if (!s_partner[0] || !strcmp(s_partner, s_who)) { if (s_bub) lv_obj_add_flag(s_bub, LV_OBJ_FLAG_HIDDEN); s_partner[0] = 0; return; }
+    if (!s_bub_buf) s_bub_buf = heap_caps_malloc(PX * 2, MALLOC_CAP_SPIRAM);
+    if (!s_bub_buf) return;
+    static const char *const SRC[] = { "live_idle", "live_talk", "real" };
+    bool ok = false;
+    for (int i = 0; i < 3 && !ok; i++) ok = decode(SRC[i], s_partner, 0, s_bub_buf);
+    if (!ok) return;
+    if (!s_bub) {
+        s_bub = lv_img_create(lv_obj_get_parent(s_img));
+        s_bub_dsc.header.cf = LV_IMG_CF_TRUE_COLOR; s_bub_dsc.header.w = ALTHEON_AVATAR_SIZE; s_bub_dsc.header.h = ALTHEON_AVATAR_SIZE;
+        s_bub_dsc.data_size = PX * 2; s_bub_dsc.data = (const uint8_t *)s_bub_buf;
+        lv_obj_clear_flag(s_bub, LV_OBJ_FLAG_CLICKABLE);
+        lv_img_set_zoom(s_bub, 120);                             // ~47%: a small face
+        lv_obj_set_style_radius(s_bub, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_clip_corner(s_bub, true, 0);
+        lv_obj_set_style_border_width(s_bub, 3, 0);
+        lv_obj_set_style_border_color(s_bub, lv_color_hex(0xC9A227), 0);
+    }
+    lv_img_set_src(s_bub, &s_bub_dsc);
+    lv_obj_align(s_bub, LV_ALIGN_LEFT_MID, -40, -60);
+    lv_obj_clear_flag(s_bub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_bub);
+}
+
 static atomic_int s_emo_req;                  // emotion asked for (any task)
 static const char *s_emo_skin; static int s_emo_len, s_emo_frame;
 
@@ -79,6 +113,7 @@ void altheon_avatar_react(altheon_emotion_t e) { atomic_store(&s_emo_req, (int)e
 bool altheon_avatar_load(const char *skin, const char *who) {
     if (!s_pack || !s_img) return false;
     s_live = false; s_emo_skin = NULL;
+    atomic_fetch_add(&s_partner_gen, 1);         // re-check the duet for the new face
     snprintf(s_skin, sizeof s_skin, "%s", skin ? skin : "");
     if (who && who != s_who) snprintf(s_who, sizeof s_who, "%s", who);
     if (!skin || !strcmp(skin, "live")) {                     // real video, if this character has it
@@ -130,6 +165,15 @@ void altheon_avatar_tick(uint32_t now) {
             const char *sk = altheon_emotion_skin((altheon_emotion_t)req);
             int len = sk ? altheon_avatar_clip_len(s_pack, s_pack_len, sk, s_who) : 0;
             if (len) { s_emo_skin = sk; s_emo_len = len; s_emo_frame = 0; }
+        }
+        int gen = atomic_load(&s_partner_gen);
+        if (gen != s_partner_seen) { s_partner_seen = gen; duet_apply();
+                                     s_turn_len = s_partner[0] ? altheon_avatar_clip_len(s_pack, s_pack_len, "live_turn", s_who) : 0; s_turn_frame = 0; }
+        if (s_partner[0] && s_turn_len && !s_emo_skin) {          // facing the other character: talk toward them
+            s_lnext = now + 1000 / ALTHEON_AVATAR_LIVE_FPS;
+            int f = talking ? (s_turn_frame = (s_turn_frame + 1) % s_turn_len) : (s_turn_len > 3 ? 3 : 0);
+            if (decode("live_turn", s_who, f, s_buf[s_lback])) { lv_img_set_src(s_img, &s_dsc[s_lback]); s_shown = s_lback; s_lback ^= 1; }
+            return;
         }
         if (s_emo_skin) {                                       // play it once at its own pace, then resume
             s_lnext = now + 1000 / ALTHEON_AVATAR_LIVE_FPS;

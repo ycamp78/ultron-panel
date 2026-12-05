@@ -18,8 +18,8 @@ static const char *KEYS[] = { "openai_key","ai_base","ai_model","relay_url","dev
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token","backdrop","backdrop_cam",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
-                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice", NULL };
-#define NK 53
+                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz", NULL };
+#define NK 54
 static char VAL[NK][192];
 static bool HAVE[NK];
 

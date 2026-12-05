@@ -14,13 +14,17 @@ FPS, SECS, FADE, Q = 10, {"idle": 4.0, "talk": 5.0, "laugh": 2.4, "sad": 2.4, "w
 EMOTIONS = ("laugh", "sad", "worry", "smirk", "flirt")
 EMO_FPS, EMO_SECS, EMO_Q = 8, 3.0, 68     # emotion clips: 3 s sampled at 8 fps (played at 10), smaller files
 for e in EMOTIONS: SECS[e] = EMO_SECS
+# "turn": turned toward the other character (looking to the left of the frame), a seamless
+# loop used when two characters talk to each other. Usually the 540 px stage clip <who>_turnL.mp4
+# with "turn_crop": [0, 0, 540]. Stored as skin live_turn.
+SECS["turn"] = 4.0
 cfg = json.load(open(sys.argv[1])); pin, pout = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 work = pathlib.Path(sys.argv[4]); work.mkdir(parents=True, exist_ok=True)
 
-def frames(src, crop, secs, tag, loop=True):
+def frames(src, crop, secs, tag, loop=True, lean=False):
     x, y, s = crop; d = work / tag; d.mkdir(exist_ok=True)
     for f in d.glob("*.png"): f.unlink()
-    fps, q = (FPS, Q) if loop else (EMO_FPS, EMO_Q)
+    fps, q = (FPS, Q) if loop and not lean else (EMO_FPS, EMO_Q)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "0" if loop else "0.3", "-i", src, "-t", str(secs),
                     "-vf", f"fps={fps},crop={s}:{s}:{x}:{y},scale=240:240:flags=lanczos", str(d / "%03d.png")], check=True)
     ims = [Image.open(f).convert("RGB") for f in sorted(d.glob("*.png"))]
@@ -46,9 +50,10 @@ for i in range(n):
     ents.append((skin.rstrip(b"\0"), who.rstrip(b"\0"), fi, b[off:off+ln]))
 added = 0
 for who, c in cfg.items():
-    for clip in ("idle", "talk") + EMOTIONS:
+    for clip in ("idle", "talk") + EMOTIONS + ("turn",):
         if not c.get(clip): continue
-        for fi, data in enumerate(frames(c[clip], c["crop"], SECS[clip], f"{who}_{clip}", loop=clip not in EMOTIONS)):
+        for fi, data in enumerate(frames(c[clip], c.get(clip + "_crop", c["crop"]), SECS[clip], f"{who}_{clip}",
+                                         loop=clip not in EMOTIONS, lean=clip == "turn")):
             ents.append((f"live_{clip}".encode(), who.encode(), fi, data)); added += 1
     if c.get("mouth") and c.get("talk"):          # lip sync: how open the mouth is in each talking frame (0..255)
         ents.append((b"live_mouth", who.encode(), 0, bytes(max(0, min(255, round(v * 255))) for v in c["mouth"])))
