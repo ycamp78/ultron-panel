@@ -20,11 +20,15 @@ WHO = ["altheon", "buddy", "bob", "faye", "maya", "cassie"]
 
 
 def align(img, ref):
-    """Warp img onto ref (similarity transform from ORB matches). Returns (warped, inlier score)."""
-    orb = cv2.ORB_create(4000)
+    """Warp img onto ref: features on the face only (the generator may re-pose the head or
+    repaint the background), then a fine local refinement around the lower face.
+    Returns (warped, inlier score)."""
+    orb = cv2.ORB_create(5000)
     g1, g2 = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
+    H, W = g2.shape
+    face = np.zeros_like(g2); face[int(H * .12):int(H * .92), int(W * .22):int(W * .78)] = 255
     k1, d1 = orb.detectAndCompute(g1, None)
-    k2, d2 = orb.detectAndCompute(g2, None)
+    k2, d2 = orb.detectAndCompute(g2, face)
     if d1 is None or d2 is None:
         return None, 0
     m = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2)
@@ -32,10 +36,28 @@ def align(img, ref):
     if len(m) < 12:
         return None, 0
     a = np.float32([k1[x.queryIdx].pt for x in m]); b = np.float32([k2[x.trainIdx].pt for x in m])
-    M, inl = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=4)
+    M, inl = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=3)
     if M is None:
         return None, 0
-    return cv2.warpAffine(img, M, (ref.shape[1], ref.shape[0]), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE), int(inl.sum())
+    out = cv2.warpAffine(img, M, (W, H), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+    # refine on the nose/cheeks/chin band (mouth itself excluded: it is what changes)
+    try:
+        y0, y1, x0, x1 = int(H * .45), int(H * .95), int(W * .25), int(W * .75)
+        t = cv2.GaussianBlur(g2[y0:y1, x0:x1], (5, 5), 0).astype(np.float32)
+        s = cv2.GaussianBlur(cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)[y0:y1, x0:x1], (5, 5), 0).astype(np.float32)
+        mk = np.full(t.shape, 255, np.uint8)
+        hh, ww = t.shape
+        cv2.ellipse(mk, (ww // 2, int(hh * .45)), (int(ww * .22), int(hh * .16)), 0, 0, 360, 0, -1)
+        R = np.eye(2, 3, dtype=np.float32)
+        _, R = cv2.findTransformECC(t, s, R, cv2.MOTION_EUCLIDEAN,
+                                    (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 80, 1e-5), mk, 5)
+        T = np.vstack([M, [0, 0, 1]]); Rf = np.vstack([cv2.invertAffineTransform(R), [0, 0, 1]])
+        Rf = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1]]) @ Rf @ np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1]])
+        M2 = (Rf @ T)[:2]
+        out = cv2.warpAffine(img, M2, (W, H), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+    except cv2.error:
+        pass
+    return out, int(inl.sum())
 
 
 def mouth_box(ref, shapes):
@@ -85,7 +107,7 @@ def main():
         if img is None:
             continue
         best = max(((w,) + align(img, r) for w, r in refs.items()), key=lambda t: t[2])
-        if best[1] is None or best[2] < 25:
+        if best[1] is None or best[2] < 10:
             print("?? can't match", os.path.basename(f)); continue
         per[best[0]].append((f, best[1]))
         print(f"{os.path.basename(f)} -> {best[0]} ({best[2]} matches)")

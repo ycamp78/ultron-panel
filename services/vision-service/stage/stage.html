@@ -224,9 +224,14 @@ const mouths = {};
 function loadMouths(w){
   if (mouths[w] !== undefined) return;
   mouths[w] = null;
+  // m0 (closed) .. m3 (wide open); 3 shapes are enough (the widest then stands in for the 4th)
   const imgs = [0, 1, 2, 3].map(i => { const im = new Image(); im.src = q("/stage/media/" + w + "_m" + i + ".jpg"); return im; });
-  let ok = 0, bad = false;
-  imgs.forEach(im => { im.onload = () => { if (++ok === 4 && !bad) mouths[w] = imgs; }; im.onerror = () => { bad = true; }; });
+  const state = [0, 0, 0, 0];
+  const check = () => {
+    if (state.slice(0, 3).some(s => s !== 1) || state[3] === 0) return;
+    mouths[w] = state[3] === 1 ? imgs : [imgs[0], imgs[1], imgs[2], imgs[2]];
+  };
+  imgs.forEach((im, i) => { im.onload = () => { state[i] = 1; check(); }; im.onerror = () => { state[i] = -1; check(); }; });
 }
 function setWho(w){
   if (!WHO.includes(w) || w === who && cur) return;
