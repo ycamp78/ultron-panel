@@ -50,6 +50,33 @@ def mood_of(text):
     return "neutral"
 
 
+def explain_error(e, lang="en"):
+    """Turn an OpenAI / network failure into one sentence the user can act on."""
+    import urllib.error
+    code, msg, kind = getattr(e, "code", None), "", ""
+    if isinstance(e, urllib.error.HTTPError):
+        try:
+            err = json.loads(e.read() or b"{}").get("error", {}) or {}
+            msg, kind = (err.get("message") or "")[:160], (err.get("code") or err.get("type") or "")
+        except Exception:
+            pass
+    it = (lang or "").startswith("it")
+    if "no OpenAI key" in str(e):
+        return "Manca la chiave OpenAI: apri la pagina localhost:8099/desk/setup e incollala." if it else "There's no OpenAI key: open localhost:8099/desk/setup and paste it."
+    if code == 401:
+        return "OpenAI rifiuta la chiave: è sbagliata o cancellata. Creane una nuova e incollala in localhost:8099/desk/setup." if it else "OpenAI refuses the key (wrong or deleted). Make a new one and paste it at localhost:8099/desk/setup."
+    if code == 429 and "quota" in (kind + msg).lower():
+        return "Il conto OpenAI non ha credito. Aggiungi credito su platform.openai.com, alla voce Billing." if it else "The OpenAI account has no credit: add some at platform.openai.com → Billing."
+    if code == 429:
+        return "OpenAI dice troppe richieste: riprova tra un minuto." if it else "OpenAI says too many requests: try again in a minute."
+    if code == 403 or code == 404:
+        return (f"OpenAI non permette questo modello o progetto ({kind or code}): controlla i permessi della chiave." if it
+                else f"OpenAI doesn't allow this model or project ({kind or code}): check the key's permissions.")
+    if code:
+        return f"OpenAI ha dato errore {code}: {msg}" if it else f"OpenAI error {code}: {msg}"
+    return "Non riesco a raggiungere internet da Linux: controlla la connessione." if it else "I can't reach the internet: check the connection."
+
+
 def http_json(url, body=None, headers=None, timeout=60):
     data = json.dumps(body).encode() if body is not None else None
     h = {"Content-Type": "application/json", **(headers or {})}
@@ -294,8 +321,10 @@ class DeskAgent:
                         msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:6000]})
                 self.say("[concerned] That took too many steps. Can you say it more simply?")
             except Exception as e:
-                print("[desk] turn failed:", e)
-                self.say("[concerned] I can't think right now: check the internet connection and the OpenAI key.")
+                why = explain_error(e, self.lang)
+                print("[desk] turn failed:", why, "|", repr(e)[:300])
+                self.push({"type": "heard", "text": "⚠ " + why})
+                self.say("[concerned] " + why)
 
     # ── tools ─────────────────────────────────────────────────────────────
     def t_switch_character(self, character):
