@@ -68,7 +68,14 @@ def explain_error(e, lang="en"):
     if code == 429 and "quota" in (kind + msg).lower():
         return "Il conto OpenAI non ha credito. Aggiungi credito su platform.openai.com, alla voce Billing." if it else "The OpenAI account has no credit: add some at platform.openai.com → Billing."
     if code == 429:
-        return "OpenAI dice troppe richieste: riprova tra un minuto." if it else "OpenAI says too many requests: try again in a minute."
+        m = re.search(r"on (requests|tokens) per (min|day)[^:]*: Limit (\d+)", msg + " " + kind)
+        if m:
+            per = {"min": ("al minuto", "per minute"), "day": ("al giorno", "per day")}[m.group(2)]
+            what = {"requests": ("richieste", "requests"), "tokens": ("token", "tokens")}[m.group(1)]
+            return (f"OpenAI limita questo conto a {m.group(3)} {what[0]} {per[0]}: è il limite dei conti senza credito. Aggiungi almeno 5 dollari su platform.openai.com, Billing, e il limite sale."
+                    if it else f"OpenAI limits this account to {m.group(3)} {what[1]} {per[1]} (the limit for accounts without credit). Add at least $5 at platform.openai.com → Billing to raise it.")
+        return ("OpenAI dice troppe richieste anche dopo tre tentativi. Di solito succede ai conti senza credito: aggiungi almeno 5 dollari su platform.openai.com, Billing."
+                if it else "OpenAI still says too many requests after three tries. This usually means the account has no credit: add at least $5 at platform.openai.com → Billing.")
     if code == 403 or code == 404:
         return (f"OpenAI non permette questo modello o progetto ({kind or code}): controlla i permessi della chiave." if it
                 else f"OpenAI doesn't allow this model or project ({kind or code}): check the key's permissions.")
@@ -182,6 +189,7 @@ class DeskAgent:
         self.answers = {}
         self.busy = threading.Lock()
         self.last_talk = 0.0              # when the last exchange ended (hands-free follow-ups)
+        self.failed = False
         self.eye, self.eye_at = None, 0.0  # latest picture from the PC's webcam
         self.last_greet = 0.0
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -265,8 +273,22 @@ class DeskAgent:
             raise RuntimeError("no OpenAI key: open the setup page")
         body = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
         if tools: body["tools"] = tools
-        r = http_json("https://api.openai.com/v1/chat/completions", body, {"Authorization": f"Bearer {key}"})
-        return r["choices"][0]["message"]
+        import urllib.error
+        for attempt in range(3):
+            try:
+                r = http_json("https://api.openai.com/v1/chat/completions", body, {"Authorization": f"Bearer {key}"})
+                return r["choices"][0]["message"]
+            except urllib.error.HTTPError as e:
+                # "too many requests": wait as OpenAI asks and try again (not for "no credit")
+                if e.code != 429 or attempt == 2:
+                    raise
+                peek = e.read() or b""
+                e.read = lambda b=peek: b
+                if b"quota" in peek:
+                    raise
+                wait = float(e.headers.get("retry-after") or 0) or (4 * (attempt + 1))
+                print(f"[desk] OpenAI busy, retrying in {wait:.0f}s")
+                time.sleep(min(wait, 20))
 
     # ── a turn ────────────────────────────────────────────────────────────
     def on_heard(self, text, room="desk"):
@@ -283,10 +305,10 @@ class DeskAgent:
 
     def handle(self, text, silent_user=False):
         with self.busy:
-            try:
-                self._handle(text, silent_user)
-            finally:
-                self.last_talk = time.time()
+            self.failed = False
+            self._handle(text, silent_user)
+            # after a failure, hands-free waits for a name again (no loops on background noise)
+            self.last_talk = 0.0 if self.failed else time.time()
 
     def _handle(self, text, silent_user=False):
         if True:
@@ -321,6 +343,7 @@ class DeskAgent:
                         msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(res, ensure_ascii=False)[:6000]})
                 self.say("[concerned] That took too many steps. Can you say it more simply?")
             except Exception as e:
+                self.failed = True
                 why = explain_error(e, self.lang)
                 print("[desk] turn failed:", why, "|", repr(e)[:300])
                 self.push({"type": "heard", "text": "⚠ " + why})
