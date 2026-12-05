@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Altheon</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Altheon">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#07090c">
+<script>
+  // installable as an app on phones and PCs: manifest and icon carry the stage key
+  (function(){ var k = new URLSearchParams(location.search).get("k") || "";
+    var l = document.createElement("link"); l.rel = "manifest"; l.href = "/stage/manifest.json?k=" + encodeURIComponent(k); document.head.appendChild(l);
+    var i = document.createElement("link"); i.rel = "apple-touch-icon"; i.href = "/stage/icon-180.png?k=" + encodeURIComponent(k); document.head.appendChild(i); })();
+</script>
 <style>
   html,body{margin:0;height:100%;background:#07090c;color:#eef1f4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;cursor:none}
   #bg{position:fixed;inset:0;background:#07090c center/cover no-repeat;filter:blur(18px) brightness(.45);transform:scale(1.08);transition:opacity 1.2s}
@@ -58,6 +69,29 @@
   body.student #slide .opt{font-size:2.3vh;padding:1.6vh 4vw}
   body.student #sub{font-size:2.2vh;bottom:2.5vh;left:4vw;right:15vh;text-align:left;min-height:0}
   @media (max-aspect-ratio:1/1){ body:not(.student).lesson #slide{left:6vw;top:48vh} body:not(.student).lesson #face{left:50%;top:22%} }
+  /* Altheon for Windows: the app window on the PC */
+  body.desk{cursor:auto}
+  body.desk #sub{bottom:13vh}
+  #deskbar{position:fixed;left:2vw;right:2vw;bottom:2vh;display:none;gap:1vw;align-items:center}
+  body.desk #deskbar{display:flex}
+  body.desk #mic{position:static;display:block;width:7vh;height:7vh;font-size:3.2vh;flex:none}
+  #say{flex:1;font-size:2.4vh;padding:1.6vh 2vw;border-radius:4vh;border:.2vh solid #2d3644;background:#121820;color:#eef1f4;outline:none}
+  .sw{flex:none;font-size:1.9vh;padding:1.2vh 1.4vw;border-radius:3vh;border:.2vh solid #2d3644;background:#121820;color:#9aa4b0;cursor:pointer}
+  .sw.on{color:#eef1f4;border-color:#3fbf6a}
+  #eye{position:fixed;right:2vh;top:2vh;width:22vh;border-radius:1.2vh;transform:scaleX(-1);display:none;opacity:.85;box-shadow:0 0 0 .3vh #3fbf6a}
+  body.desk.seeing #eye{display:block}
+  #you{position:fixed;left:8vw;right:8vw;bottom:21vh;text-align:center;font-size:2.3vh;color:#8fa3c4;min-height:3vh}
+  body.desk #dot{display:none}
+  /* phone: the face on top, the bar at the bottom, thumbs-sized */
+  body.phone #face{top:34%;width:min(46vh,78vw);height:min(46vh,78vw)}
+  body.phone #name{top:calc(34% + min(23vh,39vw) + 2vh)}
+  body.phone #sub{font-size:2.6vh;bottom:15vh}
+  body.phone #you{bottom:24vh;font-size:1.9vh}
+  body.phone #deskbar{flex-wrap:wrap;bottom:max(2vh, env(safe-area-inset-bottom))}
+  body.phone #say{order:3;flex-basis:100%;font-size:16px}
+  body.phone .sw{font-size:13px}
+  body.phone #mic{width:9vh;height:9vh;order:2;margin-left:auto}
+  body.phone #eye{width:16vh}
 </style>
 </head>
 <body>
@@ -71,6 +105,14 @@
 <div id="join"></div>
 <button id="mic" title="Hold to talk">🎤</button>
 <div id="dot" class="off"></div>
+<video id="eye" muted playsinline></video>
+<div id="you"></div>
+<div id="deskbar">
+  <button class="sw" id="swEar" title="Hands-free: just say a character's name">👂 Hands-free</button>
+  <button class="sw" id="swEye" title="Altheon can see you through the webcam">👁 Camera</button>
+  <button class="sw" id="swPhone" title="Use Altheon on your phone">📱 Phone</button>
+  <input id="say" placeholder="Type to Altheon… or hold the 🎤 / the space bar and talk" autocomplete="off">
+</div>
 <div id="tap" hidden>Tap or press OK once to let Altheon speak here</div>
 <script>
 // Altheon stage: the living avatar on a projector, TV or PC screen.
@@ -168,6 +210,9 @@ function connect(){
       else if (ev.type === "lesson_end") endLesson();
       else if (ev.type === "clear") { endLesson(); setDuet(null); sub.textContent = ""; }
       else if (ev.type === "duet_end") setDuet(null);
+      else if (ev.type === "heard") { you.textContent = "You: " + ev.text; setTimeout(() => you.textContent = "", 6000); }
+      else if (ev.type === "music") { radio.src = ev.url; radio.volume = .6; radio.play().catch(()=>{}); you.textContent = "♪ " + (ev.name || ""); }
+      else if (ev.type === "music_stop") { radio.pause(); radio.removeAttribute("src"); }
       else if (ev.type === "listen") { if (HAS_MIC && !STUDENT) record(ev.seconds || 8, ev.lang); }
     } catch(e){} };
   es.onerror = () => { document.getElementById("dot").classList.add("off"); };   // EventSource reconnects by itself
@@ -220,7 +265,7 @@ async function record(seconds, lang){
 const mic = document.getElementById("mic");
 mic.onpointerdown = e => { e.stopPropagation(); unlock(); record(20); };
 mic.onpointerup = () => { if (rec && rec.state === "recording") setTimeout(() => rec && rec.stop(), 300); };
-addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && document.body.classList.contains("cantalk")) record(7); });
+addEventListener("keydown", e => { if (!DESK && (e.key === "Enter" || e.key === " ") && document.body.classList.contains("cantalk")) record(7); });
 
 // Browsers only allow sound after one tap / remote OK press.
 function unlock(){ unlocked = true; document.getElementById("tap").hidden = true; audio.play().catch(()=>{}); }
@@ -230,6 +275,91 @@ audio.play().then(unlock).catch(()=>{});           // kiosk browsers allow it st
 document.getElementById("bg").style.backgroundImage = "url('" + q("/stage/backdrop") + "')";
 setWho(new URLSearchParams(location.search).get("who") || "altheon");
 connect();
+
+// ── Altheon for Windows (?desk=1): the PC's microphone and webcam, always on while the window is open ──
+const DESK = P.get("desk") === "1", you = document.getElementById("you"), radio = new Audio();
+if (DESK) {
+  document.body.classList.add("desk", "cantalk");
+  document.getElementById("deskbar").prepend(document.getElementById("mic"));
+  const box = document.getElementById("say");
+  box.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter" && box.value.trim()) {
+      fetch(q("/stage/type"), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: box.value.trim()})});
+      box.value = "";
+    }
+  });
+  // hold the space bar to talk (when not typing)
+  let spaceDown = false;
+  addEventListener("keydown", e => { if (e.code === "Space" && document.activeElement !== box && !spaceDown) { spaceDown = true; e.preventDefault(); unlock(); record(20); } });
+  addEventListener("keyup", e => { if (e.code === "Space" && spaceDown) { spaceDown = false; setTimeout(() => rec && rec.state === "recording" && rec.stop(), 300); } });
+  const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch(e) { return d; } };
+  const keep = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch(e) {} };
+  const swEar = document.getElementById("swEar"), swEye = document.getElementById("swEye");
+  const PHONE = P.get("phone") === "1";
+  if (PHONE) document.body.classList.add("phone");
+  // on the phone: hold the mic to talk; hands-free and camera stay off until you switch them on
+  let ear = pref("ear", !PHONE), eye = pref("eye", !PHONE);
+
+  // Hands-free: hear speech, send it; Altheon answers when you say a name (or right after he spoke)
+  let ctx = null, an = null, buf = null, loud = 0, quiet = 0, auto = null, autoChunks = [];
+  async function startEar(){
+    try {
+      stream = stream || await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+      ctx = ctx || new AudioContext(); const src = ctx.createMediaStreamSource(stream);
+      an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an); buf = new Float32Array(an.fftSize);
+    } catch(e) { ear = false; paint(); }
+  }
+  function busyTalking(){ return talking || !audio.paused || (rec && !auto); }
+  setInterval(() => {
+    if (!ear || !an) return;
+    an.getFloatTimeDomainData(buf);
+    let e = 0; for (const x of buf) e += x * x; e = Math.sqrt(e / buf.length);
+    if (busyTalking()) { loud = 0; if (auto) { auto.onstop = null; auto.stop(); auto = null; } return; }   // don't hear himself
+    if (e > 0.02) { loud++; quiet = 0; } else { quiet++; }
+    if (!auto && loud > 3) {
+      const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/mp4";
+      autoChunks = []; auto = new MediaRecorder(stream, {mimeType: mime}); auto.ondataavailable = d => autoChunks.push(d.data);
+      auto.onstop = () => { const b = new Blob(autoChunks, {type: mime}); auto = null;
+        if (b.size > 4000) fetch(q("/stage/hear") + "&auto=1", {method: "POST", headers: {"Content-Type": mime}, body: b}); };
+      auto.start(); auto.t0 = Date.now(); quiet = 0;
+    }
+    if (auto && (quiet > 9 || Date.now() - auto.t0 > 15000)) { auto.stop(); loud = 0; }
+    if (!auto && quiet > 5) loud = 0;
+  }, 100);
+
+  // The webcam: a picture every few seconds so Altheon can look when you ask; says hello when you sit down
+  const eyeV = document.getElementById("eye"), cv = document.createElement("canvas"), tiny = document.createElement("canvas");
+  let cam = null, prev = null, stillSince = Date.now();
+  async function startEye(){
+    try { cam = cam || await navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480}}); eyeV.srcObject = cam; await eyeV.play(); }
+    catch(e) { eye = false; paint(); }
+  }
+  function stopEye(){ if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; eyeV.srcObject = null; } }
+  setInterval(() => {
+    if (!eye || !cam || !eyeV.videoWidth) return;
+    tiny.width = 32; tiny.height = 24; const t = tiny.getContext("2d"); t.drawImage(eyeV, 0, 0, 32, 24);
+    const px = t.getImageData(0, 0, 32, 24).data; let diff = 0; const g = [];
+    for (let i = 0; i < px.length; i += 4) g.push(px[i] + px[i+1] + px[i+2]);
+    if (prev) for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prev[i]) > 60 ? 1 : 0;
+    prev = g;
+    const moved = diff > 80, arrived = moved && stillSince > 0 && Date.now() - stillSince > 10 * 60 * 1000;
+    if (!moved && diff < 15) { if (!stillSince) stillSince = Date.now(); } else stillSince = moved ? 0 : stillSince;
+    cv.width = 640; cv.height = 480; cv.getContext("2d").drawImage(eyeV, 0, 0, 640, 480);
+    cv.toBlob(b => b && fetch(q("/stage/see") + (arrived ? "&arrived=1" : ""), {method: "POST", headers: {"Content-Type": "image/jpeg"}, body: b}), "image/jpeg", .7);
+  }, 3000);
+
+  function paint(){ swEar.classList.toggle("on", ear); swEye.classList.toggle("on", eye); document.body.classList.toggle("seeing", eye && !!cam);
+    swEar.textContent = ear ? "👂 Listening" : "👂 Hands-free off"; swEye.textContent = eye ? "👁 Camera on" : "👁 Camera off"; }
+  swEar.onclick = async e => { e.stopPropagation(); ear = !ear; keep("ear", ear); if (ear) await startEar(); paint(); };
+  document.getElementById("swPhone").onclick = e => { e.stopPropagation(); if (!PHONE) open("/desk/setup#phone", "_blank"); };
+  if (PHONE) document.getElementById("swPhone").hidden = true;
+  swEye.onclick = async e => { e.stopPropagation(); eye = !eye; keep("eye", eye); if (eye) await startEye(); else stopEye(); paint(); };
+  (async () => { if (ear) await startEar(); if (eye) await startEye(); paint(); })();
+  addEventListener("click", () => ctx && ctx.state === "suspended" && ctx.resume());
+  // while he speaks, the radio goes quiet
+  setInterval(() => { radio.volume = talking || !audio.paused ? .15 : .6; }, 300);
+}
 </script>
 </body>
 </html>

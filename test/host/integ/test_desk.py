@@ -1,0 +1,121 @@
+"""Altheon for Windows / phone app: the desk agent and its routes, offline."""
+import json, os, sys, threading, time, urllib.request, urllib.error, tempfile
+from datetime import datetime
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "../../../services/vision-service"))
+os.environ["ALTHEON_VISION_TOKEN"] = "t0k"
+for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN"): os.environ.pop(k, None)
+import vision_service as vs, doorstep as ds, stage, desk_agent as da
+from http.server import ThreadingHTTPServer
+
+ok = fail = 0
+def check(c, what):
+    global ok, fail
+    if c: ok += 1
+    else: fail += 1; print("FAIL", what)
+
+# pure helpers
+check(da.take_emotion("[laugh] Ciao") == ("laugh", "Ciao") and da.take_emotion("[sarcastic] sure")[0] == "smirk", "emotion tags")
+check(da.mood_of("sono triste oggi") == "down" and da.mood_of("ahahah") == "joking" and da.mood_of("ok") == "neutral", "mood")
+now = datetime(2026, 12, 5, 10, 0)                                   # a Saturday
+check(da.Daily.next_time(now, "7:30", 0).day == 6, "alarm 7:30 is tomorrow")
+check(da.Daily.next_time(now, "7:30", da.Daily.days_mask("weekdays")).weekday() == 0, "weekday alarm skips Sunday")
+check(da.Daily.next_time(now, "3pm", 0).hour == 15 and da.Daily.next_time(now, "25:00", 0) is None, "time parsing")
+p = json.load(open(os.path.join(HERE, "../../../services/vision-service/personas.json"), encoding="utf-8"))
+check(set(p["characters"]) == set(da.WHO) and all(len(c["prompt"]) > 200 for c in p["characters"].values()), "six characters from the firmware")
+
+d = tempfile.mkdtemp()
+dsp = ds.Doorstep({"doorstep": {"public_url": "http://pc:8099"}}, [])
+said = []
+dsp.speech = lambda t, lang="en", voice=None: (said.append((t, voice)), ds.wav_from_pcm16(b"\0\0" * 1600))[1]
+dsp.transcribe = lambda a, lang="en", mime="audio/wav": "Buddy, che ore sono?"
+vs.Handler.bus, vs.Handler.workers, vs.Handler.doorstep, vs.Handler.cameras = vs.EventBus(), {}, dsp, []
+vs.Handler.stage_bus, vs.Handler.stage_key = stage.StageBus(), stage.stage_key(d)
+vs.Handler.desk_settings = os.path.join(d, "altheon_settings.json")
+agent = da.DeskAgent(vs.Handler, {"desk": {"language": "it"}}, d)
+vs.Handler.desk = agent
+vs.Handler.phone_link = "https://pc.tail.ts.net/stage?k=x&desk=1&phone=1"
+check(agent.voice_for("altheon") and agent.voice_for("faye") and agent.voice_for("faye") != agent.voice_for("buddy"), "each character has a voice")
+
+replies = []
+def fake_complete(msgs, tools=None, max_tokens=400):
+    sysp = msgs[0]["content"]
+    if tools and not any(m["role"] == "tool" for m in msgs) and "timer" in msgs[-1]["content"]:
+        return {"content": None, "tool_calls": [{"id": "c1", "function": {"name": "timer_alarm_reminder", "arguments": json.dumps({"action": "set", "kind": "timer", "label": "pasta", "in_minutes": 9})}}]}
+    if tools and not any(m["role"] == "tool" for m in msgs) and "Buddy" in msgs[-1]["content"] and "agree" in msgs[-1]["content"]:
+        return {"content": None, "tool_calls": [{"id": "c2", "function": {"name": "ask_character", "arguments": json.dumps({"character": "Buddy", "question": "do you agree?"})}}]}
+    if "Roundtable" in sysp:
+        return {"content": "[sarcastic] Of course I agree, for once."}
+    return {"content": "[laugh] Fatto!"}
+agent.complete = fake_complete
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), vs.Handler); port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+B = f"http://127.0.0.1:{port}"; k = vs.Handler.stage_key
+def req(path, data=None, headers=None, method=None):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(B + path, data=data, headers=headers or {}, method=method), timeout=10) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e: return e.code, e.read()
+
+sub = vs.Handler.stage_bus.subscribe()
+def events(wait=3.0):
+    out, t = [], time.time()
+    while time.time() - t < wait:
+        try: out.append(sub.get(timeout=0.2))
+        except Exception: pass
+    return out
+
+st, body = req("/desk/setup"); check(st == 200 and b"OpenAI" in body and b"<svg" in body or b"Tailscale" in body, "setup page from this PC (with phone link)")
+check(req("/desk/setup", headers={"X-Forwarded-For": "8.8.8.8"})[0] == 404, "setup refused through a relay (phone/tailnet)")
+st, _ = req("/desk/setup", data=b"OPENAI_API_KEY=sk-abc&owner_name=Yari&language=it&character=faye", method="POST")
+s = json.load(open(vs.Handler.desk_settings))
+check(s["OPENAI_API_KEY"] == "sk-abc" and os.environ.get("OPENAI_API_KEY") == "sk-abc" and agent.who == "faye" and agent.owner == "Yari", "keys saved on the PC")
+if os.name != "nt": check(oct(os.stat(vs.Handler.desk_settings).st_mode)[-3:] == "600", "settings readable only by the user")
+req("/desk/setup", data=b"owner_name=Yari", method="POST")
+check(json.load(open(vs.Handler.desk_settings))["OPENAI_API_KEY"] == "sk-abc", "empty key field keeps the saved key")
+
+check(req(f"/stage/type", data=b'{"text":"x"}', method="POST")[0] == 403, "typing needs the stage key")
+req(f"/stage/type?k={k}", data=json.dumps({"text": "ciao Faye"}).encode(), method="POST")
+ev = events()
+check(any(e["type"] == "heard" for e in ev) and any(e["type"] == "say" and e["persona"] == "faye" and e["emotion"] == "laugh" and e.get("audio") for e in ev), "typed text: Faye answers with face and voice")
+req(f"/stage/type?k={k}", data=json.dumps({"text": "metti un timer per la pasta"}).encode(), method="POST")
+events(2.5)
+check(any(x["label"] == "pasta" and x["kind"] == "timer" for x in agent.daily.dues), "timer set by voice")
+req(f"/stage/type?k={k}", data=json.dumps({"text": "Buddy, do you agree?"}).encode(), method="POST")
+ev = events(4)
+check(any(e["type"] == "say" and e["persona"] == "buddy" and e.get("duet") == {"host": "faye", "guest": "buddy"} for e in ev), "Buddy joins face to face")
+
+# hands-free: only when a name is said (or a follow-up)
+heard = []
+orig = agent.handle; agent.handle = lambda t, silent_user=False: heard.append(t)
+agent.last_talk = 0
+agent.on_heard("the dishwasher is noisy", "desk-auto"); agent.on_heard("Maya, are you there?", "desk-auto")
+agent.last_talk = time.time(); agent.on_heard("and tomorrow?", "desk-auto")
+time.sleep(0.5)
+check(heard == ["Maya, are you there?", "and tomorrow?"], "hands-free answers names and follow-ups only")
+req(f"/stage/hear?k={k}&auto=1", data=b"RIFF", headers={"Content-Type": "audio/webm"}, method="POST"); time.sleep(0.5)
+check("Buddy, che ore sono?" in heard, "microphone audio reaches the agent")
+agent.handle = orig
+
+# webcam
+check(agent.t_look_webcam()["error"], "no webcam picture yet")
+req(f"/stage/see?k={k}", data=b"\xff\xd8\xff\xe0fakejpeg", headers={"Content-Type": "image/jpeg"}, method="POST")
+check(agent.eye and time.time() - agent.eye_at < 5, "webcam picture kept")
+req(f"/stage/see?k={k}", data=b"notajpeg", method="POST")
+check(agent.eye.startswith(b"\xff\xd8"), "non-pictures ignored")
+
+# phone app
+st, m = req(f"/stage/manifest.json?k={k}"); m = json.loads(m)
+check(st == 200 and m["display"] == "standalone" and "phone=1" in m["start_url"] and m["icons"], "installable phone app")
+check(req(f"/stage/icon.png?k={k}")[0] == 200 and req("/stage/manifest.json")[0] == 403, "icon served; manifest needs the key")
+st, page = req(f"/stage?k={k}&desk=1&phone=1")
+check(b"apple-mobile-web-app-capable" in page and b"deskbar" in page and b"PHONE" in page, "page has phone + PC modes")
+
+check(agent.t_home_control("light.kitchen", "on").get("error") is not None, "no Home Assistant: clear error")
+agent.ha_url, agent.ha_token = "http://ha", "t"
+agent._ha = lambda path, body=None: [] if body is None else {}
+check("never unlocked" in agent.t_home_control("lock.front", "unlock")["error"], "doors never unlocked by voice")
+
+print(f"desk: {ok} passed, {fail} failed")
+sys.exit(1 if fail else 0)

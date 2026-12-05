@@ -1,0 +1,52 @@
+# Builds "Altheon for Windows": one app with the characters, voices, webcam, microphone,
+# TV Cube / projector, lessons and the phone app link. No Python needed on the PC.
+name: Altheon for Windows
+on:
+  push:
+    branches: [main]
+    paths: ["services/vision-service/**", ".github/workflows/windows-app.yml"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Packages
+        run: python -m pip install pyinstaller==6.11.1 pyyaml qrcode pychromecast
+      - name: Build Altheon.exe
+        working-directory: services/vision-service
+        run: >
+          pyinstaller --noconfirm --windowed --name Altheon --icon altheon.ico
+          --add-data "stage;stage" --add-data "personas.json;." --add-data "config.yaml;."
+          --hidden-import vision_service --hidden-import desk_agent --hidden-import doorstep
+          --hidden-import hub --hidden-import stage --hidden-import qrcode.image.svg
+          altheon_windows.py
+      - name: Check the app starts
+        working-directory: services/vision-service
+        shell: pwsh
+        run: |
+          $env:ALTHEON_SMOKE = "1"
+          $env:ALTHEON_SMOKE_OUT = "$PWD\smoke.txt"
+          $p = Start-Process dist\Altheon\Altheon.exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "timed out" }
+          if (Test-Path smoke.txt) { Get-Content smoke.txt }
+          Get-Content "$env:APPDATA\Altheon\altheon.log" -ErrorAction SilentlyContinue
+          if (-not (Select-String -Path smoke.txt -Pattern "\[smoke\] OK" -Quiet)) { exit 1 }
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item tools/windows/README-Windows.txt services/vision-service/dist/Altheon/
+          Compress-Archive -Path services/vision-service/dist/Altheon -DestinationPath Altheon-for-Windows.zip
+      - name: Publish
+        shell: bash
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          tag="app-v$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" Altheon-for-Windows.zip --title "Altheon for Windows ${tag#app-}" \
+            --notes "Unzip, open the Altheon folder, double-click Altheon.exe. First time: paste your keys. Phone: see README-Windows.txt."

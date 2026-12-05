@@ -243,6 +243,9 @@ class Handler(BaseHTTPRequestHandler):
     stage_key: str = ""
     ear: "stage.BlinkEar" = None
     room_mic: str = "stage"            # stage (the screen's own mic) | blink | off
+    desk = None                        # desk_agent.DeskAgent when running as the PC app (Altheon for Windows)
+    desk_settings: str = ""
+    phone_link: str = ""               # https link for phones (Tailscale), set by the Windows launcher
 
     def _stage_ok(self, q):
         k = q.get("k", [""])[0]
@@ -258,6 +261,10 @@ class Handler(BaseHTTPRequestHandler):
         text = ds.transcribe(audio, lang, mime) if ds else ""
         if text:
             Handler.bus.push({"type": "utterance", "text": text[:500], "room": room})
+            if Handler.desk is not None and room != "student":
+                Handler.desk.on_heard(text, room)
+            elif Handler.desk is not None and Handler.desk.lesson is not None:
+                Handler.desk.on_heard(text, room)
         return text
 
     def _listen_after(self, seconds_before, lang, listen_s=8):
@@ -311,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         from urllib.parse import urlparse as _up0, parse_qs as _pq0
+        if _up0(self.path).path == "/desk/setup":
+            return self._desk_setup(False)
         if _up0(self.path).path.startswith("/stage"):
             return self._stage_get(_up0(self.path).path, _pq0(_up0(self.path).query))
         if not self._auth():
@@ -356,6 +365,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"error": "not found"})
 
+    def _desk_setup(self, post):
+        """First-run page of the PC app: only from this computer itself."""
+        import desk_agent
+        relayed = any(self.headers.get(h) for h in ("X-Forwarded-For", "Tailscale-User-Login", "Forwarded", "X-Real-IP"))
+        if Handler.desk is None or self.client_address[0] not in ("127.0.0.1", "::1") or relayed:
+            return self._json(404, {"error": "not found"})
+        if post:
+            from urllib.parse import parse_qs
+            n = min(int(self.headers.get("Content-Length", 0)), 20000)
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
+            desk_agent.save_settings(Handler.desk_settings, form, Handler.desk)
+            self.send_response(303)
+            self.send_header("Location", f"/stage?k={Handler.stage_key}&desk=1")
+            self.end_headers()
+            return
+        d = desk_agent.load_settings(Handler.desk_settings)
+        data = desk_agent.setup_page(d, self.stage_url(), Handler.phone_link).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _stage_get(self, route, q):
         """The stage page and what it loads. Opened by projectors/tablets with ?k=<stage key>."""
         if not self._stage_ok(q):
@@ -366,6 +399,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route == "/stage/manifest.json":
+            # makes the stage installable as a phone/PC app ("Add to Home screen")
+            start = f"/stage?k={Handler.stage_key}&desk=1&phone=1"
+            m = {"name": "Altheon", "short_name": "Altheon", "start_url": start, "scope": "/", "display": "standalone",
+                 "background_color": "#07090c", "theme_color": "#07090c", "orientation": "any",
+                 "icons": [{"src": f"/stage/icon.png?k={Handler.stage_key}", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                           {"src": f"/stage/icon-180.png?k={Handler.stage_key}", "sizes": "180x180", "type": "image/png"}]}
+            data = json.dumps(m).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/manifest+json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route in ("/stage/icon.png", "/stage/icon-180.png"):
+            data = (stage.PAGE.parent / route.split("/")[-1]).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -429,21 +485,39 @@ class Handler(BaseHTTPRequestHandler):
             # A recording from the screen's / tablet's microphone (push to talk or after Altheon asked)
             lang = q.get("lang", ["en"])[0][:5]
             mime = (self.headers.get("Content-Type") or "audio/webm").split(";")[0]
-            text = self._transcribe_push(body, lang, "student" if q.get("student") else "stage", mime)
+            room = "student" if q.get("student") else ("desk-auto" if q.get("auto") else "stage")
+            text = self._transcribe_push(body, lang, room, mime)
             return self._json(200, {"heard": text})
         if route == "/stage/answer":
             # A quiz answer tapped on a screen
             try:
                 a = json.loads(body or b"{}")
                 Handler.bus.push({"type": "lesson_answer", "q": int(a.get("q", -1)), "choice": int(a.get("choice", -1))})
+                if Handler.desk is not None:
+                    Handler.desk.on_answer(int(a.get("q", -1)), int(a.get("choice", -1)))
             except Exception:
                 return self._json(400, {"error": "bad answer"})
+            return self._json(200, {"ok": True})
+        if Handler.desk is not None and route == "/stage/type":
+            # typed in the app window
+            try:
+                Handler.desk.on_heard(str(json.loads(body or b"{}").get("text", ""))[:1000], "stage")
+            except Exception:
+                return self._json(400, {"error": "bad text"})
+            return self._json(200, {"ok": True})
+        if Handler.desk is not None and route == "/stage/see":
+            # a picture from the PC's webcam (the app window sends one every few seconds)
+            Handler.desk.on_seen(body)
+            if q.get("arrived"):
+                Handler.desk.on_arrived()
             return self._json(200, {"ok": True})
         return self._json(404, {"error": "not found"})
 
     def do_POST(self):
         from urllib.parse import urlparse as _up, parse_qs as _pq
-        if _up(self.path).path in ("/stage/hear", "/stage/answer"):
+        if _up(self.path).path == "/desk/setup":
+            return self._desk_setup(True)
+        if _up(self.path).path in ("/stage/hear", "/stage/answer", "/stage/type", "/stage/see"):
             return self._stage_post(_up(self.path).path, _pq(_up(self.path).query))
         if not self._auth():
             return self._json(401, {"error": "unauthorized"})
@@ -610,6 +684,19 @@ def main():
     Handler.room_mic = st.get("room_mic", "stage")
     Handler.ear = stage.BlinkEar(key_dir, st.get("blink_camera", ""))
     print(f"[stage] open on any screen: {Handler.doorstep.public}/stage?k={Handler.stage_key}")
+    if (cfg.get("desk") or {}).get("enabled") or os.environ.get("ALTHEON_DESK") == "1":
+        import desk_agent
+        Handler.desk_settings = os.path.join(key_dir, "altheon_settings.json")
+        s = desk_agent.load_settings(Handler.desk_settings)
+        cfg.setdefault("desk", {})
+        for k in ("language", "owner_name", "home_city", "ha_url", "character"):
+            if s.get(k):
+                cfg["desk"][k] = s[k]
+        Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
+        base = os.environ.get("ALTHEON_PHONE_BASE", "")
+        if base:
+            Handler.phone_link = f"{base.rstrip('/')}/stage?k={Handler.stage_key}&desk=1&phone=1"
+        print("[desk] Altheon is running on this computer")
 
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8099))

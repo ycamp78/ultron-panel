@@ -28,6 +28,7 @@ echo "### 6. Emergency: region policy + 10-person circle + assisted calls"; gcc 
 cd ../integ
 echo "### 7. Relay server (live HTTP)"; timeout 120 python3 -I test_relay.py | tail -1 || FAIL=1
 echo "### 7d. Stage: projectors, TVs, tablets, lessons"; timeout 60 python3 -I test_stage.py | tail -1 || FAIL=1
+echo "### 7e. Altheon for Windows + phone app"; timeout 90 python3 -I test_desk.py | tail -1 || FAIL=1
 echo "### 7c. Home hub: cameras, announcements, Bluetooth speakers"; timeout 60 python3 -I test_hub.py | tail -1 || FAIL=1
 echo "### 7b. Doorstep voice (vision service)"; timeout 60 python3 -I test_doorstep.py | tail -1 || FAIL=1
 echo "### 8. Python services syntax"
