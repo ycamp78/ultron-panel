@@ -160,11 +160,16 @@ def main():
     if os.environ.get("ALTHEON_SMOKE") == "1":          # the build checks the packaged app starts and serves its pages
         sys.stdout = sys.stderr = open(os.environ.get("ALTHEON_SMOKE_OUT", d / "smoke.txt"), "a", encoding="utf-8")
         k = vision_service.Handler.stage_key
-        for path in ("/desk/setup", f"/stage?k={k}&desk=1", f"/stage/manifest.json?k={k}", f"/stage/media/altheon_idle.mp4?k={k}"):
-            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=10) as r:
-                print("[smoke]", path.split("?")[0], r.status, len(r.read()))
-        assert vision_service.Handler.desk and len(vision_service.Handler.desk.chars) == 6
-        print("[smoke] OK")
+        try:
+            for path in ("/desk/setup", f"/stage?k={k}&desk=1", f"/stage/manifest.json?k={k}",
+                         f"/stage/media/altheon_talk.mp4?k={k}", f"/stage/media/faye.jpg?k={k}", f"/stage/icon.png?k={k}"):
+                with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=10) as r:
+                    print("[smoke]", path.split("?")[0], r.status, len(r.read()))
+            assert vision_service.Handler.desk and len(vision_service.Handler.desk.chars) == 6
+            import qrcode.image.svg  # noqa: F401  (the phone QR code)
+            print("[smoke] OK")
+        except Exception as e:
+            print("[smoke] FAILED", repr(e))
         sys.stdout.flush()
         os._exit(0)
     settings = desk_agent.load_settings(d / "altheon_settings.json")
