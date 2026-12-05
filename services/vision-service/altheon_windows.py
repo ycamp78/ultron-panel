@@ -149,11 +149,15 @@ def main():
         os.environ["ALTHEON_PHONE_BASE"] = phone
         print("[altheon] phone link via Tailscale:", phone)
 
+    if wait_port(PORT, 1):                     # already running (opened twice): just show the window again
+        import stage
+        webbrowser.open(f"http://localhost:{PORT}/stage?k={stage.stage_key(str(d))}&desk=1")
+        return
     import vision_service                      # after the environment is set: it reads it at import
     threading.Thread(target=vision_service.main, daemon=True).start()
     if not wait_port(PORT):
         print("[altheon] the service didn't start (is another Altheon already open?)")
-        webbrowser.open(f"http://127.0.0.1:{PORT}/desk/setup")
+        webbrowser.open(f"http://localhost:{PORT}/desk/setup")
         return
 
     import desk_agent
@@ -173,10 +177,11 @@ def main():
         sys.stdout.flush()
         os._exit(0)
     settings = desk_agent.load_settings(d / "altheon_settings.json")
-    page = f"http://127.0.0.1:{PORT}/stage?k={vision_service.Handler.stage_key}&desk=1"
+    host = "127.0.0.1" if os.name == "nt" else "localhost"
+    page = f"http://{host}:{PORT}/stage?k={vision_service.Handler.stage_key}&desk=1"
     if not settings.get("OPENAI_API_KEY"):
-        page = f"http://127.0.0.1:{PORT}/desk/setup"
-    edge = find_edge()
+        page = f"http://{host}:{PORT}/desk/setup"
+    edge = find_edge() if os.name == "nt" else None
     if not edge:
         webbrowser.open(page)
         while True:
