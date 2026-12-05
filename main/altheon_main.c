@@ -5,6 +5,10 @@
 
 #include <string.h>
 #include <math.h>
+#include "esp_attr.h"
+#ifndef EXT_RAM_BSS_ATTR
+#define EXT_RAM_BSS_ATTR
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -559,7 +563,7 @@ static void duet_end(void) {
     cJSON *e = cJSON_CreateObject(); cJSON_AddStringToObject(e, "type", "duet_end"); stage_push(e);
 }
 static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, const char *ask, char *said, size_t n) {
-    static char sys[5200], ctx[2600];
+    EXT_RAM_BSS_ATTR static char sys[5200]; EXT_RAM_BSS_ATTR static char ctx[2600];
     char recent[1800];
     altheon_agent_recent(recent, sizeof recent, 8);
     if (altheon_persona_guest_prompt(guest, host, sys, sizeof sys)) return -1;
@@ -593,7 +597,7 @@ static int tool_discuss(const char *args,char *out,size_t n,void *u){
     cJSON *rn=cJSON_GetObjectItem(a,"rounds"); int rounds=cJSON_IsNumber(rn)?rn->valueint:2; if (rounds<1||rounds>3) rounds=2;
     altheon_persona_id_t host=altheon_persona_active(), g=altheon_persona_find(who);
     if (g>=ALTHEON_PERSONA_MAX||g==host||!topic) { snprintf(out,n,"{\"error\":\"name another character and a topic\"}"); cJSON_Delete(a); return 0; }
-    static char log[2000], said[700], ask[900], hsys[5200];
+    EXT_RAM_BSS_ATTR static char log[2000]; EXT_RAM_BSS_ATTR static char said[700]; EXT_RAM_BSS_ATTR static char ask[900]; EXT_RAM_BSS_ATTR static char hsys[5200];
     size_t o=snprintf(log,sizeof log,"Discussion about %s: ", topic);
     snprintf(ask,sizeof ask,"let's discuss this for the user: %s. What's your view?", topic);
     for (int r=0;r<rounds;r++){
@@ -698,7 +702,7 @@ static void lesson_answer_questions(const altheon_lesson_t *L, int upto) {
 }
 static void lesson_task(void *arg) {
     lesson_req_t req = *(lesson_req_t *)arg; free(arg);
-    static altheon_lesson_t L; static char sys[2400]; static char plan[12000];
+    EXT_RAM_BSS_ATTR static altheon_lesson_t L; EXT_RAM_BSS_ATTR static char sys[2400]; EXT_RAM_BSS_ATTR static char plan[12000];
     const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
     if (altheon_lesson_plan_prompt(sys, sizeof sys, altheon_persona_display_name(altheon_persona_active()), req.topic,
                                    req.audience, req.minutes, req.quiz, d ? d->name : "English")
@@ -787,7 +791,7 @@ static void on_room(const char *type, const char *text, int qn, int choice, void
 // Everything people ask Alexa for, kept on the panel (NVS) and rung by the panel,
 // with the voice mirrored to the screens and speakers chosen in the settings.
 static void door_notify(const char *text);
-static altheon_dues_t s_dues; static altheon_lists_t s_lists; static altheon_routines_t s_routines;
+EXT_RAM_BSS_ATTR static altheon_dues_t s_dues; EXT_RAM_BSS_ATTR static altheon_lists_t s_lists; EXT_RAM_BSS_ATTR static altheon_routines_t s_routines;   // in PSRAM
 static SemaphoreHandle_t s_daily_mx;
 static bool clock_ok(void) { time_t t = time(NULL); struct tm lt; localtime_r(&t, &lt); return lt.tm_year >= 124; }
 static void clock_start(void) {
@@ -800,7 +804,7 @@ static void clock_start(void) {
     esp_sntp_init();
 }
 static void daily_save(void) {
-    static char buf[6000]; nvs_handle_t h;
+    EXT_RAM_BSS_ATTR static char buf[6000]; nvs_handle_t h;
     if (nvs_open("daily", NVS_READWRITE, &h) != ESP_OK) return;
     if (!altheon_dues_to_json(&s_dues, buf, sizeof buf)) nvs_set_str(h, "dues", buf);
     if (!altheon_lists_to_json(&s_lists, buf, sizeof buf)) nvs_set_str(h, "lists", buf);
@@ -808,7 +812,7 @@ static void daily_save(void) {
     nvs_commit(h); nvs_close(h);
 }
 static void daily_load(void) {
-    static char buf[6000]; nvs_handle_t h; size_t len;
+    EXT_RAM_BSS_ATTR static char buf[6000]; nvs_handle_t h; size_t len;
     if (nvs_open("daily", NVS_READONLY, &h) != ESP_OK) return;
     len = sizeof buf; if (nvs_get_str(h, "dues", buf, &len) == ESP_OK) altheon_dues_from_json(&s_dues, buf);
     len = sizeof buf; if (nvs_get_str(h, "lists", buf, &len) == ESP_OK) altheon_lists_from_json(&s_lists, buf);
@@ -979,7 +983,7 @@ static int tool_weather(const char *args,char *out,size_t n,void *u){
     const char *place=cJSON_GetStringValue(cJSON_GetObjectItem(a,"place")); cJSON *dd=cJSON_GetObjectItem(a,"days");
     if (!place||!*place) place = altheon_config_get("address","");
     if (!place[0]) place = altheon_config_get("region","Rome");
-    static char buf[6000]; char q[160], url[400];
+    EXT_RAM_BSS_ATTR static char buf[6000]; char q[160], url[400];
     url_enc(place, q, sizeof q);
     snprintf(url, sizeof url, "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=1&format=json", q);
     cJSON *g = https_get(url, buf, sizeof buf) > 0 ? cJSON_Parse(buf) : NULL;
@@ -1009,7 +1013,7 @@ static int tool_music(const char *args,char *out,size_t n,void *u){
         snprintf(out,n,"{\"stopped\":true}"); cJSON_Delete(a); return 0;
     }
     // Internet radio: a station by name or genre, from the free radio-browser.info directory
-    static char buf[8000]; char q[120], url[300];
+    EXT_RAM_BSS_ATTR static char buf[8000]; char q[120], url[300];
     url_enc(what?what:"radio", q, sizeof q);
     snprintf(url, sizeof url, "https://de1.api.radio-browser.info/json/stations/search?name=%s&limit=3&hidebroken=true&order=clickcount&reverse=true", q);
     cJSON *s = https_get(url, buf, sizeof buf) > 0 ? cJSON_Parse(buf) : NULL;
@@ -1039,7 +1043,7 @@ static void growth_after_turn(void) {
     if (strcmp(altheon_config_get("growth", "on"), "on")) return;
     if (!altheon_persona_growth_turn()) return;
     altheon_persona_id_t id = altheon_persona_active();
-    static char sys[1400], user[2600], notes[900];
+    EXT_RAM_BSS_ATTR static char sys[1400]; EXT_RAM_BSS_ATTR static char user[2600]; EXT_RAM_BSS_ATTR static char notes[900];
     char recent[1800];
     altheon_agent_recent(recent, sizeof recent, 16);
     if (altheon_persona_growth_reflect_prompt(id, sys, sizeof sys)) return;
