@@ -383,6 +383,65 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", "/desk/setup")
         self.end_headers()
 
+    def _own_voices(self):
+        import voices
+        vd = getattr(Handler.desk, "voices_dir", None) or ""
+        return {"engine": voices.local_ok(), "have": [w for w in __import__("desk_agent").WHO if vd and os.path.isfile(os.path.join(vd, w + ".wav"))]}
+
+    def _desk_voice(self, route, q):
+        """The owner's own voices: save a recording, try it, or remove it. This computer only."""
+        relayed = any(self.headers.get(h) for h in ("X-Forwarded-For", "Tailscale-User-Login", "Forwarded", "X-Real-IP"))
+        if Handler.desk is None or self.client_address[0] not in ("127.0.0.1", "::1") or relayed:
+            return self._json(404, {"error": "not found"})
+        import desk_agent, voices, subprocess, shutil, tempfile
+        who = (q.get("who", [""])[0] or "").lower()
+        if who not in desk_agent.WHO:
+            return self._json(400, {"error": "unknown character"})
+        vdir = Handler.desk.voices_dir
+        path = os.path.join(vdir, who + ".wav")
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if route == "/desk/voice/delete":
+            if os.path.exists(path):
+                os.remove(path)
+            return self._json(200, {"ok": True})
+        if route == "/desk/voice/test":
+            if not os.path.exists(path):
+                return self._json(200, {"ok": False, "error": "record the voice first"})
+            ds = Handler.doorstep
+            lines = {"it": f"Ciao, sono {who.title()}. Questa è la mia voce.", "en": f"Hi, I'm {who.title()}. This is my voice."}
+            lang = (q.get("lang", ["it"])[0] or "it")[:2]
+            try:
+                wav = voices.local_tts(lines.get(lang, lines["en"]), lang, who)
+            except Exception as e:
+                return self._json(200, {"ok": False, "error": str(e)})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(wav)))
+            self.end_headers()
+            self.wfile.write(wav)
+            return
+        if n <= 0 or n > 30_000_000:
+            return self._json(400, {"ok": False, "error": "the recording must be under 30 MB"})
+        audio = self.rfile.read(n)
+        os.makedirs(vdir, exist_ok=True)
+        tmp = tempfile.NamedTemporaryFile(dir=vdir, suffix=".in", delete=False)
+        tmp.write(audio); tmp.close()
+        try:
+            if audio[:4] == b"RIFF" and audio[8:12] == b"WAVE":
+                os.replace(tmp.name, path)
+            else:
+                ff = shutil.which("ffmpeg")
+                if not ff:
+                    return self._json(200, {"ok": False, "error": "this file type needs ffmpeg: run the 'voice' update line, or record here instead"})
+                r = subprocess.run([ff, "-y", "-loglevel", "error", "-i", tmp.name, "-ac", "1", "-ar", "24000", "-t", "60", path],
+                                   capture_output=True, timeout=120)
+                if r.returncode:
+                    return self._json(200, {"ok": False, "error": "could not read that audio file"})
+        finally:
+            if os.path.exists(tmp.name):
+                os.remove(tmp.name)
+        return self._json(200, {"ok": True})
+
     def _desk_setup(self, post):
         """First-run page of the PC app: only from this computer itself."""
         import desk_agent
@@ -401,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
         d = desk_agent.load_settings(Handler.desk_settings)
         sb = Handler.simli
         data = desk_agent.setup_page(d, self.stage_url(), Handler.phone_link,
-                                     sb.status() if sb else None, sb.message if sb else "").encode()
+                                     sb.status() if sb else None, sb.message if sb else "",
+                                     own=self._own_voices()).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -559,6 +619,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._desk_setup(True)
         if _up(self.path).path == "/desk/simli/build":
             return self._desk_simli_build()
+        if _up(self.path).path in ("/desk/voice/upload", "/desk/voice/test", "/desk/voice/delete"):
+            return self._desk_voice(_up(self.path).path, _pq(_up(self.path).query))
         if _up(self.path).path in ("/stage/hear", "/stage/answer", "/stage/type", "/stage/see", "/stage/simli"):
             return self._stage_post(_up(self.path).path, _pq(_up(self.path).query))
         if not self._auth():
@@ -737,6 +799,9 @@ def main():
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
         Handler.desk.voice_choice = desk_agent.voice_choices(s)
         Handler.desk.gemini_choice = desk_agent.gemini_choices(s)
+        Handler.desk.voice_engine = s.get("voice_engine") if s.get("voice_engine") in ("auto", "local", "gemini") else "auto"
+        Handler.desk.voices_dir = os.environ.get("ALTHEON_VOICES") or os.path.join(os.path.dirname(Handler.desk_settings), "voices")
+        os.makedirs(Handler.desk.voices_dir, exist_ok=True)
         Handler.desk.tv_ip = s.get("tv_ip", "")
         import simli as _simli
         Handler.simli = _simli.FaceBuilder(stage.MEDIA, Handler.desk_settings, desk_agent.WHO)

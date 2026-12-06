@@ -3,7 +3,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/ycamp78/ultron-panel/main/tools/chromebook/update.sh | bash
 # Phone app too (installs Tailscale, asks you to sign in once):
 #   curl -fsSL https://raw.githubusercontent.com/ycamp78/ultron-panel/main/tools/chromebook/update.sh | bash -s phone
+# Your own voices, made on this computer with no internet service (about 1.5 GB, once):
+#   curl -fsSL https://raw.githubusercontent.com/ycamp78/ultron-panel/main/tools/chromebook/update.sh | bash -s voice
 set -e
+want_phone=""; want_voice=""
+for a in "$@"; do case "$a" in phone) want_phone=1;; voice) want_voice=1;; esac; done
 need=""
 for p in python3 python3-yaml python3-qrcode adb curl; do dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"; done
 if [ -n "$need" ]; then
@@ -29,7 +33,20 @@ Icon=$dest/stage/icon.png
 Terminal=false
 Categories=Utility;
 DESK
-if [ "$1" = "phone" ]; then
+if [ -n "$want_voice" ]; then
+  echo "== Installing your own-voice engine (Kyutai Pocket TTS, runs on this computer; this takes a while) =="
+  for p in python3-venv ffmpeg; do dpkg -s "$p" >/dev/null 2>&1 || sudo apt-get install -y -qq "$p" >/dev/null; done
+  venv="$HOME/.config/Altheon/voice-venv"
+  mkdir -p "$HOME/.config/Altheon"
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/pip" install -q --upgrade pip
+  "$venv/bin/pip" install -q --upgrade pocket-tts numpy --extra-index-url https://download.pytorch.org/whl/cpu
+  echo "== Downloading the Italian and English voice models =="
+  if ! "$venv/bin/python" "$dest/local_voice_server.py" --warmup; then
+    echo "!! The voice models didn't download. Check the internet connection and run this line again."
+  fi
+fi
+if [ -n "$want_phone" ]; then
   if ! command -v tailscale >/dev/null; then
     echo "== Installing Tailscale (for the phone app) =="
     curl -fsSL https://tailscale.com/install.sh | sh
@@ -37,7 +54,7 @@ if [ "$1" = "phone" ]; then
   echo "== Sign in to Tailscale: open the link below (same account as on your phone) =="
   sudo tailscale up --operator="$USER" --hostname=altheon || true
 fi
-pkill -f altheon_windows.py || true; sleep 1
+pkill -f altheon_windows.py || true; pkill -f local_voice_server.py || true; sleep 1
 mkdir -p "$HOME/.config/Altheon"
 nohup python3 "$dest/altheon_windows.py" >> "$HOME/.config/Altheon/altheon.log" 2>&1 &
 sleep 4

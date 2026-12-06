@@ -131,6 +131,20 @@ def wait_port(port, secs=30):
     return False
 
 
+def start_own_voices(d):
+    """The own-voice engine (installed with 'bash -s voice'): its own Python, on this computer only."""
+    os.environ["ALTHEON_VOICES"] = str(d / "voices")
+    (d / "voices").mkdir(exist_ok=True)
+    py = d / "voice-venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    srv = Path(__file__).with_name("local_voice_server.py")
+    if not py.exists() or not srv.exists() or wait_port(8098, 1):
+        return
+    log = open(d / "voice.log", "a", encoding="utf-8")
+    subprocess.Popen([str(py), str(srv)], stdout=log, stderr=log, env=dict(os.environ),
+                     **({"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}))
+    print("[altheon] own-voice engine starting")
+
+
 def main():
     d = data_dir()
     if (getattr(sys, "frozen", False) or sys.stdout is None) and os.environ.get("ALTHEON_SMOKE") != "1":             # the .exe: log to a file next to the settings
@@ -153,6 +167,7 @@ def main():
         import stage
         webbrowser.open(f"http://localhost:{PORT}/stage?k={stage.stage_key(str(d))}&desk=1")
         return
+    start_own_voices(d)
     import vision_service                      # after the environment is set: it reads it at import
     threading.Thread(target=vision_service.main, daemon=True).start()
     if not wait_port(PORT):

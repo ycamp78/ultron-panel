@@ -227,6 +227,8 @@ class DeskAgent:
         self.reply_lang = None             # the language the user last spoke (answers follow it)
         self.voice_choice = {}             # voices picked on the setup page
         self.gemini_choice = {}            # Gemini voices picked on the setup page
+        self.voice_engine = "auto"         # auto: own recording if there is one, else Gemini; local; gemini
+        self.voices_dir = None             # the owner's recordings (<who>.wav)
         self.voice_warned = ""
         self.tv_ip = ""
         self.handoff_jokes = True          # the old character jokes and leaves when you switch
@@ -267,6 +269,12 @@ class DeskAgent:
         if not pool: pool = [v["id"] for v in self.voices if v["lang"] == "en" and v["gender"] == c["gender"]]
         return pool[min(c.get("slot", 0), len(pool) - 1)] if pool else None
 
+    def own_voice(self, who):
+        """The owner's recording for this character, when the own-voice engine is chosen."""
+        if self.voice_engine == "gemini" or not self.voices_dir:
+            return None
+        return who if os.path.isfile(os.path.join(self.voices_dir, who + ".wav")) else None
+
     def gemini_voice(self, who):
         import voices
         names = {n for n, _, _ in voices.GEMINI_VOICES}
@@ -284,7 +292,15 @@ class DeskAgent:
         if self.duet: ev["duet"] = dict(self.duet)
         secs = 0
         if ds:
-            wav = ds.speech(text, "auto", gemini=self.gemini_voice(who))
+            own = self.own_voice(who)
+            if own:
+                lang = self.reply_lang or detect_lang(text) or self.lang
+                wav = ds.speech(text, lang, local=own)
+            elif self.voice_engine == "local":
+                wav = None
+                ds.speech_error = f"{who.title()} has no voice yet: record it on the setup page (Your own voices)"
+            else:
+                wav = ds.speech(text, "auto", gemini=self.gemini_voice(who))
             if wav:
                 from doorstep import wav_seconds
                 ev["audio"] = f"/stage/clip?id={ds.clips.put(wav)}&k={self.H.stage_key}"
@@ -700,7 +716,7 @@ TOOLS = [
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
 SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO) + tuple(f"gid_{w}" for w in WHO)
+SETTING_FIELDS = ("voice_engine", "language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO) + tuple(f"gid_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -749,6 +765,7 @@ def save_settings(path, form, agent=None):
             agent.who = d["character"].lower()
         agent.voice_choice = voice_choices(d)
         agent.gemini_choice = gemini_choices(d)
+        agent.voice_engine = d.get("voice_engine") if d.get("voice_engine") in ("auto", "local", "gemini") else "auto"
         if public_url(d) and agent.H.doorstep:
             agent.H.doorstep.public = public_url(d)
         agent.tv_ip = d.get("tv_ip", "")
@@ -783,7 +800,7 @@ def qr_svg(text):
         return ""
 
 
-def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
+def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", own=None):
     def has(k):
         return "saved ✓ (leave empty to keep)" if d.get(k) else ""
     opts = "".join(f'<option value="{c}"{" selected" if d.get("character", "altheon") == c else ""}>{c.title()}</option>' for c in WHO)
@@ -808,6 +825,53 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
         return (f'<label>{w.title()}</label><select name=gvoice_{w}>{o}</select>'
                 f'<input name=gid_{w} value="{own.replace(chr(34), "").replace("<", "")}" placeholder="or your own voice: paste its ID (voice_...)" style="margin-top:6px">')
     voice_rows = "".join(vrow(w) for w in WHO)
+    own = own or {"engine": False, "have": []}
+    eng = d.get("voice_engine") or "auto"
+    eopts = "".join(f'<option value="{v}"{" selected" if eng == v else ""}>{t}</option>' for v, t in (
+        ("auto", "My own voices when recorded, otherwise Gemini"),
+        ("local", "Only my own voices (nothing leaves this computer)"),
+        ("gemini", "Only Google Gemini voices")))
+    def orow(w):
+        ok = w in own["have"]
+        return (f'<div class=own><b>{w.title()}</b> <small id=st_{w}>{"✓ recorded" if ok else "no recording yet"}</small><br>'
+                f'<button type=button onclick="rec(\'{w}\',this)">● Record 20 seconds</button> '
+                f'<label class=up>or upload a file <input type=file accept="audio/*" onchange="upVoice(\'{w}\',this.files[0])"></label> '
+                f'<button type=button onclick="tryVoice(\'{w}\')">▶ Try</button> '
+                f'<button type=button onclick="delVoice(\'{w}\')">✕</button></div>')
+    status = ("✓ The own-voice engine is running on this computer." if own["engine"] else
+              "⚠ The own-voice engine isn't installed yet. In the Terminal run the update line with <b>-s voice</b> at the end (see the guide), then restart Altheon.")
+    own_html = f"""<h2>Your own voices (on this computer, no internet)</h2>
+<p><small>{status}<br>Record 10–30 seconds of clear speech for each character, in a quiet room, close to the microphone: read anything, with the tone you want for that character.
+Use only your own voice or the voice of someone who agrees. They speak Italian, English, Spanish, French, German, Portuguese and Dutch.</small></p>
+<label>Which voices</label><select name=voice_engine>{eopts}</select>
+{"".join(orow(w) for w in WHO)}
+<script>
+let recBusy=false;
+async function sendVoice(w,blob){{const s=document.getElementById('st_'+w);s.textContent=' saving…';
+ try{{const r=await fetch('/desk/voice/upload?who='+w,{{method:'POST',headers:{{'Content-Type':blob.type||'audio/wav'}},body:blob}});const j=await r.json();
+ s.textContent=j.ok?' ✓ recorded':' ⚠ '+(j.error||'failed')}}catch(e){{s.textContent=' ⚠ '+e}}}}
+function upVoice(w,f){{if(f)sendVoice(w,f)}}
+function wavOf(chunks,rate){{let n=chunks.reduce((a,c)=>a+c.length,0),b=new DataView(new ArrayBuffer(44+n*2)),o=44;
+ const t=(p,x)=>{{for(let i=0;i<x.length;i++)b.setUint8(p+i,x.charCodeAt(i))}};
+ t(0,'RIFF');b.setUint32(4,36+n*2,true);t(8,'WAVE');t(12,'fmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);
+ b.setUint32(24,rate,true);b.setUint32(28,rate*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);t(36,'data');b.setUint32(40,n*2,true);
+ for(const c of chunks)for(let i=0;i<c.length;i++){{const v=Math.max(-1,Math.min(1,c[i]));b.setInt16(o,v*32767,true);o+=2}}
+ return new Blob([b],{{type:'audio/wav'}})}}
+async function rec(w,btn){{if(recBusy)return;recBusy=true;const s=document.getElementById('st_'+w);
+ try{{const st=await navigator.mediaDevices.getUserMedia({{audio:{{echoCancellation:false,noiseSuppression:true,autoGainControl:true}}}});
+  const ac=new AudioContext(),src=ac.createMediaStreamSource(st),pr=ac.createScriptProcessor(4096,1,1),chunks=[];
+  pr.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));src.connect(pr);pr.connect(ac.destination);
+  for(let i=20;i>0;i--){{btn.textContent='■ Recording… '+i;await new Promise(r=>setTimeout(r,1000))}}
+  pr.disconnect();src.disconnect();st.getTracks().forEach(t=>t.stop());const rate=ac.sampleRate;ac.close();
+  btn.textContent='● Record 20 seconds';await sendVoice(w,wavOf(chunks,rate))}}
+ catch(e){{s.textContent=' ⚠ microphone: '+e.message;btn.textContent='● Record 20 seconds'}}recBusy=false}}
+async function tryVoice(w){{const s=document.getElementById('st_'+w);s.textContent=' speaking… (the first time can take a minute)';
+ const lang=(document.querySelector('[name=language]')||{{}}).value||'it';
+ try{{const r=await fetch('/desk/voice/test?who='+w+'&lang='+lang,{{method:'POST'}});
+  if((r.headers.get('Content-Type')||'').includes('audio')){{new Audio(URL.createObjectURL(await r.blob())).play();s.textContent=' ✓ recorded'}}
+  else{{const j=await r.json();s.textContent=' ⚠ '+(j.error||'failed')}}}}catch(e){{s.textContent=' ⚠ '+e}}}}
+async function delVoice(w){{await fetch('/desk/voice/delete?who='+w,{{method:'POST'}});document.getElementById('st_'+w).textContent=' no recording yet'}}
+</script>"""
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     names = {"completed": "ready ✓", "building": "being built (about 4 hours)", "failed": "failed", "manual": "set by hand ✓", "": "not built"}
     simli_rows = ""
@@ -821,7 +885,7 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
                        "".join(f'<label>{w.title()}</label><input name=simli_face_{w} value="{esc(d.get("simli_face_" + w, ""))}">' for w in WHO) +
                        "</details>")
     return f"""<!doctype html><meta charset=utf-8><title>Altheon setup</title>
-<style>body{{font:16px system-ui;background:#0b0f17;color:#e8eefc;max-width:620px;margin:30px auto;padding:0 16px}}
+<style>.own{{margin:10px 0;padding:10px;border:1px solid #2a3550;border-radius:10px}}.own button{{width:auto;margin:4px 4px 0 0;padding:6px 10px}}.up input{{display:inline;width:auto}}body{{font:16px system-ui;background:#0b0f17;color:#e8eefc;max-width:620px;margin:30px auto;padding:0 16px}}
 label{{display:block;margin:14px 0 4px;font-weight:600}}input,select{{width:100%;padding:10px;border-radius:8px;border:1px solid #334;background:#121a28;color:#fff}}
 small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-radius:10px;background:#3b82f6;color:#fff;font-size:17px}}a{{color:#7fb0ff}}</style>
 <h1>Altheon for Windows</h1><p>Paste your keys once. They stay on this computer only.</p>
@@ -842,6 +906,7 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <p><small>The most realistic option: the whole face moves with the voice, live. Free plan: 50 minutes a month. Create an account at app.simli.com, copy the API key here, Save, then press "Build the avatars" (Simli takes about 4 hours).</small></p>
 <label>Simli API key</label><input name=SIMLI_API_KEY type=password placeholder="{has('SIMLI_API_KEY')}">
 {simli_rows}
+{own_html}
 <h2>Voices (Google Gemini)</h2><p><small>Each character's voice. Every voice speaks Italian, English and many other languages: it answers in the language you speak.<br>
 Your own voice: in aistudio.google.com/generate-speech make a voice (Voice replication from a recording, or Voice design from a description), copy its ID (starts with voice_) and paste it under the character. Use the same Google account as your Gemini key. To go back to a ready-made voice, clear the ID field (type a space) and Save.</small></p>
 {voice_rows}

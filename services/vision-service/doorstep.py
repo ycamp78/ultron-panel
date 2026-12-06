@@ -121,10 +121,19 @@ class Doorstep:
         self._lock = threading.Lock()
 
     # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
-    def speech(self, text, lang="en", voice=None, strict=False, gemini=None):
+    def speech(self, text, lang="en", voice=None, strict=False, gemini=None, local=None):
         """Text to speech. lang "auto": the engine works out the language from the text itself.
         gemini: a Gemini voice name: Gemini only (the desk app).
         strict: only this exact ElevenLabs voice (a character's own voice): no stand-in voice, no OpenAI."""
+        if local:                                   # the owner's own voice, made on this computer
+            import voices
+            self.speech_error = ""
+            try:
+                return voices.local_tts(text, lang if lang and lang != "auto" else "en", local)
+            except Exception as e:
+                print(f"[doorstep] own voice failed: {e}")
+                self.speech_error = str(e)
+                return None
         if gemini:
             import voices
             self.speech_error = ""

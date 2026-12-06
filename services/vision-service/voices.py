@@ -148,3 +148,31 @@ def gemini_tts(text, voice="Kore"):
                 continue
             raise
     raise last or RuntimeError("Gemini voice unavailable")
+
+
+# ── Own voices on this computer (no third party) ─────────────────────────
+LOCAL_URL = "http://127.0.0.1:" + os.environ.get("ALTHEON_VOICE_PORT", "8098")
+
+
+def local_ok():
+    """Is the own-voice engine installed and running on this computer?"""
+    try:
+        return json.loads(_req(LOCAL_URL + "/health", timeout=2)).get("ok") is True
+    except Exception:
+        return False
+
+
+def local_tts(text, lang, voice):
+    """Speak with a recording of the owner's voice, made on this computer."""
+    try:
+        wav = _req(LOCAL_URL + "/speak", json.dumps({"text": text, "lang": lang or "en", "voice": voice}).encode(),
+                   {"Content-Type": "application/json"}, timeout=180)
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b"{}").get("error") or f"error {e.code}"
+        except Exception:
+            msg = f"error {e.code}"
+        raise RuntimeError(msg)
+    except urllib.error.URLError:
+        raise RuntimeError("the own-voice engine isn't running: install it with the 'voice' update line, then restart Altheon")
+    return to_16k_wav(wav)

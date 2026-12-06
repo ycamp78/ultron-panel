@@ -251,5 +251,52 @@ ga.gemini_choice = da.gemini_choices({"gvoice_bob": "Puck", "gid_bob": "voice_ab
 check(ga.gemini_voice("bob") == "voice_abc123XYZ" and ga.gemini_voice("faye") == "Aoede", "own Gemini voice ID (voice_...) per character")
 check("gid_altheon" in da.setup_page({"gid_altheon": "voice_x1"}, "x"), "setup page: field for your own voice ID")
 
+# Own voices on this computer: the local engine (Pocket TTS stood in for), recordings, setup page
+import types, importlib, numpy as np
+class FakeT:
+    def __init__(s, a): s.a = a
+    def detach(s): return s
+    def cpu(s): return s
+    def numpy(s): return s.a
+class FakeTTS:
+    sample_rate = 24000
+    loaded = []
+    @classmethod
+    def load_model(cls, language=None):
+        cls.loaded.append(language); return cls()
+    def get_state_for_audio_prompt(s, p, truncate=False): return {"voice": p}
+    def generate_audio(s, st, text): return FakeT(np.zeros(2400, dtype="float32") + 0.1)
+sys.modules["pocket_tts"] = types.SimpleNamespace(TTSModel=FakeTTS)
+vdir = os.path.join(d, "voices"); os.makedirs(vdir, exist_ok=True)
+os.environ["ALTHEON_VOICES"] = vdir; os.environ["ALTHEON_VOICE_PORT"] = "18098"
+import local_voice_server as lvs
+lvs = importlib.reload(lvs)
+from http.server import ThreadingHTTPServer
+srv = ThreadingHTTPServer(("127.0.0.1", 18098), lvs.H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+vo.LOCAL_URL = "http://127.0.0.1:18098"
+check(vo.local_ok(), "own-voice engine answers on this computer")
+agent = vs.Handler.desk; agent.voices_dir = vdir; agent.voice_engine = "auto"
+check(agent.own_voice("altheon") is None, "no recording yet: no own voice")
+wav = dsm.wav_from_pcm16(b"\1\0" * 16000, 16000)
+code, out = req("/desk/voice/upload?who=altheon", data=wav, headers={"Content-Type": "audio/wav"}, method="POST")
+check(code == 200 and json.loads(out)["ok"] and os.path.isfile(os.path.join(vdir, "altheon.wav")), "recording saved for Altheon")
+check(agent.own_voice("altheon") == "altheon", "Altheon now has his own voice")
+d2 = dsm.Doorstep.__new__(dsm.Doorstep)
+w = d2.speech("Ciao a tutti", "it", local="altheon")
+check(w and abs(dsm.wav_seconds(w) - 0.1) < 0.01 and FakeTTS.loaded[-1] == "italian", "own voice speaks Italian with the Italian model, no internet")
+d2.speech("Hello there", "en", local="altheon")
+check(FakeTTS.loaded[-1] == "english", "own voice switches model with the language spoken")
+check(d2.speech("x", "it", local="faye") is None and "record it" in d2.speech_error, "a character with no recording says to record it")
+code, out = req("/desk/voice/test?who=altheon&lang=it", method="POST")
+check(code == 200 and out[:4] == b"RIFF", "setup page ▶ Try plays the own voice")
+agent.voice_engine = "gemini"
+check(agent.own_voice("altheon") is None, "'Only Gemini' ignores the recordings")
+agent.voice_engine = "auto"
+code, out = req("/desk/voice/delete?who=altheon", method="POST")
+check(not os.path.exists(os.path.join(vdir, "altheon.wav")), "recording removed")
+pg = da.setup_page({}, "x", own={"engine": True, "have": ["bob"]})
+check("Record 20 seconds" in pg and "voice_engine" in pg and "✓ recorded" in pg, "setup page: record your own voices")
+srv.shutdown()
+
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)
