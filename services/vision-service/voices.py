@@ -1,7 +1,6 @@
-"""Other voice engines besides ElevenLabs.
+"""Google Gemini voices: the only voice engine of the desk app. Key: GEMINI_API_KEY.
 
-Fish Audio  - clones a voice from a short recording (Altheon's and Bob's own voices). Key: FISH_API_KEY.
-Gemini TTS  - ready-made voices in many languages (the other characters). Key: GEMINI_API_KEY.
+Gemini speaks the language of the text it is given (Italian, English and many more).
 
 Every function returns a 16 kHz mono 16-bit WAV (what the rest of Altheon plays), or raises.
 """
@@ -13,15 +12,24 @@ import urllib.error
 import urllib.request
 import wave
 
-from doorstep import multipart, wav_from_pcm16
+from doorstep import wav_from_pcm16
 
 UA = {"User-Agent": "Altheon/6.7"}
-FISH_MODEL = os.environ.get("ALTHEON_FISH_MODEL", "s2.1-pro")
 GEMINI_TTS_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts")
 
-# Gemini's ready-made voices, one per character (female for Faye, Maya, Cassie)
-GEMINI_VOICE = {"altheon": "Charon", "bob": "Fenrir", "buddy": "Puck",
+# Gemini's ready-made voices, one per character (female for Faye, Maya, Cassie); changeable on the setup page
+GEMINI_VOICE = {"altheon": "Charon", "bob": "Algenib", "buddy": "Puck",
                 "faye": "Aoede", "maya": "Kore", "cassie": "Leda"}
+# all 30 voices with their character, and whether they sound like a man or a woman
+GEMINI_VOICES = [
+    ("Charon", "informative", "m"), ("Puck", "upbeat", "m"), ("Fenrir", "excitable", "m"), ("Orus", "firm", "m"),
+    ("Enceladus", "breathy", "m"), ("Iapetus", "clear", "m"), ("Umbriel", "easy-going", "m"), ("Algieba", "smooth", "m"),
+    ("Algenib", "gravelly", "m"), ("Rasalgethi", "informative", "m"), ("Alnilam", "firm", "m"), ("Schedar", "even", "m"),
+    ("Achird", "friendly", "m"), ("Zubenelgenubi", "casual", "m"), ("Sadachbia", "lively", "m"), ("Sadaltager", "knowledgeable", "m"),
+    ("Kore", "firm", "f"), ("Aoede", "breezy", "f"), ("Leda", "youthful", "f"), ("Zephyr", "bright", "f"),
+    ("Callirrhoe", "easy-going", "f"), ("Autonoe", "bright", "f"), ("Despina", "smooth", "f"), ("Erinome", "clear", "f"),
+    ("Laomedeia", "upbeat", "f"), ("Achernar", "soft", "f"), ("Gacrux", "mature", "f"), ("Pulcherrima", "forward", "f"),
+    ("Vindemiatrix", "gentle", "f"), ("Sulafat", "warm", "f")]
 
 
 def _req(url, data=None, headers=None, timeout=60):
@@ -76,54 +84,6 @@ def reason(engine, e):
             return f"{engine}: voice not found (check the voice ID)"
         return f"{engine} error {e.code}"
     return f"{engine}: {e}"
-
-
-# ── Fish Audio ─────────────────────────────────────────────────────────────
-def fish_tts(text, voice_id, lang=None):
-    key = os.environ.get("FISH_API_KEY")
-    if not key:
-        raise RuntimeError("no Fish Audio key")
-    body = {"text": text, "reference_id": voice_id, "format": "wav", "sample_rate": 16000, "latency": "balanced"}
-    if lang and lang != "auto":
-        body["language"] = lang[:2]
-    wav = _req("https://api.fish.audio/v1/tts", json.dumps(body).encode(),
-               {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "model": FISH_MODEL})
-    return to_16k_wav(wav)
-
-
-def fish_clone(audio, title, filename="voice.mp3", mime="audio/mpeg"):
-    """Make a private Fish Audio voice from a recording; returns its voice ID."""
-    key = os.environ.get("FISH_API_KEY")
-    if not key:
-        raise RuntimeError("no Fish Audio key")
-    data, ctype = multipart({"type": "tts", "title": title, "visibility": "private", "train_mode": "fast"},
-                            {"voices": (filename, audio, mime)})
-    r = json.loads(_req("https://api.fish.audio/model", data,
-                        {"Authorization": f"Bearer {key}", "Content-Type": ctype}, timeout=180))
-    vid = r.get("_id") or r.get("id")
-    if not vid:
-        raise RuntimeError("Fish Audio gave no voice ID")
-    return vid
-
-
-def elevenlabs_sample(voice_id):
-    """The recording behind one of the owner's ElevenLabs voices (reading it uses no credits)."""
-    key = os.environ.get("ELEVENLABS_API_KEY")
-    if not key:
-        raise RuntimeError("no ElevenLabs key")
-    h = {"xi-api-key": key}
-    v = json.loads(_req(f"https://api.elevenlabs.io/v1/voices/{voice_id}", headers=h))
-    for s in v.get("samples") or []:
-        sid = s.get("sample_id")
-        if sid:
-            try:
-                return _req(f"https://api.elevenlabs.io/v1/voices/{voice_id}/samples/{sid}/audio", headers=h, timeout=120), \
-                    s.get("file_name") or "sample.mp3", s.get("mime_type") or "audio/mpeg"
-            except urllib.error.HTTPError:
-                continue
-    if v.get("preview_url"):
-        return _req(v["preview_url"], timeout=120), "preview.mp3", "audio/mpeg"
-    raise RuntimeError("this ElevenLabs voice has no recording to copy")
 
 
 # ── Gemini ────────────────────────────────────────────────────────────────

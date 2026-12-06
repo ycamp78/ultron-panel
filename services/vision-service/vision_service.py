@@ -383,54 +383,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", "/desk/setup")
         self.end_headers()
 
-    def _desk_fish(self, route, q):
-        """Fish Audio own voices: copy them from ElevenLabs, or from an uploaded recording. This computer only."""
-        relayed = any(self.headers.get(h) for h in ("X-Forwarded-For", "Tailscale-User-Login", "Forwarded", "X-Real-IP"))
-        if Handler.desk is None or self.client_address[0] not in ("127.0.0.1", "::1") or relayed:
-            return self._json(404, {"error": "not found"})
-        import desk_agent, voices
-        n = int(self.headers.get("Content-Length", 0))
-        if route == "/desk/fish/upload":
-            who = (q.get("who", [""])[0] or "").lower()
-            if who not in desk_agent.WHO:
-                return self._json(400, {"error": "unknown character"})
-            if n <= 0 or n > 20_000_000:
-                return self._json(400, {"error": "the recording must be under 20 MB"})
-            audio = self.rfile.read(n)
-            mime = (self.headers.get("Content-Type") or "audio/mpeg").split(";")[0]
-            ext = {"audio/wav": "wav", "audio/x-wav": "wav", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/ogg": "ogg", "audio/webm": "webm"}.get(mime, "mp3")
-            try:
-                vid = voices.fish_clone(audio, f"Altheon app - {who}", f"{who}.{ext}", mime)
-            except Exception as e:
-                return self._json(200, {"ok": False, "error": voices.reason("Fish Audio", e)})
-            desk_agent.save_settings(Handler.desk_settings, {f"fish_voice_{who}": vid}, Handler.desk)
-            return self._json(200, {"ok": True, "voice": vid})
-        from urllib.parse import parse_qs
-        form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 20000)).decode("utf-8", "replace")).items()}
-        d = desk_agent.save_settings(Handler.desk_settings, form, Handler.desk)     # keep what was typed
-        done, problems = [], []
-        if not os.environ.get("FISH_API_KEY"):
-            problems.append("paste the Fish Audio key first")
-        elif not os.environ.get("ELEVENLABS_API_KEY"):
-            problems.append("paste a working ElevenLabs key first (or upload recordings instead)")
-        else:
-            for who in sorted(desk_agent.OWN_VOICE):
-                el_id = Handler.desk.chars.get(who, {}).get("voice")
-                if not el_id:
-                    continue
-                try:
-                    audio, fn, mime = voices.elevenlabs_sample(el_id)
-                    vid = voices.fish_clone(audio, f"Altheon app - {who}", fn, mime)
-                    desk_agent.save_settings(Handler.desk_settings, {f"fish_voice_{who}": vid}, Handler.desk)
-                    done.append(who.title())
-                except Exception as e:
-                    eng = "Fish Audio" if "fish" in str(getattr(e, "url", "") or getattr(e, "filename", "") or e).lower() else "ElevenLabs"
-                    problems.append(f"{who.title()}: " + voices.reason(eng, e))
-        Handler.fish_msg = ("Done: " + ", ".join(done) + " now speak with their own voice through Fish Audio. " if done else "") + "; ".join(problems)
-        self.send_response(303)
-        self.send_header("Location", "/desk/setup")
-        self.end_headers()
-
     def _desk_setup(self, post):
         """First-run page of the PC app: only from this computer itself."""
         import desk_agent
@@ -449,8 +401,7 @@ class Handler(BaseHTTPRequestHandler):
         d = desk_agent.load_settings(Handler.desk_settings)
         sb = Handler.simli
         data = desk_agent.setup_page(d, self.stage_url(), Handler.phone_link,
-                                     sb.status() if sb else None, sb.message if sb else "",
-                                     getattr(Handler, "fish_msg", "")).encode()
+                                     sb.status() if sb else None, sb.message if sb else "").encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -608,8 +559,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._desk_setup(True)
         if _up(self.path).path == "/desk/simli/build":
             return self._desk_simli_build()
-        if _up(self.path).path in ("/desk/fish/clone", "/desk/fish/upload"):
-            return self._desk_fish(_up(self.path).path, _pq(_up(self.path).query))
         if _up(self.path).path in ("/stage/hear", "/stage/answer", "/stage/type", "/stage/see", "/stage/simli"):
             return self._stage_post(_up(self.path).path, _pq(_up(self.path).query))
         if not self._auth():
@@ -787,7 +736,7 @@ def main():
                 cfg["desk"][k] = s[k]
         Handler.desk = desk_agent.DeskAgent(Handler, cfg, key_dir)
         Handler.desk.voice_choice = desk_agent.voice_choices(s)
-        Handler.desk.fish_voice = desk_agent.fish_voices(s)
+        Handler.desk.gemini_choice = desk_agent.gemini_choices(s)
         Handler.desk.tv_ip = s.get("tv_ip", "")
         import simli as _simli
         Handler.simli = _simli.FaceBuilder(stage.MEDIA, Handler.desk_settings, desk_agent.WHO)
