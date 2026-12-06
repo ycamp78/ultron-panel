@@ -247,5 +247,9 @@ check(ga.gemini_voice("faye") == "Sulafat" and ga.gemini_voice("maya") == "Kore"
 pg = da.setup_page({}, "x")
 check("gvoice_faye" in pg and "ELEVENLABS_API_KEY" not in pg and "Fish" not in pg, "setup page: Gemini voices only")
 
+ga.gemini_choice = da.gemini_choices({"gvoice_bob": "Puck", "gid_bob": "voice_abc123XYZ", "gid_faye": "bad id"})
+check(ga.gemini_voice("bob") == "voice_abc123XYZ" and ga.gemini_voice("faye") == "Aoede", "own Gemini voice ID (voice_...) per character")
+check("gid_altheon" in da.setup_page({"gid_altheon": "voice_x1"}, "x"), "setup page: field for your own voice ID")
+
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

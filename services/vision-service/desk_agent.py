@@ -271,6 +271,8 @@ class DeskAgent:
         import voices
         names = {n for n, _, _ in voices.GEMINI_VOICES}
         v = (self.gemini_choice or {}).get(who)
+        if v and re.match(r"^voice(key)?_[A-Za-z0-9_-]{4,120}$", v):
+            return v                                   # the owner's own voice, made in Google AI Studio
         return v if v in names else voices.GEMINI_VOICE.get(who, "Kore")
 
     def say(self, text, who=None, wait=True):
@@ -698,7 +700,7 @@ TOOLS = [
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
 SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO)
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO) + tuple(f"gid_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -720,6 +722,9 @@ def save_settings(path, form, agent=None):
         v = (form.get(k) or "").strip()
         if k.startswith("simli_face_") and v:
             d[k.replace("simli_face_", "simli_state_")] = "manual"      # an avatar id pasted from the Simli dashboard
+        if k.startswith("gid_") and (form.get(k) or "") != "" and not v:
+            d.pop(k, None)                           # a space clears the own-voice ID
+            continue
         if k.startswith("voice_") and v == "auto":
             d.pop(k, None)
             continue
@@ -759,7 +764,9 @@ def public_url(d):
 
 
 def gemini_choices(d):
-    return {w: d[f"gvoice_{w}"] for w in WHO if d.get(f"gvoice_{w}")}
+    out = {w: d[f"gvoice_{w}"] for w in WHO if d.get(f"gvoice_{w}")}
+    out.update({w: d[f"gid_{w}"] for w in WHO if re.match(r"^voice(key)?_[A-Za-z0-9_-]{4,120}$", d.get(f"gid_{w}") or "")})
+    return out
 
 
 def voice_choices(d):
@@ -797,7 +804,9 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
     def vrow(w):
         cur = d.get(f"gvoice_{w}") or _gv.GEMINI_VOICE.get(w)
         o = "".join(f'<option value="{n}"{" selected" if cur == n else ""}>{n} ({style}, {"man" if g == "m" else "woman"})</option>' for n, style, g in _gv.GEMINI_VOICES)
-        return f'<label>{w.title()}</label><select name=gvoice_{w}>{o}</select>'
+        own = d.get(f"gid_{w}", "")
+        return (f'<label>{w.title()}</label><select name=gvoice_{w}>{o}</select>'
+                f'<input name=gid_{w} value="{own.replace(chr(34), "").replace("<", "")}" placeholder="or your own voice: paste its ID (voice_...)" style="margin-top:6px">')
     voice_rows = "".join(vrow(w) for w in WHO)
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     names = {"completed": "ready ✓", "building": "being built (about 4 hours)", "failed": "failed", "manual": "set by hand ✓", "": "not built"}
@@ -833,7 +842,8 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <p><small>The most realistic option: the whole face moves with the voice, live. Free plan: 50 minutes a month. Create an account at app.simli.com, copy the API key here, Save, then press "Build the avatars" (Simli takes about 4 hours).</small></p>
 <label>Simli API key</label><input name=SIMLI_API_KEY type=password placeholder="{has('SIMLI_API_KEY')}">
 {simli_rows}
-<h2>Voices (Google Gemini)</h2><p><small>Each character's voice. Every voice speaks Italian, English and many other languages: it answers in the language you speak.</small></p>
+<h2>Voices (Google Gemini)</h2><p><small>Each character's voice. Every voice speaks Italian, English and many other languages: it answers in the language you speak.<br>
+Your own voice: in aistudio.google.com/generate-speech make a voice (Voice replication from a recording, or Voice design from a description), copy its ID (starts with voice_) and paste it under the character. Use the same Google account as your Gemini key. To go back to a ready-made voice, clear the ID field (type a space) and Save.</small></p>
 {voice_rows}
 <h2>TV Cube / projector</h2>
 <label>This computer's Wi-Fi address (Chromebook only)</label><input name=this_ip value="{esc(d.get('this_ip'))}" placeholder="e.g. 192.168.1.23">
