@@ -105,9 +105,10 @@ heard = []
 orig = agent.handle; agent.handle = lambda t, silent_user=False: heard.append(t)
 agent.last_talk = 0
 agent.on_heard("the dishwasher is noisy", "desk-auto"); agent.on_heard("Maya, are you there?", "desk-auto")
-agent.last_talk = time.time(); agent.on_heard("and tomorrow?", "desk-auto")
+agent.last_talk = time.time(); agent.on_heard("and tomorrow?", "desk-auto"); agent.on_heard("Alteon what time is it", "desk-auto")
 time.sleep(0.5)
-check(heard == ["Maya, are you there?", "and tomorrow?"], "hands-free answers names and follow-ups only")
+check(heard == ["Maya, are you there?", "Alteon what time is it"], "hands-free answers only when a character is called (no follow-ups)")
+check([da.called_name(t) for t in ("Alteon, ciao", "hey Fay", "Maia dimmi", "Kassie?", "the bobcat")] == ["altheon", "faye", "maya", "cassie", None], "names understood even when misspelled")
 req(f"/stage/hear?k={k}&auto=1", data=b"RIFF", headers={"Content-Type": "audio/webm"}, method="POST"); time.sleep(0.5)
 check("Buddy, che ore sono?" in heard, "microphone audio reaches the agent")
 agent.handle = orig
@@ -297,6 +298,17 @@ check(not os.path.exists(os.path.join(vdir, "altheon.wav")), "recording removed"
 pg = da.setup_page({}, "x", own={"engine": True, "have": ["bob"]})
 check("Record 20 seconds" in pg and "voice_engine" in pg and "✓ recorded" in pg, "setup page: record your own voices")
 srv.shutdown()
+
+# TV Cube voice only; phone video only on request
+agent.H.doorstep.public = "http://192.168.1.5:8099"
+import stage as stg
+_o = stg.open_adb; stg.open_adb = lambda dev, url: {"ok": True, "url": url}
+r = agent.t_projector("show", "192.168.1.40", "adb"); stg.open_adb = _o
+check(r["url"].endswith("&voice=1"), "TV Cube opens voice only (no video)")
+agent.t_phone_video(True); evs = events(1.0)
+check(any(e.get("type") == "video" and e.get("on") is True for e in evs), "'show me your face' turns the video on for the phone")
+html = open(os.path.join(os.path.dirname(vs.__file__), "stage", "stage.html")).read()
+check("VOICE_ONLY" in html and 'id="swVid"' in html and 'get("voice") === "1"' in html, "stage page: voice-only mode and the phone video button")
 
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

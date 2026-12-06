@@ -51,6 +51,23 @@ STOP = {
 }
 
 
+# the names as speech recognition tends to write them
+NAME_RE = re.compile(r"\b(alth?e?i?on|altion|altean|buddy|buddi|budy|bob|bobby|faye|fay|fey|maya|maia|maja|mia|cassie|cassy|kassie|kasi|cassi)\b", re.I)
+NAME_FIX = {"alt": "altheon", "bud": "buddy", "bob": "bob", "fa": "faye", "fe": "faye", "ma": "maya", "mi": "maya", "ca": "cassie", "ka": "cassie"}
+
+
+def called_name(text):
+    """The character called in this sentence (altheon, buddy, ...), or None."""
+    m = NAME_RE.search(text or "")
+    if not m:
+        return None
+    w = m.group(1).lower()
+    for k, v in NAME_FIX.items():
+        if w.startswith(k):
+            return v
+    return None
+
+
 def detect_lang(text, default=None):
     """A quick guess of the language of a typed message (en/it/es/fr/de/pt), or default."""
     words = re.findall(r"[a-zà-ÿ']+", (text or "").lower())
@@ -355,9 +372,8 @@ class DeskAgent:
         lang = lang or detect_lang(text)
         if lang: self.reply_lang = lang
         if room == "desk-auto":
-            # hands-free: answer when a character is named, or as a follow-up within 20 s
-            named = re.search(r"\b(altheon|buddy|bob|faye|maya|cassie)\b", text, re.I)
-            if not named and time.time() - self.last_talk > 20:
+            # hands-free: answer ONLY when a character is called by name; everything else is ignored
+            if not called_name(text):
                 return
         if self.lesson is not None:
             self.lesson["questions"].append(text); return
@@ -378,9 +394,10 @@ class DeskAgent:
             if m != "neutral": self.mood, self.mood_turns = m, 3
             elif self.mood_turns: self.mood_turns -= 1; self.mood = self.mood if self.mood_turns else "neutral"
             # "Faye, ..." / "switch to Faye": the named character answers
-            first = re.match(r"^\s*(?:hey\s+|ciao\s+|ok\s+)?(altheon|buddy|bob|faye|maya|cassie)\b", text, re.I)
-            if first and first.group(1).lower() != self.who and not re.search(r"agree|d'accordo|ask|chiedi|discuss", text, re.I):
-                self.handoff(first.group(1).lower(), text)
+            first = re.match(r"^\s*(?:hey\s+|ciao\s+|ok\s+|ehi\s+)?(\w+)", text, re.I)
+            first_who = called_name(first.group(1)) if first else None
+            if first_who and first_who != self.who and not re.search(r"agree|d'accordo|ask|chiedi|discuss", text, re.I):
+                self.handoff(first_who, text)
             self.history.append({"role": "user", "content": text})
             self.history = self.history[-16:]
             msgs = [{"role": "system", "content": self.system_prompt()}] + self.history
@@ -589,7 +606,7 @@ class DeskAgent:
         import stage
         if not device and action in ("show", "stop") and self.tv_ip:
             device = self.tv_ip
-        url = f"{self.H.doorstep.public}/stage?k={self.H.stage_key}"
+        url = f"{self.H.doorstep.public}/stage?k={self.H.stage_key}&voice=1"      # TV Cube / projector: voice only, no video
         if action == "list": return {"screens": stage.discover(), "stage_link": url}
         if action == "stop":
             stage.close_hdmi()
@@ -601,6 +618,10 @@ class DeskAgent:
         r = stage.open_adb(device, url) if method == "adb" else stage.open_cast(device, url) if method == "cast" else {"ok": True, "how": "browser"}
         r["stage_link"] = url
         return r
+
+    def t_phone_video(self, on=True):
+        self.push({"type": "video", "on": bool(on)})
+        return {"ok": True, "video": bool(on), "note": "only phones change: the TV stays voice only"}
 
     def t_teach(self, topic, audience="", minutes=6, quiz=True, action="start"):
         if action == "stop": self.lesson = None; return {"stopped": True}
@@ -705,6 +726,8 @@ TOOLS = [
           {"device": S, "action": S, "value": N}, ["device", "action"]),
     _tool("weather", "Weather now and forecast for a place (default home).", {"place": S, "days": I}),
     _tool("music", "Play internet radio (station name or genre) on this PC and the open screens; action stop.", {"action": {"type": "string", "enum": ["play", "stop"]}, "query": S}),
+    _tool("phone_video", "Turn the face video on or off on the phone (the phone is voice only unless the user asks to see you). on = true/false.",
+          {"on": {"type": "boolean"}}, ["on"]),
     _tool("projector", "Show yourself on a TV Cube, Fire TV, Android projector/TV, Google Cast device or any browser: list, show (device = IP, method auto|adb|cast|browser), stop.",
           {"action": {"type": "string", "enum": ["list", "show", "stop"]}, "device": S, "method": S}),
     _tool("teach", "Give a lesson with slides, spoken explanations, students' questions and a quiz on every open screen. topic, audience, minutes 2-20, quiz.",
@@ -920,4 +943,4 @@ Your own voice: in aistudio.google.com/generate-speech make a voice (Voice repli
 <button>Save and start</button></form>
 <h2 id=phone>📱 Altheon on your phone</h2>
 {('<p>Scan with the phone camera (works at home and away, through Tailscale). Then: <b>iPhone</b> Safari → Share → <i>Add to Home Screen</i>; <b>Android</b> Chrome → ⋮ → <i>Install app</i>.</p><div style="background:#fff;display:inline-block;padding:10px;border-radius:10px">' + qr_svg(phone_link) + '</div><p><small>' + esc(phone_link) + '</small></p>') if phone_link else '<p>To use Altheon from your phone, at home and away: install <b>Tailscale</b> (free) on this PC and on the phone, sign in with the same account on both, then restart Altheon. A QR code appears here.</p>'}
-<p><small>Link for other screens on your Wi-Fi (TV, projector): <a href="{esc(stage_link)}">{esc(stage_link)}</a></small></p>"""
+<p><small>Link for other screens on your Wi-Fi (TV, projector): <a href="{esc(stage_link)}&voice=1">{esc(stage_link)}&voice=1</a> (voice only, no video)</small></p>"""
