@@ -27,7 +27,7 @@ check(set(p["characters"]) == set(da.WHO) and all(len(c["prompt"]) > 200 for c i
 d = tempfile.mkdtemp()
 dsp = ds.Doorstep({"doorstep": {"public_url": "http://pc:8099"}}, [])
 said = []
-dsp.speech = lambda t, lang="en", voice=None: (said.append((t, voice)), ds.wav_from_pcm16(b"\0\0" * 1600))[1]
+dsp.speech = lambda t, lang="en", voice=None, strict=False: (said.append((t, voice)), ds.wav_from_pcm16(b"\0\0" * 1600))[1]
 dsp.transcribe = lambda a, lang="en", mime="audio/wav": "Buddy, che ore sono?"
 vs.Handler.bus, vs.Handler.workers, vs.Handler.doorstep, vs.Handler.cameras = vs.EventBus(), {}, dsp, []
 vs.Handler.stage_bus, vs.Handler.stage_key = stage.StageBus(), stage.stage_key(d)
@@ -140,8 +140,8 @@ agent.on_heard("Faye, what time is it?", "stage", "en")
 check(agent.reply_lang == "en" and "answer in English" in agent.system_prompt(), "answers in the language just spoken")
 en_voice = agent.voice_for("faye"); agent.reply_lang = "it"; it_voice = agent.voice_for("faye")
 check(en_voice != it_voice, "Faye's voice follows the language (like the panel)")
-req("/desk/setup", data=b"voice_faye=I4sNkypeJT2BEJ9vU2QH", method="POST")
-check(agent.voice_for("faye") == "I4sNkypeJT2BEJ9vU2QH", "voice picked on the setup page")
+req("/desk/setup", data=b"voice_maya=I4sNkypeJT2BEJ9vU2QH", method="POST")
+check(agent.voice_for("maya") == "I4sNkypeJT2BEJ9vU2QH", "voice picked on the setup page")
 req("/desk/setup", data=b"voice_faye=auto", method="POST")
 check(agent.voice_for("faye") == it_voice, "back to automatic voice")
 agent.handle = orig_handle
@@ -205,6 +205,27 @@ check("limite gratuito di Groq" in da.explain_error(e, "it") and "200000" in da.
     urllib.error.HTTPError("u", 429, "x", {}, io.BytesIO(json.dumps({"error": {"message": "on tokens per day (TPD): Limit 200000"}}).encode())), "en"), "free-limit message names Groq")
 os.environ.pop("GROQ_API_KEY"); os.environ.pop("OPENAI_API_KEY")
 check(brain.provider() is None and "Groq" in da.explain_error(RuntimeError("no AI key: x"), "en"), "no key: tells where to get one")
+
+# Altheon's own voice only: no stand-in voice, no OpenAI, and a clear reason
+import doorstep as dsm
+calls = []
+def fake_tts(url, body, hdr, timeout=60):
+    calls.append(url)
+    raise urllib.error.HTTPError(url, 401, "x", {}, io.BytesIO(b'{"detail":{"status":"quota_exceeded","message":"You have 128 credits remaining"}}'))
+real_http = dsm._http; dsm._http = fake_tts
+os.environ["ELEVENLABS_API_KEY"] = "k"; os.environ["OPENAI_API_KEY"] = "k"
+d0 = dsm.Doorstep.__new__(dsm.Doorstep); d0.tts, d0.el_voice, d0.oa_voice = "auto", "JItBv0c3SHGKxlTNEGSy", "onyx"
+w = d0.speech("hello", "auto", "JItBv0c3SHGKxlTNEGSy", strict=True)
+check(w is None and len(calls) == 1 and "JItBv0c3SHGKxlTNEGSy" in calls[0] and d0.speech_error, "Altheon: only his own voice, never a stand-in")
+dsm._http = real_http; os.environ.pop("ELEVENLABS_API_KEY"); os.environ.pop("OPENAI_API_KEY")
+check(da.OWN_VOICE >= {"altheon", "bob"}, "Altheon and Bob are own-voice characters")
+
+# Faye: Chiara for Italian, a native female voice for every other language
+fa = da.DeskAgent.__new__(da.DeskAgent); fa.chars, fa.voices = p["characters"], p["voices"]
+fa.voice_choice, fa.reply_lang, fa.lang = {"faye": "someOtherVoice123"}, None, "it"
+vf = {l: fa.voice_for("faye", l) for l in ("it", "en", "fr", "ja")}
+native = lambda l, v: any(x["id"] == v and x["lang"] == l and x["gender"] == "f" for x in p["voices"])
+check(vf["it"] == "Dzlw1nIlAqiOOW6J7qo1" and all(native(l, vf[l]) for l in ("en", "fr", "ja")), "Faye: Chiara in Italian, native voice in other languages")
 
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

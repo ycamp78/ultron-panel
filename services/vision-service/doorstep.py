@@ -267,10 +267,15 @@ def lang_code(x):
 
 def el_reason(code, body):
     b = body.lower()
+    # ElevenLabs also answers 401 when the credits are finished: check that first
+    if "quota" in b or "credits" in b:
+        return "ElevenLabs has no characters left this month (top up, or wait for the monthly renewal)"
+    if "paid_plan_required" in b or "library voice" in b:
+        return "this voice comes from the ElevenLabs Voice Library: it needs a paid plan and 'Add to my voices'"
     if code == 401 or "invalid_api_key" in b:
-        return "ElevenLabs refuses the key (wrong or deleted)"
-    if "quota" in b or "credits" in b or code == 402:
-        return "ElevenLabs has no characters left this month (free plan finished)"
+        return "ElevenLabs refuses the key (expired or deleted): paste a new key on the setup page (gear icon)"
+    if code == 402:
+        return "ElevenLabs needs a paid plan for this"
     if "unusual_activity" in b or "free tier" in b:
         return "ElevenLabs blocked the free plan for this connection (it needs a paid plan)"
     if "permission" in b or "missing_permissions" in b:

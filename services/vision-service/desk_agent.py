@@ -254,11 +254,15 @@ class DeskAgent:
     # ── voice and face ────────────────────────────────────────────────────
     def voice_for(self, who, lang=None):
         c = self.chars[who]
+        lang = (lang or self.reply_lang or self.lang or "en")[:2]
+        by_lang = c.get("voices_by_lang") or {}
+        if lang in by_lang: return by_lang[lang]       # e.g. Faye speaks Italian with Chiara
         chosen = (self.voice_choice or {}).get(who)
-        if chosen: return chosen                       # picked on the setup page
+        if chosen and not by_lang: return chosen       # picked on the setup page
         if c.get("voice"): return c["voice"]
-        lang = lang or self.reply_lang or self.lang
+        # any other language: a native voice of that language and the character's gender
         pool = [v["id"] for v in self.voices if v["lang"] == lang and v["gender"] == c["gender"]]
+        if not pool: pool = [v["id"] for v in self.voices if v["lang"] == "*" and v["gender"] == c["gender"]]
         if not pool: pool = [v["id"] for v in self.voices if v["lang"] == "en" and v["gender"] == c["gender"]]
         return pool[min(c.get("slot", 0), len(pool) - 1)] if pool else None
 
