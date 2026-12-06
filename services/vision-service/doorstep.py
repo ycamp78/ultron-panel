@@ -121,16 +121,18 @@ class Doorstep:
         self._lock = threading.Lock()
 
     # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
-    def speech(self, text, lang="en", voice=None):
-        """Text to speech. lang "auto": ElevenLabs works out the language from the text itself."""
+    def speech(self, text, lang="en", voice=None, strict=False):
+        """Text to speech. lang "auto": ElevenLabs works out the language from the text itself.
+        strict: only this exact ElevenLabs voice (a character's own voice): no stand-in voice, no OpenAI."""
         el_key, oa_key = os.environ.get("ELEVENLABS_API_KEY"), os.environ.get("OPENAI_API_KEY")
-        order = {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
+        order = ["el"] if strict else {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
         self.speech_error = ""
         for which in order:
             try:
                 if which == "el" and el_key:
                     vid = voice if voice and re.match(r"^[A-Za-z0-9]{10,40}$", voice) else self.el_voice
-                    for v in dict.fromkeys([vid, self.el_voice, "JBFqnCBsd6RMkjVDRZzb"]):   # chosen voice, then fallbacks
+                    tries = [vid] if strict else [vid, self.el_voice, "JBFqnCBsd6RMkjVDRZzb"]
+                    for v in dict.fromkeys(tries):   # chosen voice, then fallbacks
                         b = {"text": text, "model_id": "eleven_multilingual_v2",
                              "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}
                         if lang and lang != "auto":
@@ -144,6 +146,8 @@ class Doorstep:
                         except urllib.error.HTTPError as e:
                             body = (e.read() or b"")[:300].decode("utf-8", "replace")
                             if e.code in (400, 404) and "voice" in body.lower():
+                                if strict:
+                                    self.speech_error = f"his own voice {vid} isn't in this ElevenLabs account"
                                 print(f"[doorstep] voice {v} not usable: {body[:120]}")
                                 continue
                             self.speech_error = el_reason(e.code, body)

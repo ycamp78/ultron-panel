@@ -197,6 +197,10 @@ class Daily:
             return n
 
 
+# characters that only ever speak with their own (the owner's) ElevenLabs voice: never a stand-in
+OWN_VOICE = {"altheon", "bob"}
+
+
 class DeskAgent:
     def __init__(self, handler_cls, cfg, cfg_dir):
         self.H = handler_cls                     # the hub's request handler class (stage bus, doorstep, ...)
@@ -267,12 +271,14 @@ class DeskAgent:
         if self.duet: ev["duet"] = dict(self.duet)
         secs = 0
         if ds:
-            wav = ds.speech(text, "auto", self.voice_for(who))
+            wav = ds.speech(text, "auto", self.voice_for(who), strict=who in OWN_VOICE)
             if wav:
                 from doorstep import wav_seconds
                 ev["audio"] = f"/stage/clip?id={ds.clips.put(wav)}&k={self.H.stage_key}"
                 secs = wav_seconds(wav)
             why = getattr(ds, "speech_error", "")
+            if why and who in OWN_VOICE:
+                why = f"{who.capitalize()} speaks only with his own voice: {why}"
             if why and why != self.voice_warned:              # say once what's wrong with the voice
                 self.voice_warned = why
                 self.push({"type": "heard", "text": "⚠ " + why})
