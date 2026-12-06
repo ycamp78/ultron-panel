@@ -121,14 +121,28 @@ class Doorstep:
         self._lock = threading.Lock()
 
     # ── text -> speech (16 kHz mono WAV) ────────────────────────────────────
-    def speech(self, text, lang="en", voice=None, strict=False):
-        """Text to speech. lang "auto": ElevenLabs works out the language from the text itself.
-        strict: only this exact ElevenLabs voice (a character's own voice): no stand-in voice, no OpenAI."""
+    def speech(self, text, lang="en", voice=None, strict=False, fish=None, gemini=None):
+        """Text to speech. lang "auto": the engine works out the language from the text itself.
+        strict: a character's own voice only (Fish Audio clone, or the exact ElevenLabs voice): never a stand-in.
+        fish: the character's Fish Audio voice ID; gemini: the character's Gemini voice name."""
+        import voices
         el_key, oa_key = os.environ.get("ELEVENLABS_API_KEY"), os.environ.get("OPENAI_API_KEY")
-        order = ["el"] if strict else {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "oa"])
+        fish_ok = bool(fish and os.environ.get("FISH_API_KEY"))
+        gem_ok = bool(gemini and os.environ.get("GEMINI_API_KEY"))
+        if strict:
+            order = (["fish"] if fish_ok else []) + ["el"]
+        else:
+            order = {"elevenlabs": ["el"], "openai": ["oa"]}.get(self.tts, ["el", "fish", "gem", "oa"])
+            if voice and fish_ok and voice == fish:
+                order = ["fish"] + [o for o in order if o != "fish"]
         self.speech_error = ""
+        errors = []
         for which in order:
             try:
+                if which == "fish" and fish_ok:
+                    return voices.fish_tts(text, fish, lang)
+                if which == "gem" and gem_ok:
+                    return voices.gemini_tts(text, gemini)
                 if which == "el" and el_key:
                     vid = voice if voice and re.match(r"^[A-Za-z0-9]{10,40}$", voice) else self.el_voice
                     tries = [vid] if strict else [vid, self.el_voice, "JBFqnCBsd6RMkjVDRZzb"]
@@ -147,10 +161,10 @@ class Doorstep:
                             body = (e.read() or b"")[:300].decode("utf-8", "replace")
                             if e.code in (400, 404) and "voice" in body.lower():
                                 if strict:
-                                    self.speech_error = f"his own voice {vid} isn't in this ElevenLabs account"
+                                    errors.append(f"his own voice {vid} isn't in this ElevenLabs account")
                                 print(f"[doorstep] voice {v} not usable: {body[:120]}")
                                 continue
-                            self.speech_error = el_reason(e.code, body)
+                            errors.append(el_reason(e.code, body))
                             raise
                 if which == "oa" and oa_key:
                     body = json.dumps({"model": "gpt-4o-mini-tts", "voice": self.oa_voice, "input": text,
@@ -160,10 +174,16 @@ class Doorstep:
                     return wav_from_pcm16(resample_24k_to_16k(pcm))
             except Exception as e:  # try the next engine
                 print(f"[doorstep] {which} speech failed: {e}")
-                if which == "el" and not self.speech_error:
-                    self.speech_error = f"ElevenLabs: {e}"
-        if not el_key and not self.speech_error:
-            self.speech_error = "no ElevenLabs key"
+                if which == "fish":
+                    errors.append(voices.reason("Fish Audio", e))
+                elif which == "gem":
+                    errors.append(voices.reason("Gemini", e))
+                elif which == "el" and not errors:
+                    errors.append(f"ElevenLabs: {e}")
+        if not errors:
+            errors.append("no voice key (add Fish Audio, Gemini or ElevenLabs on the setup page)" if not strict
+                          else "no Fish Audio voice and no ElevenLabs key")
+        self.speech_error = "; ".join(dict.fromkeys(errors))
         return None
 
     # ── play on the camera ─────────────────────────────────────────────────

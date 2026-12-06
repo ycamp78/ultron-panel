@@ -226,6 +226,7 @@ class DeskAgent:
         self.failed = False
         self.reply_lang = None             # the language the user last spoke (answers follow it)
         self.voice_choice = {}             # voices picked on the setup page
+        self.fish_voice = {}               # Fish Audio voice IDs (cloned own voices)
         self.voice_warned = ""
         self.tv_ip = ""
         self.handoff_jokes = True          # the old character jokes and leaves when you switch
@@ -275,7 +276,9 @@ class DeskAgent:
         if self.duet: ev["duet"] = dict(self.duet)
         secs = 0
         if ds:
-            wav = ds.speech(text, "auto", self.voice_for(who), strict=who in OWN_VOICE)
+            import voices
+            wav = ds.speech(text, "auto", self.voice_for(who), strict=who in OWN_VOICE,
+                            fish=(self.fish_voice or {}).get(who), gemini=voices.GEMINI_VOICE.get(who))
             if wav:
                 from doorstep import wav_seconds
                 ev["audio"] = f"/stage/clip?id={ds.clips.put(wav)}&k={self.H.stage_key}"
@@ -692,8 +695,8 @@ TOOLS = [
 
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
-SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
-SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO)
+SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "FISH_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
+SETTING_FIELDS = ("language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"fish_voice_{w}" for w in WHO)
 
 
 def load_settings(path):
@@ -738,6 +741,7 @@ def save_settings(path, form, agent=None):
         if d.get("character", "").lower() in WHO:
             agent.who = d["character"].lower()
         agent.voice_choice = voice_choices(d)
+        agent.fish_voice = fish_voices(d)
         if public_url(d) and agent.H.doorstep:
             agent.H.doorstep.public = public_url(d)
         agent.tv_ip = d.get("tv_ip", "")
@@ -750,6 +754,10 @@ def public_url(d):
     """The address TVs/projectors use to reach this computer (a Chromebook's Wi-Fi address, given on the setup page)."""
     ip = (d.get("this_ip") or "").strip()
     return f"http://{ip}:8099" if re.match(r"^(\d{1,3}\.){3}\d{1,3}$", ip) else ""
+
+
+def fish_voices(d):
+    return {w: d[f"fish_voice_{w}"] for w in WHO if re.match(r"^[A-Za-z0-9_-]{8,64}$", d.get(f"fish_voice_{w}") or "")}
 
 
 def voice_choices(d):
@@ -766,7 +774,7 @@ def qr_svg(text):
         return ""
 
 
-def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
+def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", fish_msg=""):
     def has(k):
         return "saved ✓ (leave empty to keep)" if d.get(k) else ""
     opts = "".join(f'<option value="{c}"{" selected" if d.get("character", "altheon") == c else ""}>{c.title()}</option>' for c in WHO)
@@ -785,6 +793,23 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg=""):
         return f'<label>{w.title()}</label><select name=voice_{w}>{o}</select>'
     voice_rows = "".join(vrow(w) for w in WHO)
     esc = lambda v: (v or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+    def frow(w):
+        cur = d.get(f"fish_voice_{w}", "")
+        state = "✓ ready" if cur else "not set"
+        return (f'<label>{w.title()}: Fish Audio voice ID <small>({state})</small></label><input name=fish_voice_{w} value="{esc(cur)}" placeholder="paste a voice ID, or use the buttons">'
+                + (f'<small>Or upload a recording of {w.title()} (10–30 seconds, mp3/wav/m4a): </small><input type=file accept="audio/*" onchange="fishUp(\'{w}\',this)">' if w in OWN_VOICE else ""))
+    fish_rows = "".join(frow(w) for w in WHO if w in OWN_VOICE)
+    fish_rows += ('<button formaction="/desk/fish/clone" formmethod="post" type="submit">Copy Altheon\'s and Bob\'s voices from ElevenLabs into Fish Audio</button>'
+                  '<p><small>Needs both keys (ElevenLabs and Fish Audio). Reading the voices from ElevenLabs uses no credits.</small></p>')
+    if fish_msg:
+        fish_rows += f"<p><b>{esc(fish_msg)}</b></p>"
+    fish_rows += ('<details><summary><small>Other characters with a Fish Audio voice (optional)</small></summary>' +
+                  "".join(frow(w) for w in WHO if w not in OWN_VOICE) + "</details>")
+    fish_rows += """<script>async function fishUp(w,el){const f=el.files[0];if(!f)return;el.disabled=true;
+const s=document.createElement('small');s.textContent=' Sending to Fish Audio…';el.after(s);
+try{const r=await fetch('/desk/fish/upload?who='+w,{method:'POST',headers:{'Content-Type':f.type||'audio/mpeg'},body:f});
+const j=await r.json();s.textContent=j.ok?' ✓ '+w+' now speaks with this voice':' ⚠ '+(j.error||'failed');
+if(j.ok)document.querySelector('[name=fish_voice_'+w+']').value=j.voice}catch(e){s.textContent=' ⚠ '+e}el.disabled=false}</script>"""
     names = {"completed": "ready ✓", "building": "being built (about 4 hours)", "failed": "failed", "manual": "set by hand ✓", "": "not built"}
     simli_rows = ""
     if d.get("SIMLI_API_KEY") or os.environ.get("SIMLI_API_KEY"):
@@ -808,6 +833,11 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <label>Google Gemini key (optional)</label><input name=GEMINI_API_KEY type=password placeholder="{has('GEMINI_API_KEY')}"><small>aistudio.google.com → Get API key</small>
 <label>Who does the thinking</label><select name=brain>{brains}</select>
 <label>ElevenLabs key (the characters' own voices)</label><input name=ELEVENLABS_API_KEY type=password placeholder="{has('ELEVENLABS_API_KEY')}"><small>Use a NEW key (rotate the old one).</small>
+<h2>Own voices (Fish Audio, instead of ElevenLabs)</h2>
+<p><small>Fish Audio copies a voice from a short recording and speaks Italian, English and 80+ languages. You pay only for what is said (no monthly plan). Create an account at fish.audio → API Keys, paste the key here and Save.</small></p>
+<label>Fish Audio key</label><input name=FISH_API_KEY type=password placeholder="{has('FISH_API_KEY')}">
+{fish_rows}
+<p><small>The other characters: if ElevenLabs can't speak (no key or no credit), they use Google Gemini voices with the Gemini key above (Italian and many other languages).</small></p>
 <label>Language</label><select name=language>{langs}</select>
 <label>Your name</label><input name=owner_name value="{esc(d.get('owner_name'))}">
 <label>Your city (weather)</label><input name=home_city value="{esc(d.get('home_city'))}">

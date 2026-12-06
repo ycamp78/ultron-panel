@@ -27,7 +27,7 @@ check(set(p["characters"]) == set(da.WHO) and all(len(c["prompt"]) > 200 for c i
 d = tempfile.mkdtemp()
 dsp = ds.Doorstep({"doorstep": {"public_url": "http://pc:8099"}}, [])
 said = []
-dsp.speech = lambda t, lang="en", voice=None, strict=False: (said.append((t, voice)), ds.wav_from_pcm16(b"\0\0" * 1600))[1]
+dsp.speech = lambda t, lang="en", voice=None, strict=False, **k: (said.append((t, voice)), ds.wav_from_pcm16(b"\0\0" * 1600))[1]
 dsp.transcribe = lambda a, lang="en", mime="audio/wav": "Buddy, che ore sono?"
 vs.Handler.bus, vs.Handler.workers, vs.Handler.doorstep, vs.Handler.cameras = vs.EventBus(), {}, dsp, []
 vs.Handler.stage_bus, vs.Handler.stage_key = stage.StageBus(), stage.stage_key(d)
@@ -226,6 +226,36 @@ fa.voice_choice, fa.reply_lang, fa.lang = {"faye": "someOtherVoice123"}, None, "
 vf = {l: fa.voice_for("faye", l) for l in ("it", "en", "fr", "ja")}
 native = lambda l, v: any(x["id"] == v and x["lang"] == l and x["gender"] == "f" for x in p["voices"])
 check(vf["it"] == "Dzlw1nIlAqiOOW6J7qo1" and all(native(l, vf[l]) for l in ("en", "fr", "ja")), "Faye: Chiara in Italian, native voice in other languages")
+
+# Fish Audio own voice first, Gemini for the others when ElevenLabs can't speak
+import voices as vo, base64 as b64
+sent = []
+pcm24 = b"\x01\x00" * 2400
+def fake_req(url, data=None, headers=None, timeout=60):
+    sent.append((url, headers or {}, json.loads(data) if data and url.endswith(("/tts", "/interactions")) else None))
+    if "fish.audio/v1/tts" in url:
+        return dsm.wav_from_pcm16(b"\0\0" * 4410, 44100)
+    if "interactions" in url:
+        return json.dumps({"steps": [{"content": [{"type": "audio", "mime_type": "audio/wav", "data": b64.b64encode(dsm.wav_from_pcm16(pcm24, 24000)).decode()}]}]}).encode()
+    raise AssertionError(url)
+real_req = vo._req; vo._req = fake_req
+os.environ.update({"FISH_API_KEY": "f", "GEMINI_API_KEY": "g"})
+d1 = dsm.Doorstep.__new__(dsm.Doorstep); d1.tts, d1.el_voice, d1.oa_voice = "auto", "JItBv0c3SHGKxlTNEGSy", "onyx"
+w = d1.speech("ciao", "it", "JItBv0c3SHGKxlTNEGSy", strict=True, fish="fishAltheon01", gemini="Charon")
+check(w and abs(dsm.wav_seconds(w) - 0.1) < 0.01 and sent[0][2]["reference_id"] == "fishAltheon01" and sent[0][1].get("Authorization") == "Bearer f", "Altheon speaks through his Fish Audio clone")
+sent.clear()
+w = d1.speech("hello", "auto", "someElVoice1234", fish=None, gemini="Aoede")
+check(w and abs(dsm.wav_seconds(w) - 0.1) < 0.01 and "interactions" in sent[0][0] and sent[0][2]["generation_config"]["speech_config"][0]["voice"] == "Aoede", "Faye falls back to a Gemini voice without ElevenLabs")
+sent.clear()
+w = d1.speech("hello", "auto", "JItBv0c3SHGKxlTNEGSy", strict=True, fish=None, gemini="Charon")
+check(w is None and not sent and "ElevenLabs" in d1.speech_error, "Altheon never uses a Gemini stand-in")
+vo._req = real_req; [os.environ.pop(k) for k in ("FISH_API_KEY", "GEMINI_API_KEY")]
+check("FISH_API_KEY" in da.setup_page({}, "x") and "fishUp" in da.setup_page({}, "x"), "setup page: Fish Audio key and recording upload")
+
+code, page = req("/desk/fish/clone", data=b"owner_name=Test", method="POST")
+check(code == 200 and b"Fish Audio key first" in page, "copy-voices button asks for the Fish Audio key")
+code, out = req("/desk/fish/upload?who=altheon", data=b"x" * 10, headers={"Content-Type": "audio/mpeg"}, method="POST")
+check(code == 200 and b"Fish Audio" in out and b'"ok": false' in out, "upload without a key explains why")
 
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)
