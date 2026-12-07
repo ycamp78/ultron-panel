@@ -26,6 +26,22 @@ _models = {}        # language -> model (at most two kept)
 _states = {}        # (language, voice, mtime) -> voice state
 
 
+SETTINGS = os.path.join(os.path.dirname(VOICES), "altheon_settings.json")
+GATE_HELP = ("voice copying isn't unlocked yet: on huggingface.co open kyutai/pocket-tts and accept the terms, "
+             "create a Read token (Settings → Access Tokens), paste it in the setup page (Hugging Face token) and Save")
+
+
+def hf_token():
+    """The Hugging Face token pasted on the setup page (needed once, to download the voice-copying model)."""
+    try:
+        t = (json.load(open(SETTINGS, encoding="utf-8")).get("HF_TOKEN") or "").strip()
+    except Exception:
+        t = ""
+    if t:
+        os.environ["HF_TOKEN"] = t
+    return t
+
+
 def model_for(lang):
     name = LANGS.get((lang or "en")[:2], "english")
     if BIG and name != "english":
@@ -36,6 +52,7 @@ def model_for(lang):
             _models.pop(next(iter(_models)))
             for k in [k for k in _states if k[0] not in _models]:
                 _states.pop(k, None)
+        hf_token()
         _models[name] = TTSModel.load_model(language=name)
     return name, _models[name]
 
@@ -61,7 +78,15 @@ def speak(text, lang, voice):
         if key not in _states:
             for k in [k for k in _states if k[:2] == key[:2]]:
                 _states.pop(k, None)
-            _states[key] = m.get_state_for_audio_prompt(p, truncate=True)
+            try:
+                _states[key] = m.get_state_for_audio_prompt(p, truncate=True)
+            except Exception as e:
+                if "voice cloning" in str(e).lower() or "weights" in str(e).lower():
+                    _models.pop(name, None)            # load it again once the token is there
+                    raise RuntimeError(GATE_HELP if not hf_token() else
+                                       "the voice-copying model still can't be downloaded: check you accepted the terms "
+                                       "on huggingface.co/kyutai/pocket-tts with the same account as the token")
+                raise
         audio = m.generate_audio(_states[key], text)
         rate = m.sample_rate
     a = audio.detach().cpu().numpy().astype("float32").reshape(-1)

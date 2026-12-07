@@ -742,7 +742,7 @@ TOOLS = [
 
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
-SETTING_KEYS = ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
+SETTING_KEYS = ("HF_TOKEN", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
 SETTING_FIELDS = ("voice_engine", "language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO) + tuple(f"gid_{w}" for w in WHO)
 
 
@@ -879,6 +879,8 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", ow
     own_html = f"""<h2>Your own voices (on this computer, no internet)</h2>
 <p><small>{status}<br>Record 10–30 seconds of clear speech for each character, in a quiet room, close to the microphone: read anything, with the tone you want for that character.
 Use only your own voice or the voice of someone who agrees. They speak Italian, English, Spanish, French, German, Portuguese and Dutch.</small></p>
+<label>Hugging Face token (needed once, to unlock voice copying)</label><input name=HF_TOKEN type=password placeholder="{has('HF_TOKEN')}">
+<small>1) Make a free account on huggingface.co. 2) Open huggingface.co/kyutai/pocket-tts and accept the terms. 3) Settings → Access Tokens → Create new token → type "Read" → copy it here and Save.</small>
 <label>Which voices</label><select name=voice_engine>{eopts}</select>
 {"".join("".join(orow(w + (f"_{l}" if l else ""), f"{w.title()} — {OWN_LANG_NAMES[l]}") for l in ("",) + OWN_LANGS)
           if w in OWN_LANG_CHARS else orow(w) for w in WHO)}

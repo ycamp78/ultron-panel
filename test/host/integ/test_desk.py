@@ -307,6 +307,17 @@ code, out = req("/desk/voice/upload?who=maya_it", data=wav, headers={"Content-Ty
 check(code == 400, "language slots only for Altheon and Buddy")
 pg = da.setup_page({}, "x", own={"engine": True, "have": ["buddy_de"]})
 check(all(f"st_{w}_{l}" in pg for w in ("altheon", "buddy") for l in ("it", "fr", "es", "de")) and "Buddy — Deutsch" in pg, "setup page: Italian, French, Spanish, German slots for Altheon and Buddy")
+# voice copying locked (Hugging Face terms not accepted): a clear message, and it retries after the token is saved
+_g = FakeTTS.get_state_for_audio_prompt
+FakeTTS.get_state_for_audio_prompt = lambda s, p, truncate=False: (_ for _ in ()).throw(ValueError("We could not download the weights for the model with voice cloning"))
+lvs._states.clear(); lvs._models.clear(); lvs.SETTINGS = os.path.join(d, "nosuch.json")
+d3 = dsm.Doorstep.__new__(dsm.Doorstep)
+check(d3.speech("ciao", "it", local="altheon") is None and "huggingface.co" in d3.speech_error and "accept the terms" in d3.speech_error, "locked voice copying: says how to unlock it")
+FakeTTS.get_state_for_audio_prompt = _g
+json.dump({"HF_TOKEN": "hf_test"}, open(lvs.SETTINGS, "w"))
+check(d3.speech("ciao", "it", local="altheon") and os.environ.get("HF_TOKEN") == "hf_test", "after the token is saved it works without restarting")
+os.environ.pop("HF_TOKEN", None)
+check("HF_TOKEN" in da.setup_page({}, "x", own={"engine": True, "have": []}), "setup page: Hugging Face token field")
 srv.shutdown()
 
 # TV Cube voice only; phone video only on request
