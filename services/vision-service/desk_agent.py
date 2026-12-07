@@ -109,8 +109,11 @@ def explain_error(e, lang="en"):
     T = lambda i, en: i if it else en
     setup = "localhost:8099/desk/setup"
     if "no AI key" in str(e):
-        return T(f"Manca la chiave per pensare: apri {setup} e incolla una chiave Groq (gratis), OpenAI o Gemini.",
-                 f"There's no AI key: open {setup} and paste a Groq (free), OpenAI or Gemini key.")
+        return T(f"Manca la chiave per pensare: apri {setup} e incolla una chiave Claude, Groq (gratis), DeepSeek, OpenAI o Gemini.",
+                 f"There's no AI key: open {setup} and paste a Claude, Groq (free), DeepSeek, OpenAI or Gemini key.")
+    if code == 402 or re.search(r"credit balance|insufficient balance|insufficient_quota|billing", (kind + msg).lower()):
+        return T(f"{who} non ha più credito: ricaricalo sul suo sito, oppure scegli un'altra AI in {setup}.",
+                 f"{who} has no credit left: top it up on its website, or choose another AI at {setup}.")
     if code in (400, 401, 403) and re.search(r"api.?key|invalid|unauthori|permission", (kind + msg).lower()) or code == 401:
         return T(f"{who} rifiuta la chiave: è sbagliata o cancellata. Creane una nuova e incollala in {setup}.",
                  f"{who} refuses the key (wrong or deleted). Make a new one and paste it at {setup}.")
@@ -738,7 +741,7 @@ TOOLS = [
 
 
 # ── first-run settings (keys stay on this PC, in the user's own folder) ──────
-SETTING_KEYS = ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
+SETTING_KEYS = ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "HA_TOKEN", "SIMLI_API_KEY")
 SETTING_FIELDS = ("voice_engine", "language", "owner_name", "home_city", "ha_url", "character", "brain", "this_ip", "tv_ip", "handoff") + tuple(f"simli_face_{w}" for w in WHO) + tuple(f"voice_{w}" for w in WHO) + tuple(f"gvoice_{w}" for w in WHO) + tuple(f"gid_{w}" for w in WHO)
 
 
@@ -829,7 +832,9 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", ow
     opts = "".join(f'<option value="{c}"{" selected" if d.get("character", "altheon") == c else ""}>{c.title()}</option>' for c in WHO)
     langs = "".join(f'<option value="{k}"{" selected" if d.get("language", "it") == k else ""}>{v}</option>' for k, v in LANG_NAMES.items())
     brains = "".join(f'<option value="{k}"{" selected" if d.get("brain", "auto") == k else ""}>{v}</option>' for k, v in
-                     (("auto", "Automatic (the first key I have: Groq, OpenAI, Gemini)"), ("groq", "Groq"), ("openai", "OpenAI"), ("gemini", "Gemini")))
+                     (("auto", "Automatic (the first key I have: Claude, Groq, DeepSeek, OpenAI, Gemini)"), ("claude", "Claude Haiku (fast, cheap)"),
+                      ("claude-sonnet", "Claude Sonnet (smarter, costs more)"), ("groq", "Groq (free)"), ("deepseek", "DeepSeek"),
+                      ("openai", "OpenAI"), ("gemini", "Gemini")))
     voices = []
     try:
         voices = json.loads((HERE / "personas.json").read_text(encoding="utf-8"))["voices"]
@@ -914,6 +919,8 @@ small{{color:#8fa3c4}}button{{margin-top:22px;padding:12px 22px;border:0;border-
 <h1>Altheon for Windows</h1><p>Paste your keys once. They stay on this computer only.</p>
 <form method=post action="/desk/setup">
 <p><b>Thinking and hearing:</b> one key is enough. Groq is free (no card).</p>
+<label>Claude key (Anthropic)</label><input name=ANTHROPIC_API_KEY type=password placeholder="{has('ANTHROPIC_API_KEY')}"><small>console.anthropic.com → API Keys → Create Key (pay as you go: add credit under Billing)</small>
+<label>DeepSeek key</label><input name=DEEPSEEK_API_KEY type=password placeholder="{has('DEEPSEEK_API_KEY')}"><small>platform.deepseek.com → API keys (pay as you go, very cheap; can't look through the camera, another AI does that)</small>
 <label>Groq key (free)</label><input name=GROQ_API_KEY type=password placeholder="{has('GROQ_API_KEY')}"><small>console.groq.com → API Keys → Create API Key</small>
 <label>OpenAI key (paid, optional)</label><input name=OPENAI_API_KEY type=password placeholder="{has('OPENAI_API_KEY')}"><small>platform.openai.com → API keys</small>
 <label>Google Gemini key (the voices)</label><input name=GEMINI_API_KEY type=password placeholder="{has('GEMINI_API_KEY')}"><small>aistudio.google.com → Get API key. All the characters speak with Gemini voices, in the language you speak.</small>

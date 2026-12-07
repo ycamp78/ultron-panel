@@ -310,5 +310,48 @@ check(any(e.get("type") == "video" and e.get("on") is True for e in evs), "'show
 html = open(os.path.join(os.path.dirname(vs.__file__), "stage", "stage.html")).read()
 check("VOICE_ONLY" in html and 'id="swVid"' in html and 'get("voice") === "1"' in html, "stage page: voice-only mode and the phone video button")
 
+# Claude (Anthropic Messages API) and DeepSeek as the brain, with fallback
+import brain as br
+seen = []
+def fake_anth(body, key, timeout=60):
+    seen.append(body)
+    return {"content": [{"type": "text", "text": "Sto controllando."}, {"type": "tool_use", "id": "tu1", "name": "clock", "input": {"action": "now"}}]}
+_oa = br._anthropic; br._anthropic = fake_anth
+for k in ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"): os.environ.pop(k, None)
+os.environ["ANTHROPIC_API_KEY"] = "a"; os.environ["ALTHEON_BRAIN"] = "claude"
+msgs = [{"role": "system", "content": "You are Altheon."}, {"role": "user", "content": "che ore sono?"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "c0", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c0", "content": "{\"time\": \"20:45\"}"},
+        {"role": "user", "content": [{"type": "text", "text": "guarda"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]}]
+m = br.chat(msgs, da.TOOLS[:3])
+b = seen[0]
+check(b["model"] == "claude-haiku-5-5" and b["system"] == "You are Altheon." and [x["role"] for x in b["messages"]] == ["user", "assistant", "user"]
+      and b["messages"][2]["content"][0]["type"] == "tool_result" and b["messages"][2]["content"][2]["type"] == "image"
+      and b["tools"][0]["input_schema"]["type"] == "object", "Claude: messages, tools, tool results and pictures translated")
+check(m["content"] == "Sto controllando." and m["tool_calls"][0]["function"]["name"] == "clock" and json.loads(m["tool_calls"][0]["function"]["arguments"]) == {"action": "now"}, "Claude's answer and tool calls come back in the usual shape")
+os.environ["ALTHEON_BRAIN"] = "claude-sonnet"; seen.clear(); br.chat(msgs[:2])
+check(seen[0]["model"] == "claude-sonnet-5-5", "Claude Sonnet when chosen")
+def broke(body, key, timeout=60):
+    raise urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b'{"error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}'))
+br._anthropic = broke
+calls = []
+_oh = br._http; br._http = lambda url, body=None, key="", timeout=60: calls.append((url, body)) or ({"data": []} if url.endswith("/models") else {"choices": [{"message": {"role": "assistant", "content": "ciao"}}]})
+os.environ["DEEPSEEK_API_KEY"] = "d"; os.environ["ALTHEON_BRAIN"] = "claude"
+m = br.chat(msgs[:2])
+check(m["content"] == "ciao" and any("api.deepseek.com/chat/completions" in u for u, _ in calls), "Claude out of credit: DeepSeek answers instead")
+check(br.candidates(vision=True) == ["claude"], "DeepSeek isn't asked to look at pictures")
+os.environ.pop("ANTHROPIC_API_KEY")
+try:
+    br.chat(msgs[:2]); ok_err = False
+except Exception: ok_err = True
+os.environ["ANTHROPIC_API_KEY"] = "a"; br._anthropic = broke; os.environ.pop("DEEPSEEK_API_KEY")
+try: br.chat(msgs[:2])
+except Exception as e: why = da.explain_error(e, "it")
+check("credito" in why and "Claude" in why, "no Claude credit: says so in plain words")
+br._anthropic = _oa; br._http = _oh
+for k in ("ANTHROPIC_API_KEY", "ALTHEON_BRAIN"): os.environ.pop(k, None)
+pg = da.setup_page({}, "x")
+check("ANTHROPIC_API_KEY" in pg and "DEEPSEEK_API_KEY" in pg and "claude-sonnet" in pg, "setup page: Claude and DeepSeek")
+
 print(f"desk: {ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)
