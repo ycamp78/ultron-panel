@@ -42,6 +42,38 @@ def hf_token():
     return t
 
 
+def diagnose():
+    """Why Hugging Face won't give the voice-copying files, in one sentence the owner can act on."""
+    import urllib.request, urllib.error
+    t = hf_token()
+    if not t:
+        return GATE_HELP
+    def get(url):
+        r = urllib.request.Request(url, headers={"Authorization": f"Bearer {t}", "User-Agent": "Altheon"})
+        with urllib.request.urlopen(r, timeout=20) as resp:
+            return json.loads(resp.read() or b"{}")
+    try:
+        who = get("https://huggingface.co/api/whoami-v2")
+    except urllib.error.HTTPError:
+        return "Hugging Face refuses the token (wrong or deleted): create a new Read token and paste it on the setup page"
+    except Exception as e:
+        return f"can't reach Hugging Face to unlock voice copying ({e}): check the internet and try again"
+    user = who.get("name", "your account")
+    role = ((who.get("auth") or {}).get("accessToken") or {}).get("role", "")
+    try:
+        get("https://huggingface.co/api/models/kyutai/pocket-tts/tree/main")
+    except urllib.error.HTTPError as e:
+        if role == "fineGrained":
+            return (f"the token of {user} is 'fine-grained' without access to gated models: make a new token of type 'Read' "
+                    "and paste it on the setup page")
+        return (f"{user} hasn't accepted the terms yet: open huggingface.co/kyutai/pocket-tts logged in as {user}, "
+                "accept the conditions, then press Try again")
+    except Exception:
+        pass
+    return ("Hugging Face access looks fine, but the voice-copying files didn't download: wait a minute and press Try again "
+            "(if it keeps failing, restart Altheon)")
+
+
 def model_for(lang):
     name = LANGS.get((lang or "en")[:2], "english")
     if BIG and name != "english":
@@ -81,12 +113,20 @@ def speak(text, lang, voice):
             try:
                 _states[key] = m.get_state_for_audio_prompt(p, truncate=True)
             except Exception as e:
-                if "voice cloning" in str(e).lower() or "weights" in str(e).lower():
-                    _models.pop(name, None)            # load it again once the token is there
-                    raise RuntimeError(GATE_HELP if not hf_token() else
-                                       "the voice-copying model still can't be downloaded: check you accepted the terms "
-                                       "on huggingface.co/kyutai/pocket-tts with the same account as the token")
-                raise
+                if "voice cloning" not in str(e).lower() and "weights" not in str(e).lower():
+                    raise
+                # the model was loaded without its voice-copying part: load it again with the token, once
+                _models.pop(name, None)
+                if hf_token():
+                    try:
+                        name, m = model_for(lang)
+                        _states[key] = m.get_state_for_audio_prompt(p, truncate=True)
+                    except Exception as e2:
+                        _models.pop(name, None)
+                        print(f"[voice] still locked: {e2}", file=sys.stderr)
+                        raise RuntimeError(diagnose())
+                else:
+                    raise RuntimeError(GATE_HELP)
         audio = m.generate_audio(_states[key], text)
         rate = m.sample_rate
     a = audio.detach().cpu().numpy().astype("float32").reshape(-1)
