@@ -297,6 +297,16 @@ code, out = req("/desk/voice/delete?who=altheon", method="POST")
 check(not os.path.exists(os.path.join(vdir, "altheon.wav")), "recording removed")
 pg = da.setup_page({}, "x", own={"engine": True, "have": ["bob"]})
 check("Record 20 seconds" in pg and "voice_engine" in pg and "✓ recorded" in pg, "setup page: record your own voices")
+# Altheon: English recording by default, his Italian one when he speaks Italian
+code, out = req("/desk/voice/upload?who=altheon", data=wav, headers={"Content-Type": "audio/wav"}, method="POST")
+code, out = req("/desk/voice/upload?who=altheon_it", data=wav, headers={"Content-Type": "audio/wav"}, method="POST")
+check(json.loads(out)["ok"] and os.path.isfile(os.path.join(vdir, "altheon_it.wav")), "Italian slot for Altheon saved")
+check(lvs.voice_path("altheon", "it").endswith("altheon_it.wav") and lvs.voice_path("altheon", "fr").endswith("altheon.wav")
+      and lvs.voice_path("altheon", "en").endswith("altheon.wav"), "Italian uses his Italian recording; other languages his English default")
+code, out = req("/desk/voice/upload?who=maya_it", data=wav, headers={"Content-Type": "audio/wav"}, method="POST")
+check(code == 400, "language slots only for Altheon and Buddy")
+pg = da.setup_page({}, "x", own={"engine": True, "have": ["buddy_de"]})
+check(all(f"st_{w}_{l}" in pg for w in ("altheon", "buddy") for l in ("it", "fr", "es", "de")) and "Buddy — Deutsch" in pg, "setup page: Italian, French, Spanish, German slots for Altheon and Buddy")
 srv.shutdown()
 
 # TV Cube voice only; phone video only on request

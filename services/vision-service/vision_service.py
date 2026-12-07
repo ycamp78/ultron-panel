@@ -386,7 +386,9 @@ class Handler(BaseHTTPRequestHandler):
     def _own_voices(self):
         import voices
         vd = getattr(Handler.desk, "voices_dir", None) or ""
-        return {"engine": voices.local_ok(), "have": [w for w in __import__("desk_agent").WHO if vd and os.path.isfile(os.path.join(vd, w + ".wav"))]}
+        da = __import__("desk_agent")
+        slots = list(da.WHO) + [f"{w}_{l}" for w in da.OWN_LANG_CHARS for l in da.OWN_LANGS]
+        return {"engine": voices.local_ok(), "have": [w for w in slots if vd and os.path.isfile(os.path.join(vd, w + ".wav"))]}
 
     def _desk_voice(self, route, q):
         """The owner's own voices: save a recording, try it, or remove it. This computer only."""
@@ -395,7 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         import desk_agent, voices, subprocess, shutil, tempfile
         who = (q.get("who", [""])[0] or "").lower()
-        if who not in desk_agent.WHO:
+        base, _, lg = who.partition("_")
+        if base not in desk_agent.WHO or (lg and (lg not in desk_agent.OWN_LANGS or base not in desk_agent.OWN_LANG_CHARS)):
             return self._json(400, {"error": "unknown character"})
         vdir = Handler.desk.voices_dir
         path = os.path.join(vdir, who + ".wav")
@@ -408,7 +411,10 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(path):
                 return self._json(200, {"ok": False, "error": "record the voice first"})
             ds = Handler.doorstep
-            lines = {"it": f"Ciao, sono {who.title()}. Questa è la mia voce.", "en": f"Hi, I'm {who.title()}. This is my voice."}
+            n = base.title()
+            lines = {"it": f"Ciao, sono {n}. Questa è la mia voce.", "en": f"Hi, I'm {n}. This is my voice.",
+                     "fr": f"Bonjour, je suis {n}. Voici ma voix.", "es": f"Hola, soy {n}. Esta es mi voz.",
+                     "de": f"Hallo, ich bin {n}. Das ist meine Stimme."}
             lang = (q.get("lang", ["it"])[0] or "it")[:2]
             try:
                 wav = voices.local_tts(lines.get(lang, lines["en"]), lang, who)

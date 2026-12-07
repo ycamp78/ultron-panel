@@ -293,7 +293,8 @@ class DeskAgent:
         """The owner's recording for this character, when the own-voice engine is chosen."""
         if self.voice_engine == "gemini" or not self.voices_dir:
             return None
-        return who if os.path.isfile(os.path.join(self.voices_dir, who + ".wav")) else None
+        have = any(os.path.isfile(os.path.join(self.voices_dir, f"{who}{s}.wav")) for s in [""] + [f"_{l}" for l in OWN_LANGS])
+        return who if have else None
 
     def gemini_voice(self, who):
         import voices
@@ -826,6 +827,13 @@ def qr_svg(text):
         return ""
 
 
+# the extra languages Altheon and Buddy can have their own recording for (the plain one is English, the default)
+OWN_LANGS = ("it", "fr", "es", "de")
+OWN_LANG_CHARS = ("altheon", "buddy")
+OWN_LANG_NAMES = {"": "English (default: used for every language without its own recording)", "it": "Italiano",
+                  "fr": "Français", "es": "Español", "de": "Deutsch"}
+
+
 def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", own=None):
     def has(k):
         return "saved ✓ (leave empty to keep)" if d.get(k) else ""
@@ -859,9 +867,9 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", ow
         ("auto", "My own voices when recorded, otherwise Gemini"),
         ("local", "Only my own voices (nothing leaves this computer)"),
         ("gemini", "Only Google Gemini voices")))
-    def orow(w):
+    def orow(w, label=""):
         ok = w in own["have"]
-        return (f'<div class=own><b>{w.title()}</b> <small id=st_{w}>{"✓ recorded" if ok else "no recording yet"}</small><br>'
+        return (f'<div class=own><b>{label or w.title()}</b> <small id=st_{w}>{"✓ recorded" if ok else "no recording yet"}</small><br>'
                 f'<button type=button onclick="rec(\'{w}\',this)">● Record 20 seconds</button> '
                 f'<label class=up>or upload a file <input type=file accept="audio/*" onchange="upVoice(\'{w}\',this.files[0])"></label> '
                 f'<button type=button onclick="tryVoice(\'{w}\')">▶ Try</button> '
@@ -872,7 +880,8 @@ def setup_page(d, stage_link, phone_link="", simli_status=None, simli_msg="", ow
 <p><small>{status}<br>Record 10–30 seconds of clear speech for each character, in a quiet room, close to the microphone: read anything, with the tone you want for that character.
 Use only your own voice or the voice of someone who agrees. They speak Italian, English, Spanish, French, German, Portuguese and Dutch.</small></p>
 <label>Which voices</label><select name=voice_engine>{eopts}</select>
-{"".join(orow(w) for w in WHO)}
+{"".join("".join(orow(w + (f"_{l}" if l else ""), f"{w.title()} — {OWN_LANG_NAMES[l]}") for l in ("",) + OWN_LANGS)
+          if w in OWN_LANG_CHARS else orow(w) for w in WHO)}
 <script>
 let recBusy=false;
 async function sendVoice(w,blob){{const s=document.getElementById('st_'+w);s.textContent=' saving…';
@@ -894,7 +903,7 @@ async function rec(w,btn){{if(recBusy)return;recBusy=true;const s=document.getEl
   btn.textContent='● Record 20 seconds';await sendVoice(w,wavOf(chunks,rate))}}
  catch(e){{s.textContent=' ⚠ microphone: '+e.message;btn.textContent='● Record 20 seconds'}}recBusy=false}}
 async function tryVoice(w){{const s=document.getElementById('st_'+w);s.textContent=' speaking… (the first time can take a minute)';
- const lang=(document.querySelector('[name=language]')||{{}}).value||'it';
+ const lang=w.includes('_')?w.split('_')[1]:'en';
  try{{const r=await fetch('/desk/voice/test?who='+w+'&lang='+lang,{{method:'POST'}});
   if((r.headers.get('Content-Type')||'').includes('audio')){{new Audio(URL.createObjectURL(await r.blob())).play();s.textContent=' ✓ recorded'}}
   else{{const j=await r.json();s.textContent=' ⚠ '+(j.error||'failed')}}}}catch(e){{s.textContent=' ⚠ '+e}}}}

@@ -40,21 +40,24 @@ def model_for(lang):
     return name, _models[name]
 
 
-def voice_path(voice):
+def voice_path(voice, lang=None):
+    """<voice>_<lang>.wav when that language was recorded (e.g. altheon_it), else <voice>.wav (the default)."""
     if not re.match(r"^[a-z0-9_-]{1,32}$", voice or ""):
         raise ValueError("bad voice name")
-    p = os.path.join(VOICES, voice + ".wav")
-    if not os.path.isfile(p):
-        raise FileNotFoundError(f"no recording for {voice}: record it on the setup page")
-    return p
+    lg = (lang or "")[:2]
+    for name in ([f"{voice}_{lg}"] if lg and "_" not in voice else []) + [voice]:
+        p = os.path.join(VOICES, name + ".wav")
+        if os.path.isfile(p):
+            return p
+    raise FileNotFoundError(f"no recording for {voice}: record it on the setup page")
 
 
 def speak(text, lang, voice):
     import numpy as np
     with _lock:
         name, m = model_for(lang)
-        p = voice_path(voice)
-        key = (name, voice, os.path.getmtime(p))
+        p = voice_path(voice, lang)
+        key = (name, p, os.path.getmtime(p))
         if key not in _states:
             for k in [k for k in _states if k[:2] == key[:2]]:
                 _states.pop(k, None)
