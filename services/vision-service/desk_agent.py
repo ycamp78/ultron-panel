@@ -606,11 +606,14 @@ class DeskAgent:
         self.push({"type": "music", "url": url, "name": st[0].get("name", "")})
         return {"playing": st[0].get("name", ""), "on": "this PC and every open screen"}
 
-    def t_projector(self, action="list", device="", method="auto"):
+    def t_projector(self, action="list", device="", method="auto", video=None):
         import stage
         if not device and action in ("show", "stop") and self.tv_ip:
             device = self.tv_ip
-        url = f"{self.H.doorstep.public}/stage?k={self.H.stage_key}&voice=1"      # TV Cube / projector: voice only, no video
+        # the saved TV (TV Cube / Fire TV) is voice only; a projector shows the character's face, full size
+        if video is None:
+            video = not (device and device == self.tv_ip)
+        url = f"{self.H.doorstep.public}/stage?k={self.H.stage_key}" + ("" if video else "&voice=1")
         if action == "list": return {"screens": stage.discover(), "stage_link": url}
         if action == "stop":
             stage.close_hdmi()
@@ -732,8 +735,9 @@ TOOLS = [
     _tool("music", "Play internet radio (station name or genre) on this PC and the open screens; action stop.", {"action": {"type": "string", "enum": ["play", "stop"]}, "query": S}),
     _tool("phone_video", "Turn the face video on or off on the phone (the phone is voice only unless the user asks to see you). on = true/false.",
           {"on": {"type": "boolean"}}, ["on"]),
-    _tool("projector", "Show yourself on a TV Cube, Fire TV, Android projector/TV, Google Cast device or any browser: list, show (device = IP, method auto|adb|cast|browser), stop.",
-          {"action": {"type": "string", "enum": ["list", "show", "stop"]}, "device": S, "method": S}),
+    _tool("projector", "Show yourself on an Android projector, TV Cube, Fire TV, Google Cast device or any browser: list, show (device = IP, method auto|adb|cast|browser), stop. "
+          "The saved TV is voice only; a projector shows your face. video = true/false overrides.",
+          {"action": {"type": "string", "enum": ["list", "show", "stop"]}, "device": S, "method": S, "video": B}),
     _tool("teach", "Give a lesson with slides, spoken explanations, students' questions and a quiz on every open screen. topic, audience, minutes 2-20, quiz.",
           {"topic": S, "audience": S, "minutes": I, "quiz": B, "action": {"type": "string", "enum": ["start", "stop"]}}),
     _tool("look_webcam", "Look through this computer's webcam (what's in front of the PC, the user's face, an object they hold up).", {"question": S}),

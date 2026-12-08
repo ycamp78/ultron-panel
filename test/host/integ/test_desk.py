@@ -324,8 +324,11 @@ srv.shutdown()
 agent.H.doorstep.public = "http://192.168.1.5:8099"
 import stage as stg
 _o = stg.open_adb; stg.open_adb = lambda dev, url: {"ok": True, "url": url}
-r = agent.t_projector("show", "192.168.1.40", "adb"); stg.open_adb = _o
+agent.tv_ip = "192.168.1.40"
+r = agent.t_projector("show", "192.168.1.40", "adb")
 check(r["url"].endswith("&voice=1"), "TV Cube opens voice only (no video)")
+r = agent.t_projector("show", "192.168.1.77", "adb"); stg.open_adb = _o
+check("voice=1" not in r["url"], "an Android projector shows the character's face")
 agent.t_phone_video(True); evs = events(1.0)
 check(any(e.get("type") == "video" and e.get("on") is True for e in evs), "'show me your face' turns the video on for the phone")
 html = open(os.path.join(os.path.dirname(vs.__file__), "stage", "stage.html")).read()
