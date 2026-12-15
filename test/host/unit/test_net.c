@@ -11,6 +11,7 @@ esp_err_t esp_wifi_set_config(wifi_interface_t i, wifi_config_t *c){ (void)i; st
 esp_err_t esp_wifi_connect(void){ CONNECTS++; return ESP_OK; }
 esp_err_t esp_wifi_disconnect(void){ DISCONNECTS++; return ESP_OK; }
 esp_err_t esp_wifi_init(const wifi_init_config_t*c){(void)c;return 0;} esp_err_t esp_wifi_set_mode(wifi_mode_t m){(void)m;return 0;}
+esp_err_t esp_wifi_set_ps(wifi_ps_type_t p){(void)p;return 0;}
 esp_err_t esp_wifi_start(void){return 0;} esp_err_t esp_wifi_stop(void){return 0;}
 esp_err_t esp_wifi_get_config(wifi_interface_t i,wifi_config_t*c){(void)i;(void)c;return 0;}
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t*c,bool b){(void)c;(void)b;return 0;}

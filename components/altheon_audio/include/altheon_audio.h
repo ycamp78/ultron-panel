@@ -34,6 +34,8 @@ typedef struct {
     void (*on_transcript)(const char *text, void *ctx);
     // Language heard ("it"), fired just BEFORE on_transcript (automatic reply language).
     void (*on_language)(const char *lang, void *ctx);
+    // Always listening: is this meant for us (a name was called)? false = forget it.
+    bool (*on_overheard)(const char *text, void *ctx);
     void (*on_heard)(void *ctx);      // recording finished, now understanding it
     void (*on_nothing)(void *ctx);    // nobody spoke
     void (*on_done)(void *ctx);       // the whole turn is over
@@ -45,6 +47,11 @@ esp_err_t altheon_audio_init(const altheon_audio_config_t *cfg);
 // Begin capturing one utterance (call from the wake-word handler). Non-blocking;
 // when the utterance ends it is transcribed and on_transcript() fires.
 esp_err_t altheon_audio_listen(void);
+// Keep listening until switched off; each thing said goes through on_overheard.
+void altheon_audio_set_always(bool on);
+bool altheon_audio_always(void);
+// Last answer, in ms: understanding the words, thinking, first sound of the voice.
+void altheon_audio_timing(int *hear, int *think, int *voice);
 void altheon_audio_chime(void);     // "I'm listening" beep
 
 // Speak text through TTS + the I2S speaker. Blocking; call off the audio task.

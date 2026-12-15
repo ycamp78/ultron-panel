@@ -140,6 +140,7 @@ static void task_fn(void *arg) {
         if (V.has_detector && V.detector.poll) {
             int n = V.detector.poll(&V.detector, buf, 8);
             for (int i = 0; i < n; i++) process(&buf[i]);
+            if (n < 0) vTaskDelay(pdMS_TO_TICKS(15000));       // service not reachable: ask again later, quietly
         }
         vTaskDelay(pdMS_TO_TICKS(V.cfg.poll_interval_ms ? V.cfg.poll_interval_ms : 300));
     }
@@ -153,7 +154,7 @@ esp_err_t altheon_vision_init(const altheon_vision_config_t *cfg) {
     if (V.cfg.policy.confirm_confidence == 0) V.cfg.policy.confirm_confidence = 0.75f;
     V.q = xQueueCreate(16, sizeof(altheon_vision_event_t));
     if (!V.q) return ESP_ERR_NO_MEM;
-    if (xTaskCreate(task_fn, "altheon_vision", 5120, NULL, 5, &V.task) != pdPASS)
+    if (xTaskCreate(task_fn, "altheon_vision", 8192, NULL, 5, &V.task) != pdPASS)
         return ESP_FAIL;
     ESP_LOGI(TAG, "init ok (sustain=%d, conf=%.2f)",
              V.cfg.policy.sustain_frames, V.cfg.policy.confirm_confidence);

@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "driver/gpio.h"
 
 #define TAG "altheon_bsp"
 
@@ -65,6 +66,34 @@ static esp_err_t audio_setup(void) {
     ESP_LOGI(TAG, "audio ready: ES8311 + ES7210 @ %d Hz", ALTHEON_BSP_AUDIO_SR);
     return ESP_OK;
 }
+
+// The two side buttons: BOOT is GPIO0 (pressed = low), PWR comes through the
+// TCA9554 expander, pin 4 (pressed = high).
+static void (*s_key_cb)(altheon_key_t k);
+static void key_task(void *arg) {
+    (void)arg;
+    int held[2] = { 0, 0 };
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+        uint32_t lv = 0;
+        bool down[2] = { gpio_get_level(GPIO_NUM_0) == 0,
+                         esp_io_expander_get_level(bsp_io_expander_init(), IO_EXPANDER_PIN_NUM_4, &lv) == ESP_OK && (lv & IO_EXPANDER_PIN_NUM_4) };
+        for (int i = 0; i < 2; i++) {
+            if (down[i]) { if (held[i] < 1000) held[i]++; continue; }
+            if (held[i] >= 2 && held[i] < 50 && s_key_cb) s_key_cb(i ? ALTHEON_KEY_PWR : ALTHEON_KEY_BOOT);   // released after 0.08-2 s
+            held[i] = 0;
+        }
+    }
+}
+void altheon_bsp_keys(void (*cb)(altheon_key_t k)) {
+    bool first = !s_key_cb; s_key_cb = cb;
+    if (!first) return;
+    gpio_config_t g = { .pin_bit_mask = 1ULL << 0, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
+    gpio_config(&g);
+    esp_io_expander_set_dir(bsp_io_expander_init(), IO_EXPANDER_PIN_NUM_4, IO_EXPANDER_INPUT);
+    xTaskCreate(key_task, "keys", 3584, NULL, 3, NULL);
+}
+bool altheon_bsp_spk_busy(void) { return s_last_play && esp_timer_get_time() - s_last_play < 500000; }
 
 esp_err_t altheon_bsp_init(void) {
     esp_err_t e = bsp_i2c_init();                     // shared bus: touch, codecs, expander, PMIC

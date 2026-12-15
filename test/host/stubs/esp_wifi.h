@@ -25,3 +25,4 @@ esp_err_t esp_event_handler_instance_register(esp_event_base_t,int32_t,esp_event
 esp_err_t esp_event_handler_register(esp_event_base_t,int32_t,esp_event_handler_t,void*);
 #define WPA3_SAE_PWE_BOTH 2
 enum{WIFI_REASON_MIC_FAILURE=14,WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT=15,WIFI_REASON_NO_AP_FOUND=201,WIFI_REASON_AUTH_FAIL=202,WIFI_REASON_HANDSHAKE_TIMEOUT=204};
+typedef enum{WIFI_PS_NONE,WIFI_PS_MIN_MODEM}wifi_ps_type_t; esp_err_t esp_wifi_set_ps(wifi_ps_type_t);

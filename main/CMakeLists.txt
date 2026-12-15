@@ -29,5 +29,6 @@ idf_component_register(
         lwip
         mbedtls
         nvs_flash
+        espcoredump
         json
 )

@@ -29,6 +29,16 @@ OpenAI key is erased from the panel at the first start. Problems (no key, wrong
 key, limit reached, no internet, nothing heard) are shown on the screen.
 An ElevenLabs key, if saved, still gives the characters their ElevenLabs voices.
 
+## Buttons, control panel, listening modes (v7.2)
+
+PWR side button: control panel (agent, listening mode, volume, Wi-Fi, phone setup,
+timing of the last answer). BOOT side button: next agent. Tapping the ring offers
+"Tap to listen | Always listen". When always listening, every phrase said near the
+panel goes to Gemini to be written down; only phrases that call an agent by name
+(or follow an answer within 6 s) are answered. Fixes: crash when the spoken
+language changed; constant calls to a camera service that isn't set up; Bluetooth
+for smart glasses is off unless chosen. After a crash the next start shows where.
+
 ## Ring display (v7.1)
 
 The panel shows a ring of light instead of the living avatars: its bars follow the

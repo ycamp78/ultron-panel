@@ -623,6 +623,7 @@ static const char *FORM =
   "<label>Flirty mood</label><select name=flirt><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
   "<h2>Home Assistant (optional)</h2><label>URL</label><input name=ha_url placeholder='http://homeassistant.local:8123'>"
   "<label>Long-lived token</label><input name=ha_token type=password>"
+  "<h2>Smart glasses</h2><label>Bluetooth glasses</label><select name=glasses><option value=''>keep current</option><option value=off>Off (default, faster Wi-Fi)</option><option value=on>On</option></select>"
   "<h2>This setup page</h2><label>New setup Wi-Fi password (8+ characters)</label><input name=setup_pass type=password>"
   "<button>Save and restart</button></form></main>";
 
@@ -753,5 +754,6 @@ esp_err_t altheon_net_start(void) {
 }
 
 altheon_net_state_t altheon_net_state(void){ return N.state; }
+void altheon_net_full_speed(void){ esp_wifi_set_ps(WIFI_PS_NONE); }
 bool altheon_net_has_saved(void){ return net_count()>0; }
 bool altheon_net_is_online(void){ return N.state==ALTHEON_NET_ONLINE; }

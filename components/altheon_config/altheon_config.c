@@ -19,8 +19,8 @@ static const char *KEYS[] = { "gemini_key","relay_url","device_token","device_id
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
-                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz", NULL };
-#define NK 42
+                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz","listen_mode","agent","volume","glasses", NULL };
+#define NK 46
 static char VAL[NK][192];
 static bool HAVE[NK];
 

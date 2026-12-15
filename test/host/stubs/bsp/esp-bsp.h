@@ -25,3 +25,6 @@ esp_err_t bsp_audio_poweramp_enable(bool enable);
 typedef void *esp_io_expander_handle_t;
 esp_io_expander_handle_t bsp_io_expander_init(void);
 esp_err_t esp_io_expander_set_level(esp_io_expander_handle_t h, uint32_t pins, uint8_t level);
+esp_err_t esp_io_expander_get_level(esp_io_expander_handle_t h, uint32_t pins, uint32_t *level); esp_err_t esp_io_expander_set_dir(esp_io_expander_handle_t h, uint32_t pins, int dir);
+#define IO_EXPANDER_PIN_NUM_4 16
+#define IO_EXPANDER_INPUT 0

@@ -16,6 +16,7 @@
 
 #define TAG "altheon_ui"
 void altheon_ui_wifi_tick(void);   // altheon_ui_wifi.c
+void altheon_ui_panel_tick(void);  // altheon_ui_panel.c
 
 // --- command queue (producers on any task; applied on LVGL task) -------------
 typedef enum { CMD_STATUS, CMD_SKIN, CMD_NAME, CMD_MSG, CMD_EMERGENCY,
@@ -226,7 +227,7 @@ static void setup_cb(lv_event_t *e) { (void)e; if (s_setup_cb) s_setup_cb(s_setu
 // --- build -------------------------------------------------------------------
 // Runs inside the LVGL task (lock already held): apply queued UI commands.
 static void net_tap(lv_event_t *e) { (void)e; altheon_ui_wifi_show(); }
-static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_ui_wifi_tick(); altheon_ring_tick(lv_tick_get()); }
+static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_ui_wifi_tick(); altheon_ui_panel_tick(); altheon_ring_tick(lv_tick_get()); }
 
 esp_err_t altheon_ui_init(void) {
     s_q = xQueueCreate(16, sizeof(ui_cmd_t));

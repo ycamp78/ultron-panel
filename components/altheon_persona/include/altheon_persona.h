@@ -137,6 +137,7 @@ altheon_persona_id_t  altheon_persona_active(void);
 esp_err_t altheon_persona_switch_quiet(altheon_persona_id_t id);
 // "buddy", "Faye", "bob il maggiordomo"... -> id, or ALTHEON_PERSONA_MAX if none.
 altheon_persona_id_t altheon_persona_find(const char *name);
+altheon_persona_id_t altheon_persona_called(const char *text);   // ...or MAX if nobody was called
 // The system prompt another character would get, joining a conversation the
 // host started (copied into out). In character, short, may agree or disagree.
 int altheon_persona_guest_prompt(altheon_persona_id_t guest, altheon_persona_id_t host, char *out, size_t n);

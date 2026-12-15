@@ -16,3 +16,4 @@ bool cJSON_AddItemToArray(cJSON*,cJSON*); bool cJSON_AddItemToObject(cJSON*,cons
 void cJSON_free(void*);
 #define cJSON_ArrayForEach(e,a) for(e=(a)?(a)->child:0;e;e=e->next)
 void cJSON_DeleteItemFromObject(cJSON*,const char*);
+typedef struct { void *(*malloc_fn)(size_t); void (*free_fn)(void *); } cJSON_Hooks; void cJSON_InitHooks(cJSON_Hooks *);

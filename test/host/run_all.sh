@@ -15,6 +15,7 @@ echo "### 4. Voice tools from main.c";                     gcc -std=gnu11 -fsani
 echo "### 5. Career assistant (profile, job search, CV rules)"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_career.c mini_cjson.c -o tc && ./tc | tail -1 || FAIL=1
 echo "### 5b. Settings store + setup page"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_config.c -o tcf && ./tcf | tail -1 || FAIL=1
 echo "### 5c. Gemini: hearing, thinking, speaking, error messages"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_gemini.c mini_cjson.c -o tge && ./tge | tail -1 || FAIL=1
+echo "### 5f2. Voice detection"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_vad.c -lm -o tvad && ./tvad | tail -1 || FAIL=1
 echo "### 5e. Emotion tags"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_emotion.c -o ta && ./ta | tail -1 || FAIL=1
 echo "### 5f. Altheon chamber effect"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_fx.c mini_cjson.c -lm -o tfx && ./tfx | tail -1 || FAIL=1
 echo "### 5g. Altheon designed voice (ElevenLabs)"; gcc -std=gnu11 -fsanitize=address,undefined -w ${INC//-I stubs/-I ..\/stubs} test_el.c mini_cjson.c -lm -o tel && ./tel | tail -1 || FAIL=1

@@ -35,6 +35,12 @@ esp_err_t altheon_bsp_set_brightness(int pct);
 bool altheon_bsp_lock(uint32_t timeout_ms);
 void altheon_bsp_unlock(void);
 
+// Side buttons, short press. cb runs in a small task: hand long work to another.
+typedef enum { ALTHEON_KEY_BOOT, ALTHEON_KEY_PWR } altheon_key_t;
+void altheon_bsp_keys(void (*cb)(altheon_key_t k));
+// Something is being played, or was half a second ago (don't listen to ourselves).
+bool altheon_bsp_spk_busy(void);
+
 // Audio data path: 16-bit mono PCM at ALTHEON_BSP_AUDIO_SR.
 // Return bytes read/written, or -1 on error.
 int altheon_bsp_mic_read(void *buf, size_t bytes);

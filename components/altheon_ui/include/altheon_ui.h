@@ -64,6 +64,20 @@ void altheon_ui_show_pairing(const char *relay_url, const char *code);
 // Small connectivity line, e.g. "Online"/"Hotel portal — finish login"/"Offline".
 void altheon_ui_set_net(const char *status);
 
+// --- control panel + listening choice ------------------------------------------
+#define ALTHEON_UI_AGENTS 6
+typedef struct { const char *agents[ALTHEON_UI_AGENTS]; int agent, volume; bool always_listen; char status[200]; } altheon_ui_panel_info_t;
+typedef struct {                              // called from the LVGL task: return at once
+    void (*info)(altheon_ui_panel_info_t *out);
+    void (*agent)(int index);
+    void (*always_listen)(bool on);
+    void (*volume)(int pct);
+    void (*phone_setup)(void);
+} altheon_ui_panel_cbs_t;
+void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c);
+void altheon_ui_panel_toggle(void);           // any task: open, or close if open
+void altheon_ui_listen_choice(void);          // any task: "Tap to listen | Always listen" for a few seconds
+
 // --- Wi-Fi screen: networks in range, on-screen keyboard, phone QR codes -------
 typedef struct { char ssid[33]; int rssi; bool secure, supported, saved, current; } altheon_ui_wifi_ap_t;
 typedef struct {                              // called from the LVGL task: return at once

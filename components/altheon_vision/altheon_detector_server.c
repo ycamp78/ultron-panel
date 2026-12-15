@@ -40,7 +40,7 @@ static const char *jstr(cJSON *o, const char *k) {
 static int srv_poll(const altheon_detector_t *self, altheon_vision_event_t *out, int max) {
     altheon_server_detector_cfg_t *cfg = (altheon_server_detector_cfg_t *)self->user;
     char *resp = http_get(cfg->events_url, cfg->token);
-    if (!resp) return 0;
+    if (!resp) return -1;
     cJSON *root = cJSON_Parse(resp); free(resp);
     if (!root) return 0;
 

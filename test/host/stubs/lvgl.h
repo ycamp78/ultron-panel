@@ -81,3 +81,8 @@ void lv_draw_arc_dsc_init(lv_draw_arc_dsc_t *d); void lv_draw_line_dsc_init(lv_d
 void lv_draw_arc(lv_draw_ctx_t *c, const lv_draw_arc_dsc_t *d, const lv_point_t *p, uint16_t r, uint16_t a, uint16_t b);
 void lv_draw_line(lv_draw_ctx_t *c, const lv_draw_line_dsc_t *d, const lv_point_t *p, const lv_point_t *q);
 lv_color_t lv_color_mix(lv_color_t a, lv_color_t b, uint8_t m);
+// Control panel (altheon_ui_panel.c)
+#define LV_SYMBOL_CLOSE "\xEF\x80\x8D"
+#define LV_EVENT_RELEASED 8
+lv_obj_t *lv_slider_create(lv_obj_t *p); int32_t lv_slider_get_value(const lv_obj_t *o);
+#define LV_ANIM_OFF 0

@@ -575,6 +575,20 @@ altheon_persona_id_t altheon_persona_find(const char *name) {
     return ALTHEON_PERSONA_MAX;
 }
 
+// Who is being called? Like find, but also the ways recognizers write the names.
+altheon_persona_id_t altheon_persona_called(const char *t) {
+    static const struct { const char *w; altheon_persona_id_t p; } ALSO[] = {
+        {"alteon",ALTHEON_PERSONA_ALTHEON},{"altion",ALTHEON_PERSONA_ALTHEON},{"althion",ALTHEON_PERSONA_ALTHEON},{"halteon",ALTHEON_PERSONA_ALTHEON},{"altheum",ALTHEON_PERSONA_ALTHEON},{"al theon",ALTHEON_PERSONA_ALTHEON},{"altheo",ALTHEON_PERSONA_ALTHEON},{"alteo",ALTHEON_PERSONA_ALTHEON},
+        {"badi",ALTHEON_PERSONA_BUDDY},{"baddy",ALTHEON_PERSONA_BUDDY},{"fay",ALTHEON_PERSONA_FAYE},{"maia",ALTHEON_PERSONA_MAYA},{"cassi",ALTHEON_PERSONA_CASSIE},{"kassie",ALTHEON_PERSONA_CASSIE},{"cassy",ALTHEON_PERSONA_CASSIE} };
+    altheon_persona_id_t p = altheon_persona_find(t);
+    for (size_t i = 0; t && p == ALTHEON_PERSONA_MAX && i < sizeof ALSO / sizeof ALSO[0]; i++) {
+        size_t L = strlen(ALSO[i].w);
+        for (const char *q = t; *q; q++)
+            if (!strncasecmp(q, ALSO[i].w, L) && (q == t || !isalpha((unsigned char)q[-1])) && !isalpha((unsigned char)q[L])) { p = ALSO[i].p; break; }
+    }
+    return p;
+}
+
 int altheon_persona_guest_prompt(altheon_persona_id_t guest, altheon_persona_id_t host, char *out, size_t n) {
     if (guest >= ALTHEON_PERSONA_MAX || host >= ALTHEON_PERSONA_MAX || !out || !n) return -1;
     altheon_persona_id_t keep = P.active_persona;

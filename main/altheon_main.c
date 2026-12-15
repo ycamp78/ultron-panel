@@ -57,6 +57,8 @@
 #include "altheon_config.h"
 #include "nvs_flash.h"
 #include "esp_system.h"
+#include "esp_core_dump.h"
+#include "esp_heap_caps.h"
 
 #define TAG "altheon_main"
 
@@ -101,6 +103,7 @@ static void my_tts_speak(const char *text, void *ctx) {
 static void persona_speak(const char *text, const char *tts_lang, void *ctx){
     (void)tts_lang; my_tts_speak(text, ctx);  // TTS engine auto-detects; tag kept for engines that need it
 }
+static altheon_persona_style_t s_style_now;      // our own copy: the caller's is gone when it returns
 static const altheon_persona_style_t *s_style;   // last applied style (defined with apply_voice)
 static void apply_voice(const altheon_persona_style_t *s);
 // Persona hook: language changed -> update STT hint + on-screen locale.
@@ -119,6 +122,19 @@ static void on_stt_language(const char *lang, void *ctx){
     altheon_persona_on_detected_language(lang);
     s_lang_heard = lang && lang[0];   // even outside the 12: trust it, don't guess
 }
+static int64_t s_turn_end;   // last answer finished: for 6 s no name is needed
+static bool on_overheard(const char *text, void *ctx){
+    (void)ctx;
+    altheon_persona_id_t p = altheon_persona_called(text);
+    if (p == ALTHEON_PERSONA_MAX) {
+        bool follow = s_turn_end && now_ms() - s_turn_end < 6000;
+        if (follow) altheon_ui_set_status(ALTHEON_UI_THINKING);
+        return follow;
+    }
+    altheon_ui_set_status(ALTHEON_UI_THINKING);
+    if (p != altheon_persona_active()) altheon_persona_switch_quiet(p);
+    return true;
+}
 // STT result -> hand to the agent (blocks on network; fine on the listen task).
 static void on_transcript(const char *text, void *ctx){
     (void)ctx;
@@ -133,13 +149,14 @@ static void on_transcript(const char *text, void *ctx){
     { char said[96]; snprintf(said, sizeof said, "You: %.88s", text); altheon_ui_show_message(said); }
     altheon_persona_observe_user(text);   // their mood (joking, down, worried...) shapes the reply and the face
     altheon_agent_submit_utterance(text);
+    s_turn_end = now_ms();
     growth_after_turn();     // every few conversations the character reflects and grows
 }
 // What the panel is doing, and what went wrong, always visible on screen.
-static void on_ai_problem(const char *msg, void *ctx){ (void)ctx; ESP_LOGW(TAG, "%s", msg); altheon_ui_show_message(msg); altheon_ui_set_status(ALTHEON_UI_IDLE); }
+static void on_ai_problem(const char *msg, void *ctx){ (void)ctx; ESP_LOGW(TAG, "%s", msg); altheon_ui_show_message(msg); altheon_ui_set_status(altheon_audio_always() ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE); }
 static void on_heard(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_THINKING); }
 static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap the ring, wait for \"Listening\", then speak."); }
-static void on_turn_done(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_IDLE); }
+static void on_turn_done(void *ctx){ (void)ctx; altheon_ui_set_status(altheon_audio_always() ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE); }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
 static void clock_start(void);
 static void on_net_state(altheon_net_state_t s, const char *ip, void *ctx){
@@ -243,8 +260,50 @@ static void talk_task(void *arg){
     vTaskDelete(NULL);
 }
 static void on_tap_to_talk(void *ctx){
-    (void)ctx;                                           // runs in the LVGL task: hand off at once
+    (void)ctx; altheon_ui_listen_choice();               // "Tap to listen | Always listen"
+    if (altheon_audio_always()) return;                  // already listening
+                                             // runs in the LVGL task: hand off at once
     xTaskCreate(talk_task, "tap_talk", 12288, NULL, 5, NULL);
+}
+static void show_listen_mode(bool always){
+    altheon_ui_show_message(always ? "Always listening. Say a name first, for example \"Altheon\" or \"Buddy\"." : "Tap the ring to talk.");
+    altheon_ui_set_status(always ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE);
+}
+// Settings are written to flash: do it outside the screen's task.
+typedef struct { int what, v; } panel_job_t;
+static const char *const PID[ALTHEON_PERSONA_MAX];
+static int s_volume = 70;
+static void panel_job(void *arg){
+    panel_job_t j = *(panel_job_t *)arg; free(arg); char b[8];
+    if (j.what == 'a') { altheon_persona_switch_quiet((altheon_persona_id_t)j.v); altheon_config_set("agent", PID[j.v]); altheon_audio_chime(); }
+    else if (j.what == 'l') { altheon_audio_set_always(j.v); altheon_config_set("listen_mode", j.v ? "always" : "tap"); show_listen_mode(j.v); }
+    else if (j.what == 'v') { s_volume = j.v; altheon_bsp_set_volume(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("volume", b); altheon_audio_chime(); }
+    vTaskDelete(NULL);
+}
+static void panel_do(int what, int v){
+    panel_job_t *j = malloc(sizeof *j); if (!j) return;
+    j->what = what; j->v = v;
+    if (xTaskCreate(panel_job, "panel_job", 5120, j, 4, NULL) != pdPASS) free(j);
+}
+static void panel_agent(int i){ panel_do('a', i); }
+static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the ring for 2 seconds.", NULL); return; } panel_do('l', on); }
+static void panel_volume(int v){ panel_do('v', v); }
+static void open_setup(void *ctx);
+static void panel_phone(void){ open_setup(NULL); }
+static char s_fault[96];
+static void panel_info(altheon_ui_panel_info_t *o){
+    static const char *const NAMES[] = { "Altheon","Buddy","Bob","Faye","Maya","Cassie" };
+    for (int i = 0; i < ALTHEON_UI_AGENTS; i++) o->agents[i] = NAMES[i];
+    o->agent = altheon_persona_active(); o->volume = s_volume; o->always_listen = altheon_audio_always();
+    int h, t, v; altheon_audio_timing(&h, &t, &v);
+    int n = snprintf(o->status, sizeof o->status, "Gemini key: %s.  ", altheon_config_ready() ? "saved" : "missing");
+    if (h) n += snprintf(o->status + n, sizeof o->status - n, "Last answer: hearing %d.%d s, thinking %d.%d s, voice %d.%d s.", h/1000, h%1000/100, t/1000, t%1000/100, v/1000, v%1000/100);
+    if (s_fault[0] && n < (int)sizeof o->status) snprintf(o->status + n, sizeof o->status - n, "\n%s", s_fault);
+}
+// Side buttons: BOOT = next agent, PWR = control panel.
+static void on_key(altheon_key_t k){
+    if (k == ALTHEON_KEY_PWR) altheon_ui_panel_toggle();
+    else panel_do('a', (altheon_persona_active() + 1) % ALTHEON_PERSONA_MAX);
 }
 // Reopen the setup page later (long-press the ring, or "Altheon, open setup").
 static void open_setup(void *ctx){
@@ -284,7 +343,6 @@ static void wifi_ui_share(bool on) { if (on) altheon_net_share_start(wifi_qr, wi
 static void wifi_ui_page(void) { altheon_net_start_provisioning(); }
 
 // "Volume up" / "volume 80" / "quieter"
-static int s_volume = 70;
 static int tool_set_volume(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
     cJSON *lv=cJSON_GetObjectItem(a,"level"); cJSON *st=cJSON_GetObjectItem(a,"step");
@@ -1205,7 +1263,7 @@ static void apply_voice(const altheon_persona_style_t *s){
 }
 static void ui_apply_style(const altheon_persona_style_t *s,void *ctx){
     (void)ctx; altheon_ui_set_skin(s->skin_key); altheon_ui_set_persona_name(s->display_name);
-    s_style = s;
+    s_style_now = *s; s_style = &s_style_now;
     apply_voice(s);                              // setup-page / voice-command choices win
 }
 static void ui_agent_state(const char *state,void *ctx){
@@ -1680,10 +1738,14 @@ static altheon_server_detector_cfg_t s_vision = {
     .events_url="http://192.168.1.10:8099/events",
     .enroll_url="http://192.168.1.10:8099/enroll", .token="change-me" };
 
+static void *json_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 void app_main(void) {
     // Settings first (API keys, relay, home details live in NVS, not in code).
     esp_err_t nv = nvs_flash_init();
     if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
+    // JSON (the tools list alone is thousands of small pieces) lives in PSRAM.
+    cJSON_Hooks jh = { .malloc_fn = json_malloc, .free_fn = heap_caps_free };
+    cJSON_InitHooks(&jh);
     altheon_config_init();
     snprintf(s_jobs_url, sizeof s_jobs_url, "%s/jobs", cfg_relay());
     altheon_gemini_init(altheon_config_get("gemini_key", ""), on_ai_problem, NULL);
@@ -1705,11 +1767,22 @@ void app_main(void) {
     altheon_ui_set_setup_cb(open_setup, NULL);
     static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
                                                .share=wifi_ui_share, .setup_page=wifi_ui_page };
+    static const altheon_ui_panel_cbs_t pcb = { .info=panel_info, .agent=panel_agent, .always_listen=panel_always,
+                                                .volume=panel_volume, .phone_setup=panel_phone };
+    altheon_ui_panel_set_cbs(&pcb);
+    s_volume = atoi(altheon_config_get("volume", "70")); altheon_bsp_set_volume(s_volume);
     altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));
     esp_reset_reason_t why = esp_reset_reason();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
-        char rm[80]; snprintf(rm, sizeof rm, why == ESP_RST_BROWNOUT ? "Restarted: not enough power. Try another charger or cable."
+        char rm[96]; snprintf(rm, sizeof rm, why == ESP_RST_BROWNOUT ? "Restarted: not enough power. Try another charger or cable."
                                                                   : "Restarted after a fault (code %d).", (int)why);
+        esp_core_dump_summary_t *cd = why == ESP_RST_PANIC ? malloc(sizeof *cd) : NULL;      // where did it happen?
+        if (cd && esp_core_dump_get_summary(cd) == ESP_OK) {
+            int n = snprintf(rm, sizeof rm, "Fault in %s: %x", cd->exc_task, (unsigned)cd->exc_pc);
+            for (int i = 1; i < 4 && i < (int)cd->exc_bt_info.depth; i++) n += snprintf(rm + n, sizeof rm - n, " %x", (unsigned)cd->exc_bt_info.bt[i]);
+            esp_core_dump_image_erase();
+        }
+        free(cd); snprintf(s_fault, sizeof s_fault, "%s", rm);
         ESP_LOGE(TAG, "%s", rm); altheon_ui_show_message(rm);
     }
 
@@ -1718,7 +1791,7 @@ void app_main(void) {
         // audio pins/codecs come from the Waveshare BSP (altheon_bsp)
         .vad_silence_ms=600,.vad_max_ms=10000,.vad_threshold=0.02f,
         .on_transcript=on_transcript, .on_language=on_stt_language,
-        .on_heard=on_heard, .on_nothing=on_nothing, .on_done=on_turn_done };
+        .on_heard=on_heard, .on_overheard=on_overheard, .on_nothing=on_nothing, .on_done=on_turn_done };
     altheon_audio_init(&au);
     altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the ring
 
@@ -1755,7 +1828,8 @@ void app_main(void) {
     // Smart-glasses interaction (AR/HUD) over BLE.
     static altheon_glasses_config_t gl = { .device_name="Altheon",
         .on_command=on_glass_cmd, .on_connection=on_glass_conn };
-    altheon_glasses_init(&gl);
+    if (!strcmp(altheon_config_get("glasses", "off"), "on")) altheon_glasses_init(&gl);
+    else altheon_net_full_speed();                  // Bluetooth off: more memory, and the radio is all Wi-Fi's
 
     // 1. Emergency
     // Region decides the numbers; no region allows Altheon to call 112/911 by
@@ -1804,7 +1878,10 @@ void app_main(void) {
                    .on_language_change=on_lang_change },
     };
     altheon_persona_init(&per);
-    altheon_persona_switch_quiet(ALTHEON_PERSONA_ALTHEON);      // name, colour and voice from the start
+    {   // name, colour and voice from the start: the agent used last
+        altheon_persona_id_t first = altheon_persona_find(altheon_config_get("agent", "altheon"));
+        altheon_persona_switch_quiet(first < ALTHEON_PERSONA_MAX ? first : ALTHEON_PERSONA_ALTHEON);
+    }
     altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
     altheon_persona_set_growth_enabled(strcmp(altheon_config_get("growth", "on"), "off") != 0);
 
@@ -1840,17 +1917,19 @@ void app_main(void) {
                      altheon_persona_set_default_role(ALTHEON_ROLE_GUEST); }
         const char *vt = altheon_config_get("vision_token", ""); if (vt[0]) s_vision.token = vt;
     }
-    altheon_detector_t vdet = altheon_detector_server(&s_vision);
-    altheon_face_enroller_t venr = altheon_enroller_server(&s_vision);
-    altheon_vision_set_detector(&vdet);
-    altheon_vision_set_enroller(&venr);
+    if (s_door_base[0]) {     // only when a camera service is set up: asking an address that isn't there slows everything
+        altheon_detector_t vdet = altheon_detector_server(&s_vision);
+        altheon_face_enroller_t venr = altheon_enroller_server(&s_vision);
+        altheon_vision_set_detector(&vdet);
+        altheon_vision_set_enroller(&venr);
+    }
 
     // 4. Netguard
     altheon_netguard_config_t ng={ .scan_interval_s=60,.pause_grace_s=120,
         .speak=my_tts_speak,.alert=my_push_alert };
     altheon_netguard_init(&ng);
     altheon_router_backend_t be=altheon_router_homeassistant(&s_ha);
-    altheon_netguard_set_backend(&be);
+    if (s_ha.token[0]) altheon_netguard_set_backend(&be);      // only with Home Assistant set up
 #if ALTHEON_DEMO_DATA
     altheon_netguard_add_device("iPad","switch.ipad_internet_access");
     altheon_netguard_add_pause_window("iPad",ALTHEON_EVERYDAY,21*60+30,7*60);
@@ -2110,6 +2189,8 @@ void app_main(void) {
     altheon_agent_register_tool(&t_doc);
     altheon_agent_register_tool(&t_car_del);
 
+    altheon_bsp_keys(on_key);
+    if (!strcmp(altheon_config_get("listen_mode", "tap"), "always") && altheon_config_ready()) { altheon_audio_set_always(true); show_listen_mode(true); }
     ESP_LOGI(TAG,"Altheon online. All subsystems initialized.");
 
     // In your WakeNet callback:

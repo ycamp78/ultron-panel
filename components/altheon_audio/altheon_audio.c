@@ -16,8 +16,11 @@
 #include "altheon_gemini.h"
 #include "altheon_fx.h"
 #include "altheon_el.h"
+#include "altheon_vad.h"
+#include "esp_timer.h"
 
 #define TAG "altheon_audio"
+static esp_err_t altheon_audio_start(void);
 #define FRAME 480                 // 20 ms @ 24 kHz
 #define MAX_UTTER_BYTES (ALTHEON_BSP_AUDIO_SR*2*12) // ~12 s cap (PSRAM)
 
@@ -28,60 +31,82 @@ static struct {
     char stt_lang[8];             // language hint (ISO "it") ("it", "ja"...), empty = auto
     TaskHandle_t listen_task;
     volatile bool listening;
+    volatile bool always, tapped;     // keep listening; the user tapped, so answer without a name
+    altheon_vad_t vad;                // remembers how noisy the room is
+    int64_t t_end, t_text, t_say; volatile bool first_pcm; int ms_hear, ms_think, ms_voice;
 } AU;
 
 static float frame_rms(const int16_t *s, int n) {
-    double acc=0; for (int i=0;i<n;i++){ float v=s[i]/32768.0f; acc+=v*v; }
-    return sqrtf(acc/n);
+    float acc=0, sum=0; for (int i=0;i<n;i++){ float v=s[i]/32768.0f; acc+=v*v; sum+=v; }
+    sum/=n; acc=acc/n-sum*sum;                 // without any constant offset
+    return acc>0 ? sqrtf(acc) : 0;
 }
 
 // --- capture one utterance ---------------------------------------------------
+#define PRE 20                                       // 400 ms kept from before speech was noticed
+// Records until the speaker stops. Returns bytes at 16 kHz, 0 = nobody spoke.
+static int capture(uint8_t *buf, bool tapped) {
+    static int16_t frame[FRAME], pre[PRE][FRAME];
+    int np = 0, used = 0, waited = 0;
+    int max_ms = AU.cfg.vad_max_ms ? AU.cfg.vad_max_ms : 10000, sil = AU.cfg.vad_silence_ms ? AU.cfg.vad_silence_ms : 600;
+    AU.vad.speaking = false; AU.vad.on = 0;
+    for (int i = 0; tapped && i < 8; i++) altheon_bsp_mic_read(frame, sizeof frame);          // 160 ms: the beep dies away
+    for (;;) {
+        if (altheon_bsp_mic_read(frame, sizeof frame) <= 0) { vTaskDelay(pdMS_TO_TICKS(100)); return 0; }
+        if (!tapped && (altheon_bsp_spk_busy() || AU.tapped || !AU.always)) return 0;       // our own voice, or plans changed
+        altheon_vad_ev_t ev = altheon_vad_feed(&AU.vad, frame_rms(frame, FRAME), 20, sil);
+        if (!AU.vad.speaking && ev != VAD_ENDED) {
+            memcpy(pre[np++ % PRE], frame, sizeof frame);
+            waited += 20;
+            if (tapped && waited >= 7000) return 0;
+            continue;
+        }
+        int16_t *out = (int16_t *)(buf + used);
+        #define DOWN(f) do { for (int i = 0; i + 2 < FRAME; i += 3) { *out++ = (f)[i]; *out++ = (int16_t)(((f)[i+1] + (f)[i+2]) / 2); } } while (0)   // 24 -> 16 kHz
+        if (ev == VAD_STARTED) for (int i = np > PRE ? np - PRE : 0; i < np; i++) DOWN(pre[i % PRE]);
+        DOWN(frame);
+        used = (int)((uint8_t *)out - buf);
+        if (ev == VAD_ENDED) { int cut = (sil - 200) * 32; return used > cut ? used - cut : used; }  // drop most of the silent tail
+        if (used / 32 >= max_ms) { AU.vad.speaking = false; AU.vad.floor *= 1.5f; return used; }
+    }
+}
 static void listen_fn(void *arg) {
     (void)arg;
-    uint8_t *buf = heap_caps_malloc(MAX_UTTER_BYTES, MALLOC_CAP_SPIRAM);
     const int TMAX = 1024; char *text = malloc(TMAX);
-    if (!buf || !text) { free(buf); free(text); AU.listening=false; vTaskDelete(NULL); return; }
-    int used=0, silence_ms=0, voiced=0; int16_t frame[FRAME];
-    int got;
-    int max_ms = AU.cfg.vad_max_ms?AU.cfg.vad_max_ms:10000;
-    int sil_ms = AU.cfg.vad_silence_ms?AU.cfg.vad_silence_ms:800;
-    float thr = AU.cfg.vad_threshold>0?AU.cfg.vad_threshold:0.02f;
-
-    for (int i = 0; i < 8; i++) if (altheon_bsp_mic_read(frame, sizeof(frame)) <= 0) break;   // 160 ms: the beep dies away
-    while (used < MAX_UTTER_BYTES - (int)sizeof(frame)) {
-        got = altheon_bsp_mic_read(frame, sizeof(frame));
-        if (got <= 0) break;
-        int n = got/2;
-        float rms = frame_rms(frame, n);
-        memcpy(buf+used, frame, got); used += got;
-        if (rms >= thr) { voiced=1; silence_ms=0; }
-        else if (voiced) { silence_ms += (n*1000)/AU.cfg.sample_rate; }
-        int elapsed_ms = (used/2*1000)/AU.cfg.sample_rate;
-        if ((voiced && silence_ms >= sil_ms) || elapsed_ms >= max_ms) break;
+    while (text) {
+        bool tapped = AU.tapped; AU.tapped = false;
+        if (!tapped && !AU.always) break;
+        uint8_t *buf = heap_caps_malloc(MAX_UTTER_BYTES, MALLOC_CAP_SPIRAM);
+        if (!buf) break;
+        int used = capture(buf, tapped);
+        if (used > 0 && (tapped || AU.vad.voiced_ms >= 200)) {
+            char lang[24] = "";
+            AU.t_end = esp_timer_get_time(); AU.t_say = 0; AU.ms_hear = AU.ms_think = AU.ms_voice = 0;
+            if (tapped && AU.cfg.on_heard) AU.cfg.on_heard(AU.cfg.ctx);    // "Thinking..."
+            esp_err_t e = altheon_gemini_hear(buf, used, 16000, AU.stt_lang, text, TMAX, lang, sizeof lang);
+            heap_caps_free(buf); buf = NULL;                               // the reply needs the memory
+            AU.t_text = esp_timer_get_time(); AU.ms_hear = (int)((AU.t_text - AU.t_end) / 1000);
+            if (e != ESP_OK) { if (!tapped) vTaskDelay(pdMS_TO_TICKS(15000)); }      // always listening: don't hammer a busy service
+            else if (text[0]) {
+                bool mine = tapped || !AU.cfg.on_overheard || AU.cfg.on_overheard(text, AU.cfg.ctx);
+                if (mine) {
+                    // Language first, so the reply to THIS utterance uses it.
+                    if (lang[0] && AU.cfg.on_language) AU.cfg.on_language(lang, AU.cfg.ctx);
+                    ESP_LOGI(TAG, "heard (%s): %s", lang, text);
+                    if (AU.cfg.on_transcript) AU.cfg.on_transcript(text, AU.cfg.ctx);
+                    if (AU.cfg.on_done) AU.cfg.on_done(AU.cfg.ctx);
+                }
+            } else if (tapped && AU.cfg.on_nothing) AU.cfg.on_nothing(AU.cfg.ctx);
+        } else if (tapped && AU.cfg.on_nothing) AU.cfg.on_nothing(AU.cfg.ctx);
+        if (buf) heap_caps_free(buf);
+        if (tapped && AU.cfg.on_done) AU.cfg.on_done(AU.cfg.ctx);
     }
-
-    if (voiced && used > 0) {
-        char lang[24] = "";
-        if (AU.cfg.on_heard) AU.cfg.on_heard(AU.cfg.ctx);              // "Thinking..."
-        if (altheon_gemini_hear(buf, used, AU.cfg.sample_rate, AU.stt_lang, text, TMAX, lang, sizeof lang) == ESP_OK) {
-            heap_caps_free(buf); buf = NULL;                           // the reply needs the memory
-            if (text[0]) {
-                // Language first, so the reply to THIS utterance uses it.
-                if (lang[0] && AU.cfg.on_language) AU.cfg.on_language(lang, AU.cfg.ctx);
-                ESP_LOGI(TAG, "heard (%s): %s", lang, text);
-                if (AU.cfg.on_transcript) AU.cfg.on_transcript(text, AU.cfg.ctx);
-            } else if (AU.cfg.on_nothing) AU.cfg.on_nothing(AU.cfg.ctx);
-        }
-    } else if (AU.cfg.on_nothing) AU.cfg.on_nothing(AU.cfg.ctx);
     free(text);
-    if (AU.cfg.on_done) AU.cfg.on_done(AU.cfg.ctx);
-    if (buf) heap_caps_free(buf);
     AU.listening=false;
+    if (AU.always || AU.tapped) altheon_audio_start();                     // asked for while we were closing
     vTaskDelete(NULL);
 }
 
-static void report_level(const void *pcm, size_t len);   // below: speaker loudness -> ring
-static void speaker_out(void *pcm, size_t len);
 // --- speaker loudness -> the ring on screen -------------------------------------------
 static void (*s_level_cb)(float, void *); static void *s_level_ctx;
 static altheon_fx_t *s_fx;                // character voice effect (PSRAM), NULL until first use
@@ -94,7 +119,9 @@ void altheon_audio_set_fx(bool on) {
     }
     s_fx_on = on && s_fx;
 }
+static void report_level(const void *pcm, size_t len);
 static void speaker_out(void *pcm, size_t len) {          // effect -> mouth level -> ES8311
+    if (AU.first_pcm) { AU.first_pcm = false; AU.ms_voice = (int)((esp_timer_get_time() - AU.t_say) / 1000); }
     if (s_fx_on) altheon_fx_process(s_fx, pcm, len / 2);
     report_level(pcm, len);
     altheon_bsp_spk_write(pcm, len);
@@ -164,6 +191,7 @@ static esp_err_t speak_eleven(const char *text) {
 static esp_err_t speak_any(const char *text);
 esp_err_t altheon_audio_speak(const char *text) {
     if (s_fx_on) altheon_fx_reset(s_fx);                      // no tail from the last reply
+    if (AU.t_text && !AU.t_say) { AU.t_say = esp_timer_get_time(); AU.ms_think = (int)((AU.t_say - AU.t_text) / 1000); AU.first_pcm = true; }
     esp_err_t r = speak_any(text);
     if (s_level_cb) s_level_cb(0.0f, s_level_ctx);           // mouth closes when done
     return r;
@@ -199,14 +227,22 @@ void altheon_audio_chime(void) {
     free(b);
 }
 
-esp_err_t altheon_audio_listen(void) {
-    if (AU.listening) return ESP_ERR_INVALID_STATE;
+static esp_err_t altheon_audio_start(void) {
+    if (AU.listening) return ESP_OK;                  // the running task notices the change
     AU.listening = true;
     if (xTaskCreate(listen_fn,"altheon_listen",16384,NULL,6,&AU.listen_task)!=pdPASS){
         AU.listening=false; return ESP_FAIL;
     }
     return ESP_OK;
 }
+esp_err_t altheon_audio_listen(void) {
+    if (AU.listening && !AU.always) return ESP_ERR_INVALID_STATE;
+    AU.tapped = true;
+    return altheon_audio_start();
+}
+void altheon_audio_set_always(bool on) { AU.always = on; if (on) altheon_audio_start(); }
+bool altheon_audio_always(void) { return AU.always; }
+void altheon_audio_timing(int *hear, int *think, int *voice) { *hear = AU.ms_hear; *think = AU.ms_think; *voice = AU.ms_voice; }
 
 esp_err_t altheon_audio_init(const altheon_audio_config_t *cfg) {
     if (!cfg) return ESP_ERR_INVALID_ARG;

@@ -63,6 +63,8 @@ esp_err_t altheon_net_start_provisioning(void);
 
 altheon_net_state_t altheon_net_state(void);
 bool altheon_net_is_online(void);
+// No radio naps: quicker answers. Never together with Bluetooth (the radio is shared).
+void altheon_net_full_speed(void);
 bool altheon_net_has_saved(void);          // at least one Wi-Fi network is stored
 
 // Post an event/result up to the relay (outbound). Returns 0 on success.
