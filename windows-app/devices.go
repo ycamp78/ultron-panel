@@ -260,7 +260,7 @@ func grabFrame(ctx context.Context, c camera) ([]byte, error) {
 		}
 		return b, nil
 	}
-	return nil, errors.New("this camera is opened as a web page; it cannot be looked through")
+	return nil, errors.New("this camera is opened as a web page or in VLC; it cannot be looked through. A picture address (snapshot) or ffmpeg is needed for that")
 }
 
 func mime(b []byte) string { return http.DetectContentType(b) }
@@ -289,6 +289,9 @@ func watchCamera(c camera) string {
 		}
 		popup(u.String(), 900, 640)
 		return "The camera's own page is open in a small window; the user may have to sign in there."
+	}
+	if c.Kind == "vlc" || c.Kind == "rtsp" && ffmpegPath() == "" && vlcPath() != "" {
+		return openVLC(c)
 	}
 	popup(localView("/view/camera?id="+url.QueryEscape(c.ID)+"&k="+c.Kind+"&n="+url.QueryEscape(c.Name)), 720, 460)
 	return "The live picture of " + c.Name + " is open in a small window."
@@ -659,7 +662,7 @@ func hCams(w http.ResponseWriter, r *http.Request) {
 			fail(w, errors.New("Please give the camera a name."))
 			return
 		}
-		if !map[string]bool{"page": true, "snapshot": true, "mjpeg": true, "rtsp": true}[in.Kind] {
+		if !map[string]bool{"page": true, "snapshot": true, "mjpeg": true, "rtsp": true, "vlc": true}[in.Kind] {
 			fail(w, errors.New("unknown camera type"))
 			return
 		}
@@ -667,7 +670,7 @@ func hCams(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		if (in.Kind == "rtsp") != strings.HasPrefix(in.URL, "rtsp") && in.Kind != "page" {
+		if (in.Kind == "rtsp") != strings.HasPrefix(in.URL, "rtsp") && in.Kind != "page" && in.Kind != "vlc" {
 			fail(w, errors.New("an rtsp:// address goes with the rtsp type; the others start with http"))
 			return
 		}

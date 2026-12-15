@@ -162,6 +162,7 @@ func main() {
 	m.HandleFunc("/api/cams", guard(hCams))
 	m.HandleFunc("/api/names", guard(hNames))
 	m.HandleFunc("/api/popup", guard(hPopup))
+	m.HandleFunc("/api/onvif", guard(hOnvif))
 	m.HandleFunc("/api/cam/frame", guard(hCamFrame))
 	m.HandleFunc("/api/cam/stream", guard(hCamStream))
 	m.HandleFunc("/view/camera", guard(hCamPage))

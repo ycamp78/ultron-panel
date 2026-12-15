@@ -62,10 +62,14 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <small id="scanmsg">Looks at your own home network only. It takes about 15 seconds. Nothing is changed on any device.</small>
  <div id="devs"></div>
  <h3>My cameras</h3><div id="cams"></div>
+ <h3>Find a camera automatically (ONVIF)</h3>
+ <div class="row"><button id="oFind" type="button">Search the network</button></div><div id="oList"></div>
+ <label for="oHost">Camera address</label><input id="oHost" placeholder="192.168.1.50" autocomplete="off">
+ <button id="oGet" type="button" style="margin-top:8px">Get the video address from the camera</button><small id="oMsg">Uses the user name and password typed in the form below. Turn ONVIF on in the camera's own app first.</small>
  <h3 id="camHead">Add a camera</h3>
  <form id="camForm" autocomplete="off"><input type="hidden" id="cId">
   <label for="cName">Name (for example: Front door)</label><input id="cName" maxlength="40">
-  <label for="cKind">Type</label><select id="cKind"><option value="page">The camera's own web page (works with any camera)</option><option value="snapshot">Picture address (a link that gives one picture)</option><option value="mjpeg">Live video address (MJPEG)</option><option value="rtsp">rtsp:// stream (needs ffmpeg.exe next to Altheon.exe)</option></select>
+  <label for="cKind">Type</label><select id="cKind"><option value="page">The camera's own web page (works with any camera)</option><option value="snapshot">Picture address (a link that gives one picture)</option><option value="mjpeg">Live video address (MJPEG)</option><option value="rtsp">rtsp:// stream shown here (needs ffmpeg.exe next to Altheon.exe)</option><option value="vlc">Any stream, played in VLC (needs VLC installed)</option></select>
   <label for="cUrl">Address</label><input id="cUrl" placeholder="http://192.168.1.50/">
   <div class="row"><div><label for="cUser">User name</label><input id="cUser" autocomplete="off"></div><div><label for="cPass">Password</label><input id="cPass" type="password" autocomplete="new-password" placeholder="leave empty to keep"></div></div>
   <div class="row" style="margin-top:12px"><button type="submit" id="cSave">Save camera</button><button type="button" id="cTry">Try it</button></div><small id="cMsg"></small>
@@ -277,7 +281,7 @@ addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const btn=(t,f)=>{const b=el("button",0,t);b.type="button";b.onclick=f;return b};
 const dmsg=t=>$("scanmsg").textContent=t;
-function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream"}[k]||k}
+function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream",vlc:"played in VLC"}[k]||k}
 async function cams(){const l=await call("/api/cams");$("cams").replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+" · "+c.url));const r=el("div","row");
  r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){$("cMsg").textContent=e.message}}),btn("Edit",()=>fillCam(c)),btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}));d.append(r);return d}))}
 function fillCam(c){$("camHead").textContent=c.id?"Change camera":"Add a camera";$("cId").value=c.id||"";$("cName").value=c.name||"";$("cKind").value=c.kind||"page";$("cUrl").value=c.url||"";$("cUser").value=c.user||"";$("cPass").value="";$("cMsg").textContent="";$("cName").focus()}
@@ -298,6 +302,13 @@ function drawWx(){const L=S.weather||[];$("wx").replaceChildren(...L.map((w,i)=>
  if(w.needsKey){const k=document.createElement("input");k.type="password";k.autocomplete="new-password";k.placeholder=w.hasKey?"key saved (paste a new one to change)":"paste your key";k.onchange=async()=>{await put({wkeys:{[w.id]:k.value}});drawWx()};d.append(k)}return d}))}
 const wxSave=async m=>{await put({weatherOrder:m.filter(x=>x.on).map(x=>x.id)});S.weather=S.weather;drawWx()};
 $("country").onchange=e=>put({country:e.target.value});
+
+$("oFind").onclick=async()=>{$("oFind").disabled=true;$("oMsg").textContent="Looking... about 5 seconds.";$("oList").replaceChildren();try{const r=await call("/api/onvif?find=1",{});$("oMsg").textContent=r.cameras.length?r.cameras.length+" found. Choose one, type its user name and password below, then press the button.":"None answered. Type the camera's address yourself, or turn ONVIF on in its app.";
+ $("oList").replaceChildren(...r.cameras.map(c=>btn((c.name||"Camera")+" · "+c.ip,()=>{$("oHost").value=c.ip;if(!$("cName").value)$("cName").value=c.name||"Camera"})))}catch(e){$("oMsg").textContent=e.message}$("oFind").disabled=false};
+$("oGet").onclick=async()=>{$("oGet").disabled=true;$("oMsg").textContent="Asking the camera...";try{const r=await call("/api/onvif",{host:$("oHost").value,user:$("cUser").value,pass:$("cPass").value});
+ let k,u,how;if(r.ffmpeg){k="rtsp";u=r.rtsp;how="Live video, shown in a small window."}else if(r.vlc){k="vlc";u=r.rtsp;how="Live video, opened in VLC."}else if(r.snapshot){k="snapshot";u=r.snapshot;how="Pictures that refresh about twice a second (no ffmpeg or VLC found; install VLC from videolan.org for live video)."}
+ if(!u){$("oMsg").textContent="The camera answered ("+r.rtsp+") but neither VLC nor ffmpeg.exe is installed. Install VLC (free, videolan.org) and press the button again.";$("oGet").disabled=false;return}
+ $("cKind").value=k;$("cUrl").value=u;if(!$("cName").value)$("cName").value=(r.name||"Camera").trim();$("oMsg").textContent=(r.name?r.name+": ":"")+how+" Check the name below and press Save camera."}catch(e){$("oMsg").textContent=e.message}$("oGet").disabled=false};
 
 // ---- add-ons ---------------------------------------------------------------------------------
 async function addons(){const l=await call("/api/addons");$("addons").replaceChildren(...(l.length?l:[{none:1}]).map(a=>{if(a.none)return el("small",0,"No add-ons yet.");const d=el("div","dv");d.append(el("b",0,a.name),el("small",0,a.desc));const r=el("div","row");r.append(btn("Open",()=>call("/api/addons?open="+a.id,{})),btn("Remove",async()=>{await call("/api/addons?del="+a.id,{});addons()}));d.append(r);return d}))}
