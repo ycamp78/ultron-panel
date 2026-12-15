@@ -14,7 +14,16 @@ esp_err_t esp_wifi_init(const wifi_init_config_t*c){(void)c;return 0;} esp_err_t
 esp_err_t esp_wifi_start(void){return 0;} esp_err_t esp_wifi_stop(void){return 0;}
 esp_err_t esp_wifi_get_config(wifi_interface_t i,wifi_config_t*c){(void)i;(void)c;return 0;}
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t*c,bool b){(void)c;(void)b;return 0;}
-esp_err_t esp_wifi_scan_get_ap_num(uint16_t*n){*n=0;return 0;} esp_err_t esp_wifi_scan_get_ap_records(uint16_t*n,wifi_ap_record_t*r){(void)r;*n=0;return 0;}
+esp_err_t esp_wifi_scan_get_ap_num(uint16_t*n){*n=0;return 0;} static wifi_ap_record_t AIR[8]; static int AIR_N;
+esp_err_t esp_wifi_scan_get_ap_records(uint16_t*n,wifi_ap_record_t*r){int k=AIR_N<*n?AIR_N:*n;memcpy(r,AIR,k*sizeof*r);*n=k;return 0;}
+#include "esp_dpp.h"
+static esp_supp_dpp_event_cb_t DPP_CB; static int DPP_ON;
+esp_err_t esp_supp_dpp_init(esp_supp_dpp_event_cb_t c){DPP_CB=c;return 0;} esp_err_t esp_supp_dpp_deinit(void){DPP_ON=0;return 0;}
+esp_err_t esp_supp_dpp_bootstrap_gen(const char*a,esp_supp_dpp_bootstrap_t b,const char*c,const char*d){(void)a;(void)b;(void)c;(void)d;DPP_CB(ESP_SUPP_DPP_URI_READY,"DPP:test;;");return 0;}
+esp_err_t esp_supp_dpp_start_listen(void){DPP_ON++;return 0;} esp_err_t esp_supp_dpp_stop_listen(void){return 0;}
+QueueHandle_t xQueueCreate(UBaseType_t a,UBaseType_t b){(void)a;(void)b;return NULL;}   // no worker: jobs run at once
+BaseType_t xQueueSend(QueueHandle_t q,const void*p,TickType_t t){(void)q;(void)p;(void)t;return 0;} BaseType_t xQueueReceive(QueueHandle_t q,void*p,TickType_t t){(void)q;(void)p;(void)t;return 0;}
+SemaphoreHandle_t xSemaphoreCreateMutex(void){return NULL;} BaseType_t xSemaphoreTake(SemaphoreHandle_t s,TickType_t t){(void)s;(void)t;return 1;} BaseType_t xSemaphoreGive(SemaphoreHandle_t s){(void)s;return 1;}
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t*r){(void)r;return -1;}
 esp_err_t esp_netif_init(void){return 0;} esp_netif_t *esp_netif_create_default_wifi_sta(void){return 0;} esp_netif_t *esp_netif_create_default_wifi_ap(void){return 0;}
 esp_err_t esp_event_loop_create_default(void){return 0;}
@@ -38,7 +47,8 @@ static const char *REQ_BODY; static size_t REQ_OFF; static int RESTARTS; static 
 int httpd_req_recv(httpd_req_t*r,char*b,size_t l){(void)r; if(!REQ_BODY) return 0; size_t left=strlen(REQ_BODY)-REQ_OFF; size_t n=left<l?left:l; if(n>300) n=300; memcpy(b,REQ_BODY+REQ_OFF,n); REQ_OFF+=n; return (int)n;}
 void esp_restart(void){ RESTARTS++; }
 static void seen_form(const char *b, void *c){ (void)c; strncpy(FORM_SEEN,b,sizeof FORM_SEEN-1); }
-esp_err_t httpd_resp_send(httpd_req_t*r,const char*b,ssize_t l){(void)r;(void)b;(void)l;return 0;}
+static char SENT[8000];
+esp_err_t httpd_resp_send(httpd_req_t*r,const char*b,ssize_t l){(void)r;(void)l;strncpy(SENT,b,sizeof SENT-1);return 0;}
 esp_err_t httpd_resp_set_type(httpd_req_t*r,const char*t){(void)r;(void)t;return 0;}
 esp_err_t httpd_resp_set_status(httpd_req_t*r,const char*t){(void)r;(void)t;return 0;}
 esp_err_t httpd_resp_set_hdr(httpd_req_t*r,const char*a,const char*b){(void)r;(void)a;(void)b;return 0;}
@@ -51,6 +61,13 @@ bool altheon_freespot_try(void){ return false; }
 static void ev_disconnect(void){ on_wifi(NULL,WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,NULL); }
 static void ev_got_ip(void){ ip_event_got_ip_t e={0}; on_wifi(NULL,IP_EVENT,IP_EVENT_STA_GOT_IP,&e); }
 static void ev_start(void){ on_wifi(NULL,WIFI_EVENT,WIFI_EVENT_STA_START,NULL); }
+static void air(const char*s,int rssi,int auth){ wifi_ap_record_t*r=&AIR[AIR_N++]; memset(r,0,sizeof*r); strcpy((char*)r->ssid,s); r->rssi=rssi; r->authmode=auth; }
+static altheon_net_ap_t GOT[ALTHEON_NET_SCAN_MAX]; static int GOT_N; static int RES=-1; static char QR[40];
+static void got(const altheon_net_ap_t*a,int n,void*c){(void)c;GOT_N=n;if(n>0)memcpy(GOT,a,n*sizeof*a);}
+static void res(altheon_net_join_result_t r,const char*s,void*c){(void)s;(void)c;RES=r;}
+static void qr(const char*t,void*c){(void)c;snprintf(QR,sizeof QR,"%s",t?t:"");}
+static void ev_fail(int why){ wifi_event_sta_disconnected_t d={.reason=why}; on_wifi(NULL,WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,&d); }
+const char *esp_err_to_name(esp_err_t e){(void)e;return "error";}
 int main(void){
   printf("== Network (consent-based auto-switch) tests ==\n");
   altheon_net_config_t c={ .device_id="t" }; altheon_net_init(&c);
@@ -103,5 +120,28 @@ int main(void){
   CHECK(net_count()==before+1 && net_find_by_ssid("Casa Rossi")>=0,"setup page saves the Wi-Fi (URL-decoded name)");
   CHECK(RESTARTS==1,"panel restarts with the new settings");
   CHECK(strstr(FORM_SEEN,"setup_pass=newpass99")!=NULL && strlen(FORM_SEEN)>450,"whole form, received in several chunks, reaches the settings store");
+  // ---- choosing a network ----
+  air("Casa",-70,WIFI_AUTH_WPA2_PSK); air("Casa",-50,WIFI_AUTH_WPA2_PSK); air("Bar \"Roma\"",-60,WIFI_AUTH_OPEN);
+  air("HomeWiFi",-65,WIFI_AUTH_WPA2_PSK); air("CarHotspot",-40,WIFI_AUTH_WPA2_PSK); air("",-30,WIFI_AUTH_OPEN); air("Corp",-45,WIFI_AUTH_ENTERPRISE);
+  altheon_net_scan(got,NULL);
+  CHECK(GOT_N==5 && !strcmp(GOT[0].ssid,"CarHotspot") && GOT[0].saved,"scan: one entry per name, strongest first, hidden left out, saved marked");
+  memset(&rq,0,sizeof rq); h_scan(&rq);
+  CHECK(strstr(SENT,"Bar \\\"Roma\\\"") && !strstr(SENT,"Corp") && SENT[strlen(SENT)-1]==']',"setup page list is valid JSON, company networks left out");
+  ev_start(); CHECK(!strcmp(WIFI_TARGET,"HomeWiFi"),"at power-on joins the preferred saved network that is in range");
+  altheon_net_hold(true); int cn=CONNECTS; ev_disconnect(); CHECK(CONNECTS==cn,"no automatic reconnecting while the user chooses");
+  before=net_count(); altheon_net_join("Casa","wrongpass",res,NULL); ev_fail(WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT);
+  CHECK(RES==-1,"first failure is retried once"); ev_fail(WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT);
+  CHECK(RES==ALTHEON_JOIN_BAD_PASSWORD && net_find_by_ssid("Casa")<0,"wrong password is reported and not saved");
+  RES=-1; altheon_net_join("Casa","right-pass",res,NULL); ev_got_ip();
+  CHECK(RES==ALTHEON_JOIN_OK && net_find_by_ssid("Casa")>=0,"right password connects and is saved");
+  CHECK(altheon_net_join("Nope",NULL,res,NULL)==ESP_ERR_NOT_FOUND,"saved password asked for an unknown network -> error");
+  for(int i=0;i<12;i++){char nm[12];snprintf(nm,sizeof nm,"Hotel%d",i);altheon_net_add_network(nm,"12345678");}
+  CHECK(net_count()==MAX_NETS && net_find_by_ssid("Hotel11")>=0 && net_find_by_ssid("Casa")>=0,"full list: new networks replace the least important, home stays");
+  RES=-1; altheon_net_share_start(qr,res,NULL); CHECK(!strcmp(QR,"DPP:test;;")&&DPP_ON,"phone sharing shows a QR code and listens");
+  DPP_CB(ESP_SUPP_DPP_FAIL,NULL); CHECK(DPP_ON==2,"failed scan: keeps listening");
+  wifi_config_t pc; memset(&pc,0,sizeof pc); memcpy(pc.sta.ssid,"AbcdefghijAbcdefghijAbcdefghij32",32); memset(pc.sta.password,'a',64);
+  DPP_CB(ESP_SUPP_DPP_CFG_RECVD,&pc); ev_got_ip();
+  char fs[33],fp[65]; int fi=net_find_by_ssid("AbcdefghijAbcdefghijAbcdefghij32");
+  CHECK(RES==ALTHEON_JOIN_OK && !DPP_ON && fi>=0 && net_get(fi,fs,sizeof fs,fp,sizeof fp) && strlen(fp)==64,"phone's network joined and saved (longest name and key)");
   T_SUMMARY("net");
 }

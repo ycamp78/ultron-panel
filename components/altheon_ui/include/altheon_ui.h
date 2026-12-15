@@ -69,6 +69,22 @@ void altheon_ui_show_pairing(const char *relay_url, const char *code);
 // Small connectivity line, e.g. "Online"/"Hotel portal — finish login"/"Offline".
 void altheon_ui_set_net(const char *status);
 
+// --- Wi-Fi screen: networks in range, on-screen keyboard, phone QR codes -------
+typedef struct { char ssid[33]; int rssi; bool secure, supported, saved, current; } altheon_ui_wifi_ap_t;
+typedef struct {                              // called from the LVGL task: return at once
+    void (*open)(bool open);                  // screen shown / closed
+    void (*scan)(void);                       // -> altheon_ui_wifi_list
+    void (*join)(const char *ssid, const char *pass);   // pass NULL = saved password; -> altheon_ui_wifi_result
+    void (*share)(bool on);                   // Android shares its password; -> altheon_ui_wifi_qr
+    void (*setup_page)(void);                 // open the setup Wi-Fi (iPhone)
+} altheon_ui_wifi_cbs_t;
+void altheon_ui_wifi_set_cbs(const altheon_ui_wifi_cbs_t *cbs, const char *setup_ssid, const char *setup_pass);
+// Thread-safe:
+void altheon_ui_wifi_show(void);
+void altheon_ui_wifi_list(const altheon_ui_wifi_ap_t *aps, int count);   // -1 = search failed
+void altheon_ui_wifi_result(bool ok, bool bad_password, const char *ssid, const char *text);
+void altheon_ui_wifi_qr(const char *text);    // NULL = not available
+
 #ifdef __cplusplus
 }
 #endif

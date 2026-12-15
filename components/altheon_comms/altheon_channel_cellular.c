@@ -18,6 +18,7 @@ static void at(altheon_cellular_cfg_t *c, const char *cmd) {
 
 static bool cell_init(altheon_cellular_cfg_t *c) {
     if (c->_inited) return true;
+    if (c->tx_gpio < 0 || c->rx_gpio < 0) { ESP_LOGW(TAG, "no phone module wired: cannot call"); return false; }
     uart_config_t u = { .baud_rate = c->baud ? c->baud : 115200,
         .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE };

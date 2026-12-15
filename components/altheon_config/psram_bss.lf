@@ -1,0 +1,27 @@
+# Keep the panel's own tables in PSRAM: the fast internal RAM is needed by the
+# screen, Wi-Fi, Bluetooth and task stacks. Files that use atomic operations
+# (altheon_ui, altheon_avatar) must stay in internal RAM, so they are not here.
+[mapping:altheon_persona_psram]
+archive: libaltheon_persona.a
+entries:
+    * (extram_bss)
+
+[mapping:altheon_comms_psram]
+archive: libaltheon_comms.a
+entries:
+    * (extram_bss)
+
+[mapping:altheon_config_psram]
+archive: libaltheon_config.a
+entries:
+    * (extram_bss)
+
+[mapping:altheon_career_psram]
+archive: libaltheon_career.a
+entries:
+    * (extram_bss)
+
+[mapping:altheon_net_psram]
+archive: libaltheon_net.a
+entries:
+    * (extram_bss)

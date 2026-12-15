@@ -138,6 +138,7 @@ static void reader_task(void *arg) {
 esp_err_t altheon_bt_init(const altheon_bt_config_t *cfg) {
     if (!cfg) return ESP_ERR_INVALID_ARG;
     memset(&B,0,sizeof B); B.cfg=*cfg;
+    if (cfg->tx_gpio < 0 || cfg->rx_gpio < 0) { ESP_LOGI(TAG, "no Bluetooth audio module wired: off"); return ESP_ERR_NOT_SUPPORTED; }
     uart_config_t u = { .baud_rate=cfg->baud?cfg->baud:115200, .data_bits=UART_DATA_8_BITS,
         .parity=UART_PARITY_DISABLE, .stop_bits=UART_STOP_BITS_1, .flow_ctrl=UART_HW_FLOWCTRL_DISABLE };
     if (uart_driver_install(cfg->uart, 2048, 0, 0, NULL, 0)!=ESP_OK) return ESP_FAIL;

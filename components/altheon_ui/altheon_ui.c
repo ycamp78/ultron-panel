@@ -15,6 +15,7 @@
 #include "altheon_avatar.h"     // living avatars
 
 #define TAG "altheon_ui"
+void altheon_ui_wifi_tick(void);   // altheon_ui_wifi.c
 
 // --- command queue (producers on any task; applied on LVGL task) -------------
 typedef enum { CMD_STATUS, CMD_SKIN, CMD_NAME, CMD_MSG, CMD_EMERGENCY,
@@ -214,7 +215,7 @@ static void apply(const ui_cmd_t *c) {
         case CMD_MSG:       lv_label_set_text(s_msg_lbl, c->s); break;
         case CMD_EMERGENCY: apply_emergency(c->s, c->i); break;
         case CMD_PAIRING:   apply_pairing(c->s2, c->s); break;
-        case CMD_NET:       lv_label_set_text(s_net_lbl, c->s); break;
+        case CMD_NET:       lv_label_set_text_fmt(s_net_lbl, LV_SYMBOL_WIFI "  %s", c->s); break;
     }
 }
 
@@ -227,7 +228,8 @@ static void setup_cb(lv_event_t *e) { (void)e; if (s_setup_cb) s_setup_cb(s_setu
 
 // --- build -------------------------------------------------------------------
 // Runs inside the LVGL task (lock already held): apply queued UI commands.
-static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_avatar_tick(lv_tick_get()); }
+static void net_tap(lv_event_t *e) { (void)e; altheon_ui_wifi_show(); }
+static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_ui_wifi_tick(); altheon_avatar_tick(lv_tick_get()); }
 
 esp_err_t altheon_ui_init(void) {
     s_q = xQueueCreate(16, sizeof(ui_cmd_t));
@@ -312,7 +314,10 @@ esp_err_t altheon_ui_init(void) {
 
     // connectivity line (bottom)
     s_net_lbl = lv_label_create(s_main);
-    lv_label_set_text(s_net_lbl, "");
+    lv_label_set_text(s_net_lbl, LV_SYMBOL_WIFI "  Wi-Fi");
+    lv_obj_add_flag(s_net_lbl, LV_OBJ_FLAG_CLICKABLE);          // tap: choose a network
+    lv_obj_set_ext_click_area(s_net_lbl, 24);
+    lv_obj_add_event_cb(s_net_lbl, net_tap, LV_EVENT_CLICKED, NULL);
     lv_obj_align(s_net_lbl, LV_ALIGN_BOTTOM_MID, 0, -6);
     lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(0x6A7486), 0);
 

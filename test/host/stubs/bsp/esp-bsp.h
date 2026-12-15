@@ -20,3 +20,8 @@ esp_err_t bsp_audio_init(const i2s_std_config_t *i2s_config);
 esp_codec_dev_handle_t bsp_audio_codec_speaker_init(void);
 esp_codec_dev_handle_t bsp_audio_codec_microphone_init(void);
 esp_err_t bsp_audio_poweramp_enable(bool enable);
+
+#define BSP_POWER_AMP_IO 8
+typedef void *esp_io_expander_handle_t;
+esp_io_expander_handle_t bsp_io_expander_init(void);
+esp_err_t esp_io_expander_set_level(esp_io_expander_handle_t h, uint32_t pins, uint8_t level);

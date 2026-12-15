@@ -3,9 +3,9 @@
 #include "esp_event.h"
 typedef enum{WIFI_MODE_NULL,WIFI_MODE_STA,WIFI_MODE_AP,WIFI_MODE_APSTA} wifi_mode_t;
 typedef enum{WIFI_IF_STA,WIFI_IF_AP} wifi_interface_t;
-typedef enum{WIFI_AUTH_OPEN,WIFI_AUTH_WEP,WIFI_AUTH_WPA_PSK,WIFI_AUTH_WPA2_PSK,WIFI_AUTH_WPA_WPA2_PSK,WIFI_AUTH_WPA3_PSK} wifi_auth_mode_t;
+typedef enum{WIFI_AUTH_OPEN,WIFI_AUTH_WEP,WIFI_AUTH_WPA_PSK,WIFI_AUTH_WPA2_PSK,WIFI_AUTH_WPA_WPA2_PSK,WIFI_AUTH_WPA3_PSK,WIFI_AUTH_OWE,WIFI_AUTH_ENTERPRISE,WIFI_AUTH_WPA3_ENTERPRISE,WIFI_AUTH_WPA2_WPA3_ENTERPRISE,WIFI_AUTH_WPA3_ENT_192} wifi_auth_mode_t;
 typedef enum{WIFI_SCAN_TYPE_ACTIVE,WIFI_SCAN_TYPE_PASSIVE} wifi_scan_type_t;
-typedef struct{ uint8_t ssid[32]; uint8_t password[64]; struct{wifi_auth_mode_t authmode;} threshold; struct{bool capable,required;} pmf_cfg; int scan_method; } wifi_sta_config_t;
+typedef struct{ uint8_t ssid[32]; uint8_t password[64]; struct{wifi_auth_mode_t authmode;} threshold; struct{bool capable,required;} pmf_cfg; int scan_method; int sae_pwe_h2e; } wifi_sta_config_t;
 typedef struct{ uint8_t ssid[32]; uint8_t password[64]; uint8_t ssid_len; uint8_t channel; wifi_auth_mode_t authmode; uint8_t max_connection; } wifi_ap_config_t;
 typedef union{ wifi_ap_config_t ap; wifi_sta_config_t sta; } wifi_config_t;
 typedef struct{ int dummy; } wifi_init_config_t;
@@ -23,3 +23,5 @@ esp_err_t esp_wifi_scan_get_ap_records(uint16_t*,wifi_ap_record_t*); esp_err_t e
 esp_err_t esp_event_loop_create_default(void);
 esp_err_t esp_event_handler_instance_register(esp_event_base_t,int32_t,esp_event_handler_t,void*,void*);
 esp_err_t esp_event_handler_register(esp_event_base_t,int32_t,esp_event_handler_t,void*);
+#define WPA3_SAE_PWE_BOTH 2
+enum{WIFI_REASON_MIC_FAILURE=14,WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT=15,WIFI_REASON_NO_AP_FOUND=201,WIFI_REASON_AUTH_FAIL=202,WIFI_REASON_HANDSHAKE_TIMEOUT=204};

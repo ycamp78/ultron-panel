@@ -4,10 +4,14 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "esp_dpp.h"          // Wi-Fi Easy Connect: an Android phone shares its saved password
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -39,8 +43,24 @@ static struct {
     httpd_handle_t ap_httpd;
     TaskHandle_t relay_task;
     bool started;
+    QueueHandle_t jobs;      // slow Wi-Fi work, done in net_worker (never in the event task)
+    SemaphoreHandle_t scan_mx;
+    volatile bool hold;      // the Wi-Fi screen is open: no automatic reconnecting
+    volatile bool joining;   // a network chosen by the user is being tried
+    int  join_tries; int64_t join_started_us;
+    char join_ssid[33], join_pass[65];
+    altheon_net_join_cb_t join_cb; void *join_ctx;
+    altheon_net_scan_cb_t scan_cb; void *scan_ctx;
+    altheon_net_share_cb_t share_cb; void *share_ctx;
+    volatile bool sharing;
     int64_t last_beacon_us;  // esp_timer_get_time() of last beacon from phone
 } N;
+
+typedef enum { JOB_AUTOJOIN, JOB_RETRY, JOB_PROBE, JOB_SCAN, JOB_JOIN, JOB_RESUME, JOB_SHARE, JOB_SHARE_RETRY, JOB_SHARE_STOP } net_job_t;
+static void net_job(net_job_t j);
+static void post_job(net_job_t j) {
+    if (N.jobs) xQueueSend(N.jobs, &j, 0); else net_job(j);   // no worker (host tests): do it now
+}
 
 static void set_state(altheon_net_state_t s) {
     N.state = s;
@@ -100,11 +120,18 @@ esp_err_t altheon_net_add_network(const char *ssid, const char *pass) {
         size_t l=sizeof es; if (nvs_get_str(h,ks,es,&l)==ESP_OK && strcmp(es,ssid)==0){
             char kp[8]; snprintf(kp,sizeof kp,"p%d",i); nvs_set_str(h,kp,pass?pass:"");
             nvs_commit(h); nvs_close(h); return ESP_OK; } }
-    if (n>=MAX_NETS){ nvs_close(h); return ESP_ERR_NO_MEM; }
-    char ks[8],kp[8]; snprintf(ks,sizeof ks,"s%d",n); snprintf(kp,sizeof kp,"p%d",n);
+    int slot = n;
+    if (n>=MAX_NETS) {                       // full: the least important network makes room
+        slot = 0;
+        int low = net_get_priority(0);
+        for (int i=1;i<n;i++) { int p=net_get_priority(i); if (p<low) { low=p; slot=i; } }
+    }
+    char ks[8],kp[8]; snprintf(ks,sizeof ks,"s%d",slot); snprintf(kp,sizeof kp,"p%d",slot);
     nvs_set_str(h,ks,ssid); nvs_set_str(h,kp,pass?pass:"");
-    nvs_set_i32(h,"n",n+1); nvs_commit(h); nvs_close(h);
-    ESP_LOGI(TAG,"saved network '%s' (%d total)", ssid, n+1);
+    char kr[8]; snprintf(kr,sizeof kr,NVS_KEY_PRIO_FMT,slot); nvs_set_i32(h,kr,ALTHEON_NET_PRIO_KNOWN);
+    if (slot==n) n++;
+    nvs_set_i32(h,"n",n); nvs_commit(h); nvs_close(h);
+    ESP_LOGI(TAG,"saved network '%s' (%d total)", ssid, (int)n);
     return ESP_OK;
 }
 
@@ -122,29 +149,209 @@ static bool internet_reachable(void) {
 }
 
 // --- Wi-Fi events ------------------------------------------------------------
+// SSIDs may use all 32 bytes and keys all 64, so copy by length (no terminator needed).
+static void sta_config(const char *ssid, const char *pass) {
+    wifi_config_t wc = {0};
+    size_t sl = strlen(ssid), pl = pass ? strlen(pass) : 0;
+    if (sl > sizeof wc.sta.ssid) sl = sizeof wc.sta.ssid;
+    if (pl > sizeof wc.sta.password) pl = sizeof wc.sta.password;
+    memcpy(wc.sta.ssid, ssid, sl);
+    if (pl) memcpy(wc.sta.password, pass, pl);
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;                    // WPA2 and WPA3 routers
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+}
+
 static void try_connect(int index) {
     char ssid[33], pass[65];
     if (!net_get(index, ssid, sizeof ssid, pass, sizeof pass)) return;
-    wifi_config_t wc = {0};
-    strncpy((char*)wc.sta.ssid, ssid, sizeof wc.sta.ssid-1);
-    strncpy((char*)wc.sta.password, pass, sizeof wc.sta.password-1);
-    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    sta_config(ssid, pass);
     ESP_LOGI(TAG, "connecting to '%s' (prio=%d)", ssid, net_get_priority(index));
     // track the network we are ATTEMPTING (confirmed on GOT_IP)
-    strncpy(N.current_ssid, ssid, sizeof N.current_ssid - 1);
+    snprintf(N.current_ssid, sizeof N.current_ssid, "%s", ssid);
     N.current_priority = net_get_priority(index);
     set_state(ALTHEON_NET_CONNECTING);
     esp_wifi_connect();
 }
 
+// --- scan --------------------------------------------------------------------
+// Blocking (2-3 s): worker or web-server task only. One entry per network name
+// (the strongest access point), strongest first, hidden networks left out.
+static int scan_now(altheon_net_ap_t *out, int max) {
+    if (N.scan_mx) xSemaphoreTake(N.scan_mx, portMAX_DELAY);
+    int k = 0;
+    wifi_scan_config_t sc = { .show_hidden = false, .scan_type = WIFI_SCAN_TYPE_ACTIVE };
+    esp_err_t e = esp_wifi_scan_start(&sc, true);
+    uint16_t n = 40;
+    wifi_ap_record_t *rec = e == ESP_OK ? calloc(n, sizeof *rec) : NULL;
+    if (rec && esp_wifi_scan_get_ap_records(&n, rec) == ESP_OK) {
+        for (int i = 0; i < n; i++) {
+            const char *id = (const char *)rec[i].ssid;
+            if (!id[0]) continue;
+            int at = -1;
+            for (int j = 0; j < k; j++) if (!strcmp(out[j].ssid, id)) at = j;
+            if (at >= 0) { if (rec[i].rssi > out[at].rssi) out[at].rssi = rec[i].rssi; continue; }
+            if (k >= max) continue;
+            altheon_net_ap_t *a = &out[k++];
+            memset(a, 0, sizeof *a);
+            snprintf(a->ssid, sizeof a->ssid, "%s", id);
+            a->rssi = rec[i].rssi;
+            a->secure = rec[i].authmode != WIFI_AUTH_OPEN && rec[i].authmode != WIFI_AUTH_OWE;
+            a->supported = rec[i].authmode != WIFI_AUTH_ENTERPRISE && rec[i].authmode != WIFI_AUTH_WPA3_ENTERPRISE
+                        && rec[i].authmode != WIFI_AUTH_WPA2_WPA3_ENTERPRISE && rec[i].authmode != WIFI_AUTH_WPA3_ENT_192;
+            a->saved = net_find_by_ssid(id) >= 0;
+            a->current = N.ip[0] && !strcmp(N.current_ssid, id);
+        }
+        for (int i = 1; i < k; i++) {                          // insertion sort by signal
+            altheon_net_ap_t t = out[i]; int j = i - 1;
+            while (j >= 0 && out[j].rssi < t.rssi) { out[j+1] = out[j]; j--; }
+            out[j+1] = t;
+        }
+    } else ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(e));
+    free(rec);
+    if (e == ESP_OK && !rec) e = ESP_ERR_NO_MEM;
+    if (N.scan_mx) xSemaphoreGive(N.scan_mx);
+    return e == ESP_OK ? k : -1;
+}
+
+// Best saved network that is in range: highest priority, then strongest signal.
+static int pick_saved(const altheon_net_ap_t *ap, int n) {
+    int best = -1, bp = -1;
+    for (int i = 0; i < n; i++) {
+        if (!ap[i].saved) continue;
+        int idx = net_find_by_ssid(ap[i].ssid), p = net_get_priority(idx);
+        if (p > bp) { bp = p; best = idx; }                    // list is strongest first
+    }
+    return best;
+}
+
+static void join_done(altheon_net_join_result_t r) {
+    if (!N.joining) return;
+    N.joining = false;
+    if (r == ALTHEON_JOIN_OK) {
+        altheon_net_add_network(N.join_ssid, N.join_pass);     // saved only once it really works
+        int i = net_find_by_ssid(N.join_ssid);
+        if (i >= 0) { net_set_priority_index(i, ALTHEON_NET_PRIO_HOME); N.try_index = i; }   // chosen by hand: prefer it
+        N.current_priority = ALTHEON_NET_PRIO_HOME;
+    } else set_state(ALTHEON_NET_DOWN);
+    memset(N.join_pass, 0, sizeof N.join_pass);
+    if (N.join_cb) N.join_cb(r, N.join_ssid, N.join_ctx);
+}
+
+// --- Wi-Fi Easy Connect (phone shares its saved network) -----------------------
+static void dpp_event(esp_supp_dpp_event_t ev, void *data) {   // supplicant task: hand off quickly
+    if (ev == ESP_SUPP_DPP_URI_READY && data) {
+        if (N.sharing && N.share_cb) N.share_cb((const char *)data, N.share_ctx);
+    } else if (ev == ESP_SUPP_DPP_CFG_RECVD && data && N.sharing) {
+        const wifi_config_t *c = data;
+        memset(N.join_ssid, 0, sizeof N.join_ssid); memset(N.join_pass, 0, sizeof N.join_pass);
+        memcpy(N.join_ssid, c->sta.ssid, sizeof c->sta.ssid);
+        memcpy(N.join_pass, c->sta.password, sizeof c->sta.password);
+        post_job(JOB_SHARE_STOP); post_job(JOB_JOIN);
+    } else if (ev == ESP_SUPP_DPP_FAIL && N.sharing) post_job(JOB_SHARE_RETRY);   // keep listening
+}
+
+static void net_job(net_job_t j) {
+    switch (j) {
+    case JOB_AUTOJOIN: {
+        altheon_net_ap_t *ap = calloc(ALTHEON_NET_SCAN_MAX, sizeof *ap);
+        int n = ap ? scan_now(ap, ALTHEON_NET_SCAN_MAX) : -1, i = n > 0 ? pick_saved(ap, n) : -1;
+        free(ap);
+        if (N.hold || N.joining) break;
+        N.try_index = i >= 0 ? i : 0;
+        try_connect(N.try_index);
+    } break;
+    case JOB_RETRY: {
+        if (N.hold || N.joining) break;
+        int n = net_count(), next = (N.try_index+1) % (n>0?n:1);
+        if (next == 0 && n > 0) {
+            // Full rotation complete: try open hotspots as a last resort, in its own task.
+            ESP_LOGW(TAG, "all saved networks failed — trying free hotspots");
+            xTaskCreate(freespot_task, "freespot", 8192, NULL, 4, NULL);
+        }
+        N.try_index = next;
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        if (!N.hold && !N.joining) try_connect(N.try_index);   // round-robin through stored networks
+    } break;
+    case JOB_PROBE: {
+        bool ok = internet_reachable();
+        if (N.ip[0]) set_state(ok ? ALTHEON_NET_ONLINE : ALTHEON_NET_CAPTIVE);
+    } break;
+    case JOB_SCAN: {
+        altheon_net_ap_t *ap = calloc(ALTHEON_NET_SCAN_MAX, sizeof *ap);
+        if (!N.ip[0]) esp_wifi_disconnect();                   // a half-open connection blocks scanning
+        int n = ap ? scan_now(ap, ALTHEON_NET_SCAN_MAX) : -1;
+        if (N.scan_cb) N.scan_cb(ap, n, N.scan_ctx);
+        free(ap);
+    } break;
+    case JOB_JOIN:
+        N.joining = false;
+        esp_wifi_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(400));                        // let the old link's event pass first
+        N.ip[0] = '\0';
+        sta_config(N.join_ssid, N.join_pass);
+        snprintf(N.current_ssid, sizeof N.current_ssid, "%s", N.join_ssid);
+        N.join_tries = 0; N.join_started_us = esp_timer_get_time();
+        N.joining = true;
+        set_state(ALTHEON_NET_CONNECTING);
+        if (esp_wifi_connect() != ESP_OK) join_done(ALTHEON_JOIN_FAILED);
+        break;
+    case JOB_RESUME:
+        if (!N.hold && !N.joining && !N.ip[0] && net_count() > 0) net_job(JOB_AUTOJOIN);
+        break;
+    case JOB_SHARE:
+        if (!N.ip[0]) esp_wifi_disconnect();
+        if (esp_supp_dpp_init(dpp_event) != ESP_OK ||
+            esp_supp_dpp_bootstrap_gen("1,6,11", DPP_BOOTSTRAP_QR_CODE, NULL, NULL) != ESP_OK ||
+            esp_supp_dpp_start_listen() != ESP_OK) {
+            ESP_LOGW(TAG, "phone sharing could not start");
+            esp_supp_dpp_deinit(); N.sharing = false;
+            if (N.share_cb) N.share_cb(NULL, N.share_ctx);
+        }
+        break;
+    case JOB_SHARE_RETRY:
+        vTaskDelay(pdMS_TO_TICKS(300));
+        if (N.sharing) esp_supp_dpp_start_listen();
+        break;
+    case JOB_SHARE_STOP:
+        if (!N.sharing) break;
+        N.sharing = false;
+        esp_supp_dpp_stop_listen(); esp_supp_dpp_deinit();
+        break;
+    }
+}
+static void net_worker(void *arg) {
+    (void)arg; net_job_t j;
+    for (;;) {
+        if (xQueueReceive(N.jobs, &j, pdMS_TO_TICKS(1000)) == pdTRUE) net_job(j);
+        if (N.joining && esp_timer_get_time() - N.join_started_us > 25000000LL) {   // no answer, or no address from the router
+            join_done(ALTHEON_JOIN_FAILED); esp_wifi_disconnect();
+        }
+    }
+}
+
+// --- Wi-Fi events (event task: small stack, never block here) ------------------
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    (void)arg;(void)data;
+    (void)arg;
     if (base==WIFI_EVENT && id==WIFI_EVENT_STA_START) {
-        N.try_index=0; try_connect(0);
+        if (net_count() > 0) post_job(JOB_AUTOJOIN);
     } else if (base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *d = data;
         N.ip[0]='\0';
         N.current_ssid[0]='\0';
         N.current_priority = 0;
+        if (N.joining) {
+            int why = d ? d->reason : 0;
+            if (N.join_tries++ == 0) {                         // routers often drop the very first try
+                snprintf(N.current_ssid, sizeof N.current_ssid, "%s", N.join_ssid);
+                esp_wifi_connect(); return;
+            }
+            join_done(why == WIFI_REASON_NO_AP_FOUND ? ALTHEON_JOIN_NOT_FOUND :
+                      why == WIFI_REASON_AUTH_FAIL || why == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
+                      why == WIFI_REASON_HANDSHAKE_TIMEOUT || why == WIFI_REASON_MIC_FAILURE
+                      ? ALTHEON_JOIN_BAD_PASSWORD : ALTHEON_JOIN_FAILED);
+            return;
+        }
+        if (N.hold) return;                                    // the user is choosing a network
         int n = net_count();
         if (N.pending_switch >= 0 && N.pending_switch < n) {
             // Beacon-requested switch: go exactly where the phone is, no round-robin.
@@ -153,25 +360,38 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
             try_connect(N.try_index);
             return;
         }
-        int next = (N.try_index+1) % (n>0?n:1);
-        // When we have wrapped all saved networks and still offline, try free hotspot.
-        if (next == 0 && n > 0) {
-            // Full rotation complete — try open hotspots as a last resort.
-            // altheon_freespot_try() runs its own connect/wait loop;
-            // if it succeeds the GOT_IP event fires normally.
-            ESP_LOGW(TAG, "all saved networks failed — trying free hotspots");
-            // Run in a one-shot task so we don't block the event loop.
-            xTaskCreate(freespot_task, "freespot", 8192, NULL, 4, NULL);
-        }
-        N.try_index = next;
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        try_connect(N.try_index); // round-robin through stored networks
+        post_job(JOB_RETRY);
     } else if (base==IP_EVENT && id==IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e=(ip_event_got_ip_t*)data;
         snprintf(N.ip,sizeof N.ip, IPSTR, IP2STR(&e->ip_info.ip));
-        set_state(internet_reachable()?ALTHEON_NET_ONLINE:ALTHEON_NET_CAPTIVE);
+        join_done(ALTHEON_JOIN_OK);
+        post_job(JOB_PROBE);                                   // is there internet behind it?
     }
 }
+
+// --- choosing a network (panel screen, setup page) -----------------------------
+void altheon_net_hold(bool on) { N.hold = on; if (!on) post_job(JOB_RESUME); }
+void altheon_net_scan(altheon_net_scan_cb_t cb, void *ctx) { N.scan_cb = cb; N.scan_ctx = ctx; post_job(JOB_SCAN); }
+esp_err_t altheon_net_join(const char *ssid, const char *pass, altheon_net_join_cb_t cb, void *ctx) {
+    if (!ssid || !ssid[0] || strlen(ssid) > 32 || (pass && strlen(pass) > 64)) return ESP_ERR_INVALID_ARG;
+    if (N.joining) return ESP_ERR_INVALID_STATE;
+    char s[33], p[65] = "";
+    if (!pass) {                                               // a network saved earlier
+        int i = net_find_by_ssid(ssid);
+        if (i < 0 || !net_get(i, s, sizeof s, p, sizeof p)) return ESP_ERR_NOT_FOUND;
+    }
+    snprintf(N.join_ssid, sizeof N.join_ssid, "%s", ssid);
+    snprintf(N.join_pass, sizeof N.join_pass, "%s", pass ? pass : p);
+    N.join_cb = cb; N.join_ctx = ctx;
+    post_job(JOB_JOIN);
+    return ESP_OK;
+}
+void altheon_net_share_start(altheon_net_share_cb_t cb, altheon_net_join_cb_t done, void *ctx) {
+    if (N.sharing) return;
+    N.share_cb = cb; N.share_ctx = ctx; N.join_cb = done; N.join_ctx = ctx;
+    N.sharing = true; post_job(JOB_SHARE);
+}
+void altheon_net_share_stop(void) { if (N.sharing) post_job(JOB_SHARE_STOP); }
 
 // --- relay long-poll (outbound; reachable behind NAT) ------------------------
 int altheon_net_relay_post(const char *path, const char *json) {
@@ -300,8 +520,13 @@ static const char *FORM =
   "small{color:#8c94a0}</style><main><h1>Altheon setup</h1>"
   "<small>Fields left empty keep their current value. Keys are stored only on this panel.</small>"
   "<form method=POST action=/save>"
-  "<h2>Wi-Fi</h2><label>Network name</label><input name=ssid autocomplete=off>"
-  "<label>Password</label><input name=pass type=password>"
+  "<h2>Wi-Fi</h2><label>Networks found</label><select id=nets><option value=''>Searching...</option></select>"
+  "<label>Network name</label><input name=ssid id=ssid autocomplete=off autocapitalize=none>"
+  "<label>Password</label><input name=pass id=pw type=password autocomplete=off><label><input type=checkbox style='width:auto' onclick=\"pw.type=this.checked?'text':'password'\"> Show password</label>"
+  "<small>iPhone: Settings, Wi-Fi, tap the (i) next to your network, tap Password to copy it, then paste it here.</small>"
+  "<script>(function(){var n=document.getElementById('nets'),s=document.getElementById('ssid');n.onchange=function(){if(n.value)s.value=n.value};"
+  "fetch('/scan').then(function(r){return r.json()}).then(function(l){n.innerHTML='';n.add(new Option(l.length?'Choose your network':'None found, type the name below',''));"
+  "l.forEach(function(a){n.add(new Option(a.s+(a.k?'':' (open)'),a.s))})}).catch(function(){n.innerHTML='';n.add(new Option('Type the name below',''))})})()</script>"
   "<h2>AI service</h2><label>OpenAI API key (or compatible)</label><input name=openai_key type=password placeholder='sk-...'>"
   "<label>API base URL (optional)</label><input name=ai_base placeholder='https://api.openai.com/v1'>"
   "<h2>Relay (remote control, circle, jobs)</h2><label>Relay URL</label><input name=relay_url placeholder='https://relay.example.com'>"
@@ -390,6 +615,38 @@ static const char *FORM =
 
 static esp_err_t h_root(httpd_req_t *r){ httpd_resp_send(r,FORM,HTTPD_RESP_USE_STRLEN); return ESP_OK; }
 
+// JSON string contents: escape what JSON requires (names come from strangers' routers).
+static size_t json_str(char *o, size_t n, const char *s) {
+    size_t k = 0;
+    for (; *s && k + 7 < n; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { o[k++] = '\\'; o[k++] = (char)c; }
+        else if (c < 0x20) k += (size_t)snprintf(o + k, n - k, "\\u%04x", c);
+        else o[k++] = (char)c;
+    }
+    o[k] = 0; return k;
+}
+static esp_err_t h_scan(httpd_req_t *r) {
+    altheon_net_ap_t *ap = calloc(ALTHEON_NET_SCAN_MAX, sizeof *ap);
+    size_t cap = 32 + ALTHEON_NET_SCAN_MAX * 230, k = 0;
+    char *js = malloc(cap);
+    if (js) {
+        int n = ap ? scan_now(ap, ALTHEON_NET_SCAN_MAX) : 0;
+        js[k++] = '[';
+        for (int i = 0; i < n; i++) {
+            if (!ap[i].supported) continue;
+            k += (size_t)snprintf(js + k, cap - k, "%s{\"s\":\"", k > 1 ? "," : "");
+            k += json_str(js + k, 200, ap[i].ssid);
+            k += (size_t)snprintf(js + k, cap - k, "\",\"k\":%d}", ap[i].secure);
+        }
+        js[k++] = ']'; js[k] = 0;
+        httpd_resp_set_type(r, "application/json");
+        httpd_resp_send(r, js, HTTPD_RESP_USE_STRLEN);
+    } else httpd_resp_send(r, "[]", HTTPD_RESP_USE_STRLEN);
+    free(js); free(ap);
+    return ESP_OK;
+}
+
 static void urldecode(char *s){ char *o=s; for(char *p=s;*p;p++){
     if(*p=='+')*o++=' '; else if(*p=='%'&&p[1]&&p[2]){int v; sscanf(p+1,"%2x",&v);*o++=v;p+=2;} else *o++=*p; } *o=0; }
 
@@ -403,7 +660,7 @@ static esp_err_t h_save(httpd_req_t *r){
         got += (size_t)n;
     }
     buf[got] = 0;
-    char ssid[64]="",pass[64]="";
+    char ssid[100]="",pass[200]="";          // urlencoded: up to 3 characters each
     char *s=strstr(buf,"ssid="); char *p=strstr(buf,"pass=");
     if (s && (s==buf || s[-1]=='&')) { s+=5; char *e=strchr(s,'&'); size_t l=e?(size_t)(e-s):strlen(s); if(l<sizeof ssid){memcpy(ssid,s,l);ssid[l]=0;} }
     if (p && (p==buf || p[-1]=='&')) { p+=5; char *e=strchr(p,'&'); size_t l=e?(size_t)(e-p):strlen(p); if(l<sizeof pass){memcpy(pass,p,l);pass[l]=0;} }
@@ -412,13 +669,17 @@ static esp_err_t h_save(httpd_req_t *r){
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_send(r,"<meta name=viewport content='width=device-width'><body style='font:18px system-ui;padding:24px'>"
                       "Saved. Altheon is restarting and will connect to your Wi-Fi.</body>",HTTPD_RESP_USE_STRLEN);
-    if(ssid[0]) altheon_net_add_network(ssid,pass);
+    if(ssid[0] && strlen(ssid)<=32 && strlen(pass)<=64) {
+        altheon_net_add_network(ssid,pass);
+        altheon_net_set_priority(ssid, ALTHEON_NET_PRIO_HOME);       // chosen by hand: prefer it
+    }
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();                                                   // come back up with the new settings
     return ESP_OK;
 }
 
 esp_err_t altheon_net_start_provisioning(void) {
+    if (N.ap_httpd) return ESP_OK;                                   // already open
     wifi_config_t ap = {0};
     strncpy((char*)ap.ap.ssid, N.cfg.ap_ssid?N.cfg.ap_ssid:"Altheon-Setup", sizeof ap.ap.ssid-1);
     if (N.cfg.ap_pass && strlen(N.cfg.ap_pass)>=8){
@@ -430,11 +691,14 @@ esp_err_t altheon_net_start_provisioning(void) {
     esp_wifi_set_config(WIFI_IF_AP,&ap);
 
     httpd_config_t hc = HTTPD_DEFAULT_CONFIG();
+    hc.stack_size = 6144;
     if (httpd_start(&N.ap_httpd,&hc)==ESP_OK){
         httpd_uri_t root={.uri="/",.method=HTTP_GET,.handler=h_root};
         httpd_uri_t save={.uri="/save",.method=HTTP_POST,.handler=h_save};
         httpd_register_uri_handler(N.ap_httpd,&root);
         httpd_register_uri_handler(N.ap_httpd,&save);
+        httpd_uri_t scan={.uri="/scan",.method=HTTP_GET,.handler=h_scan};
+        httpd_register_uri_handler(N.ap_httpd,&scan);
     }
     ESP_LOGW(TAG,"provisioning AP '%s' up — join it and open http://192.168.4.1",
              N.cfg.ap_ssid?N.cfg.ap_ssid:"Altheon-Setup");
@@ -446,10 +710,14 @@ esp_err_t altheon_net_init(const altheon_net_config_t *cfg) {
     if (!cfg) return ESP_ERR_INVALID_ARG;
     memset(&N,0,sizeof N); N.cfg=*cfg; N.pending_switch = -1;
     if (nvs_flash_init()==ESP_ERR_NVS_NO_FREE_PAGES){ nvs_flash_erase(); nvs_flash_init(); }
+    N.scan_mx = xSemaphoreCreateMutex();
+    N.jobs = xQueueCreate(12, sizeof(net_job_t));
+    if (N.jobs && xTaskCreate(net_worker, "altheon_net", 6144, NULL, 5, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     esp_netif_init(); esp_event_loop_create_default();
     esp_netif_create_default_wifi_sta(); esp_netif_create_default_wifi_ap();
     wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
-    esp_wifi_init(&ic);
+    esp_err_t we = esp_wifi_init(&ic);
+    if (we != ESP_OK) { ESP_LOGE(TAG, "Wi-Fi could not start: %s", esp_err_to_name(we)); return we; }
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL, NULL);
     ESP_LOGI(TAG,"init ok (relay=%s)", cfg->relay_url?cfg->relay_url:"none");
@@ -459,6 +727,8 @@ esp_err_t altheon_net_init(const altheon_net_config_t *cfg) {
 esp_err_t altheon_net_start(void) {
     if (N.started) return ESP_OK;
     N.started = true;
+    // Started in both cases: the link may come up later from the Wi-Fi screen.
+    if (N.cfg.relay_url) xTaskCreate(relay_task,"altheon_relay",6144,NULL,5,&N.relay_task);
     if (net_count()==0) {
         ESP_LOGW(TAG,"no stored networks — starting provisioning");
         esp_wifi_set_mode(WIFI_MODE_APSTA); esp_wifi_start();
@@ -466,9 +736,9 @@ esp_err_t altheon_net_start(void) {
     }
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_start(); // triggers STA_START -> connect
-    xTaskCreate(relay_task,"altheon_relay",6144,NULL,5,&N.relay_task);
     return ESP_OK;
 }
 
 altheon_net_state_t altheon_net_state(void){ return N.state; }
+bool altheon_net_has_saved(void){ return net_count()>0; }
 bool altheon_net_is_online(void){ return N.state==ALTHEON_NET_ONLINE; }

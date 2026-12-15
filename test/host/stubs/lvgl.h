@@ -54,3 +54,19 @@ void lv_obj_set_flex_flow(lv_obj_t*, int); void lv_obj_set_style_pad_column(lv_o
 void lv_obj_set_scroll_dir(lv_obj_t*, int); void lv_obj_set_scrollbar_mode(lv_obj_t*, int);
 void lv_obj_clean(lv_obj_t*); void lv_obj_move_background(lv_obj_t*); void lv_obj_move_foreground(lv_obj_t*);
 void lv_obj_set_style_bg_img_src(lv_obj_t*, const void*, int); lv_obj_t *lv_obj_get_screen(const lv_obj_t*);
+
+// Wi-Fi screen (altheon_ui_wifi.c)
+typedef int lv_event_code_t; typedef int lv_res_t;
+#define LV_RES_OK 1
+#define LV_EVENT_READY 34
+#define LV_PART_ITEMS 0x050000
+#define LV_STATE_CHECKED 1
+#define LV_STATE_PRESSED 32
+#define LV_SYMBOL_EYE_CLOSE "\xEF\x81\xB0"
+lv_color_t lv_color_black(void); lv_color_t lv_color_white(void);
+lv_res_t lv_qrcode_update(lv_obj_t *qr, const void *data, uint32_t len);
+#define LV_FLEX_FLOW_COLUMN 1
+#define LV_DIR_VER 12
+#define LV_SYMBOL_REFRESH "\xEF\x80\xA1"
+#define LV_SYMBOL_LEFT "\xEF\x81\x93"
+#define LV_SYMBOL_OK "\xEF\x80\x8C"

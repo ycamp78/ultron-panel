@@ -4,10 +4,34 @@
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"          // waveshare/esp32_s3_touch_lcd_4b
 #include "esp_codec_dev.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #define TAG "altheon_bsp"
 
 static esp_codec_dev_handle_t s_spk, s_mic;
+
+// The speaker amplifier is on only while there is something to play: left on, it
+// amplifies power-supply and Wi-Fi noise, and a stuck program keeps buzzing.
+#define AMP_IDLE_US 1500000
+static SemaphoreHandle_t s_amp_mx; static bool s_amp_on; static int64_t s_last_play;
+static void amp_set(bool on) {                        // s_amp_mx held
+    if (on == s_amp_on) return;
+    // Not bsp_audio_poweramp_enable(): that restarts the panel if one I2C message fails.
+    if (esp_io_expander_set_level(bsp_io_expander_init(), BSP_POWER_AMP_IO, on) == ESP_OK) s_amp_on = on;
+    if (on) vTaskDelay(pdMS_TO_TICKS(20));            // amplifier start-up
+}
+static void amp_task(void *arg) {
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        xSemaphoreTake(s_amp_mx, portMAX_DELAY);
+        if (s_amp_on && esp_timer_get_time() - s_last_play > AMP_IDLE_US) amp_set(false);
+        xSemaphoreGive(s_amp_mx);
+    }
+}
 
 static esp_err_t audio_setup(void) {
     // One duplex I2S bus for ES8311 (out) and ES7210 (in), Waveshare's pins.
@@ -21,6 +45,10 @@ static esp_err_t audio_setup(void) {
     esp_err_t e = bsp_audio_init(&std);
     if (e != ESP_OK) { ESP_LOGE(TAG, "I2S init failed: %s", esp_err_to_name(e)); return e; }
 
+    esp_io_expander_set_level(bsp_io_expander_init(), BSP_POWER_AMP_IO, 0);   // the BSP just switched it on: stay silent
+    s_amp_mx = xSemaphoreCreateMutex();
+    if (!s_amp_mx) return ESP_ERR_NO_MEM;
+
     s_spk = bsp_audio_codec_speaker_init();
     s_mic = bsp_audio_codec_microphone_init();
     if (!s_spk || !s_mic) { ESP_LOGE(TAG, "codec init failed (spk=%p mic=%p)", s_spk, s_mic); return ESP_FAIL; }
@@ -33,7 +61,7 @@ static esp_err_t audio_setup(void) {
     }
     esp_codec_dev_set_out_vol(s_spk, 70);
     esp_codec_dev_set_in_gain(s_mic, 30.0f);          // dB; tune on the bench if too quiet/loud
-    bsp_audio_poweramp_enable(true);                  // speaker amp on TCA9554 EXIO3
+    xTaskCreate(amp_task, "amp", 3072, NULL, 2, NULL);   // speaker amp: TCA9554 EXIO3
     ESP_LOGI(TAG, "audio ready: ES8311 + ES7210 @ %d Hz", ALTHEON_BSP_AUDIO_SR);
     return ESP_OK;
 }
@@ -71,6 +99,10 @@ int altheon_bsp_mic_read(void *buf, size_t bytes) {
     return esp_codec_dev_read(s_mic, buf, (int)bytes) == ESP_CODEC_DEV_OK ? (int)bytes : -1;
 }
 int altheon_bsp_spk_write(const void *buf, size_t bytes) {
-    if (!s_spk) return -1;
+    if (!s_spk || !s_amp_mx) return -1;
+    xSemaphoreTake(s_amp_mx, portMAX_DELAY);
+    s_last_play = esp_timer_get_time();
+    amp_set(true);
+    xSemaphoreGive(s_amp_mx);
     return esp_codec_dev_write(s_spk, (void *)buf, (int)bytes) == ESP_CODEC_DEV_OK ? (int)bytes : -1;
 }

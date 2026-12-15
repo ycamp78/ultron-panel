@@ -58,6 +58,7 @@
 #include "altheon_region.h"
 #include "altheon_config.h"
 #include "nvs_flash.h"
+#include "esp_system.h"
 
 #define TAG "altheon_main"
 
@@ -244,6 +245,34 @@ static void open_setup(void *ctx){
              altheon_config_get("setup_pass", "altheon1234"));
     altheon_ui_show_message(m);
 }
+// ---- Wi-Fi screen (tap the connection line at the bottom) --------------------
+static void wifi_found(const altheon_net_ap_t *a, int n, void *ctx) {
+    (void)ctx;
+    altheon_ui_wifi_ap_t *u = n > 0 ? calloc(n, sizeof *u) : NULL;
+    if (n > 0 && !u) n = -1;
+    for (int i = 0; i < n; i++) {
+        snprintf(u[i].ssid, sizeof u[i].ssid, "%s", a[i].ssid); u[i].rssi = a[i].rssi;
+        u[i].secure = a[i].secure; u[i].supported = a[i].supported; u[i].saved = a[i].saved; u[i].current = a[i].current;
+    }
+    altheon_ui_wifi_list(u, n);
+    free(u);
+}
+static void wifi_joined(altheon_net_join_result_t r, const char *ssid, void *ctx) {
+    (void)ctx;
+    altheon_ui_wifi_result(r == ALTHEON_JOIN_OK, r == ALTHEON_JOIN_BAD_PASSWORD, ssid,
+        r == ALTHEON_JOIN_OK ? "Connected" : r == ALTHEON_JOIN_BAD_PASSWORD ? "Wrong password. Try again." :
+        r == ALTHEON_JOIN_NOT_FOUND ? "Network not found. Is it 2.4 GHz?" : "Could not connect. Try again.");
+}
+static void wifi_qr(const char *text, void *ctx) { (void)ctx; altheon_ui_wifi_qr(text); }
+static void wifi_ui_open(bool open) { if (!open) altheon_net_share_stop(); altheon_net_hold(open); }
+static void wifi_ui_scan(void) { altheon_net_scan(wifi_found, NULL); }
+static void wifi_ui_join(const char *ssid, const char *pass) {
+    if (altheon_net_join(ssid, pass, wifi_joined, NULL) != ESP_OK)
+        altheon_ui_wifi_result(false, false, ssid, "Could not connect. Try again.");
+}
+static void wifi_ui_share(bool on) { if (on) altheon_net_share_start(wifi_qr, wifi_joined, NULL); else altheon_net_share_stop(); }
+static void wifi_ui_page(void) { altheon_net_start_provisioning(); }
+
 // "Volume up" / "volume 80" / "quieter"
 static int s_volume = 70;
 static int tool_set_volume(const char *args,char *out,size_t n,void *u){
@@ -382,7 +411,7 @@ static void heat_follow_people(altheon_home_item_t *it, int n) {
     }
 }
 static void home_publish(void) {
-    altheon_home_item_t all[ALTHEON_HOME_MAX]; int n = 0;
+    EXT_RAM_BSS_ATTR static altheon_home_item_t all[ALTHEON_HOME_MAX]; int n = 0;   // home_task only
     xSemaphoreTake(s_home_mx, portMAX_DELAY);
     for (int i = 0; i < s_home_n && n < ALTHEON_HOME_MAX - 1; i++) all[n++] = s_home[i];
     xSemaphoreGive(s_home_mx);
@@ -397,7 +426,8 @@ static void home_task(void *arg) {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(8000));
     for (;;) {
-        altheon_home_item_t got[ALTHEON_HOME_MAX]; int n = 0;
+        EXT_RAM_BSS_ATTR static altheon_home_item_t got[ALTHEON_HOME_MAX]; int n = 0;
+        memset(got, 0, sizeof got);
         if (s_ha.token && s_ha.token[0] && altheon_home_refresh(s_ha.base_url, s_ha.token, got, ALTHEON_HOME_MAX, &n) == ESP_OK) {
             heat_follow_people(got, n);
             xSemaphoreTake(s_home_mx, portMAX_DELAY); memcpy(s_home, got, sizeof got); s_home_n = n; xSemaphoreGive(s_home_mx);
@@ -1688,7 +1718,10 @@ static int tool_check_password(const char *args,char *out,size_t n,void *u){
 // ---- static configs (must outlive init) -------------------------------------
 static caregiver_cfg_t s_caregiver = { .alert_url="https://your-backend/alert",
     .ack_url="https://your-backend/ack", .ack_wait_s=30 };
-static cellular_cfg_t s_cell = { .uart=1,.tx_gpio=17,.rx_gpio=18,.baud=115200,
+// Every free-looking GPIO on this board belongs to the screen, sound or touch
+// (17 = picture enable, 18/21/38/39 = picture data). Optional phone and Bluetooth
+// modules are therefore off (-1) and must never be given one of those pins.
+static cellular_cfg_t s_cell = { .uart=1,.tx_gpio=-1,.rx_gpio=-1,.baud=115200,
     .test_mode=true,.test_number="",   // set test_mode=false only after testing with your own phone
     .speak_to_call=my_tts_to_call };   // location_text/owner_name filled from settings at boot
 static altheon_webhook_cfg_t s_phone = { .post_url="https://your-bridge/send",
@@ -1697,7 +1730,7 @@ static altheon_webhook_cfg_t s_wa_bridge = { .post_url="https://your-bridge/send
     .token="SECRET",.channel_tag="whatsapp" };
 static altheon_webhook_cfg_t s_ig_bridge = { .post_url="https://your-bridge/send",
     .token="SECRET",.channel_tag="instagram" };
-static altheon_cellular_cfg_t s_dialer = { .uart=2,.tx_gpio=21,.rx_gpio=22,.baud=115200 };
+static altheon_cellular_cfg_t s_dialer = { .uart=2,.tx_gpio=-1,.rx_gpio=-1,.baud=115200 };
 static altheon_server_detector_cfg_t s_vision = {
     .events_url="http://192.168.1.10:8099/events",
     .enroll_url="http://192.168.1.10:8099/enroll", .token="change-me" };
@@ -1733,6 +1766,15 @@ void app_main(void) {
     altheon_ui_init();
     altheon_ui_set_talk_cb(on_tap_to_talk, NULL);
     altheon_ui_set_setup_cb(open_setup, NULL);
+    static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
+                                               .share=wifi_ui_share, .setup_page=wifi_ui_page };
+    altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));
+    esp_reset_reason_t why = esp_reset_reason();
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
+        char rm[80]; snprintf(rm, sizeof rm, why == ESP_RST_BROWNOUT ? "Restarted: not enough power. Try another charger or cable."
+                                                                  : "Restarted after a fault (code %d).", (int)why);
+        ESP_LOGE(TAG, "%s", rm); altheon_ui_show_message(rm);
+    }
 
     // Audio: mic -> STT -> agent, and TTS -> speaker. (Codec bring-up is BSP.)
     altheon_audio_config_t au = {
@@ -1756,8 +1798,9 @@ void app_main(void) {
     netc.device_id = altheon_config_get("device_id", "altheon-01");
     netc.token     = dev_token;
     netc.ap_pass   = altheon_config_get("setup_pass", "altheon1234");
-    altheon_net_init(&netc);
+    if (altheon_net_init(&netc) != ESP_OK) altheon_ui_show_message("Wi-Fi could not start. Unplug the panel and plug it in again.");
     altheon_net_start();                 // no saved Wi-Fi yet -> opens the setup Wi-Fi itself
+    if (!altheon_net_has_saved()) altheon_ui_wifi_show();     // nothing saved: show the networks around
     if (!altheon_config_ready()) {
         // First boot: no AI key yet. Keep the setup page open alongside Wi-Fi.
         altheon_net_start_provisioning();
@@ -1768,11 +1811,11 @@ void app_main(void) {
         ESP_LOGW(TAG, "%s", m);
     }
     // Phone pairing code: fetch a fresh one from the relay's /admin/pairing-code.
-    if (netc.relay_url) altheon_ui_show_pairing(netc.relay_url, "----");
+    // (Not shown until there is a real code: the overlay covers the whole screen.)
 
     // Bluetooth audio out (headphones / speaker / car) via an external A2DP
     // transmitter module — the S3 has no Classic BT of its own.
-    static altheon_bt_config_t bt = { .uart=1,.tx_gpio=38,.rx_gpio=39,.baud=115200,
+    static altheon_bt_config_t bt = { .uart=1,.tx_gpio=-1,.rx_gpio=-1,.baud=115200,
         .auto_reconnect=true, .on_state=on_bt_state, .on_device_found=on_bt_found };
     altheon_bt_init(&bt);
 

@@ -35,6 +35,7 @@ static void at(cellular_cfg_t *c, const char *cmd) {
 
 static bool cell_init(cellular_cfg_t *c) {
     if (c->_inited) return true;
+    if (c->tx_gpio < 0 || c->rx_gpio < 0) { ESP_LOGW(TAG, "no phone module wired: cannot call"); return false; }
     uart_config_t u = {
         .baud_rate = c->baud ? c->baud : 115200,
         .data_bits = UART_DATA_8_BITS,

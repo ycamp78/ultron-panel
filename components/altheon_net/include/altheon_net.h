@@ -63,6 +63,7 @@ esp_err_t altheon_net_start_provisioning(void);
 
 altheon_net_state_t altheon_net_state(void);
 bool altheon_net_is_online(void);
+bool altheon_net_has_saved(void);          // at least one Wi-Fi network is stored
 
 // Post an event/result up to the relay (outbound). Returns 0 on success.
 int altheon_net_relay_post(const char *path, const char *json);
@@ -120,6 +121,31 @@ const char *altheon_net_current_ssid(void);
 //
 // Returns true if internet becomes reachable.
 bool altheon_freespot_try(void);
+
+// ── Choosing a network (Wi-Fi screen on the panel) ──────────────────────────
+#define ALTHEON_NET_SCAN_MAX 24
+typedef struct {
+    char ssid[33];
+    int  rssi;                // dBm
+    bool secure;              // needs a password
+    bool supported;           // false: company networks with a user name
+    bool saved;               // password already stored on the panel
+    bool current;             // connected to it now
+} altheon_net_ap_t;
+typedef enum { ALTHEON_JOIN_OK, ALTHEON_JOIN_BAD_PASSWORD, ALTHEON_JOIN_NOT_FOUND, ALTHEON_JOIN_FAILED } altheon_net_join_result_t;
+typedef void (*altheon_net_scan_cb_t)(const altheon_net_ap_t *aps, int count, void *ctx);   // count -1 = scan failed
+typedef void (*altheon_net_join_cb_t)(altheon_net_join_result_t r, const char *ssid, void *ctx);
+typedef void (*altheon_net_share_cb_t)(const char *qr_text, void *ctx);                     // NULL = could not start
+// All return at once; callbacks arrive on another task.
+void      altheon_net_hold(bool on);      // true while the user is choosing: no automatic reconnecting
+void      altheon_net_scan(altheon_net_scan_cb_t cb, void *ctx);
+// pass NULL = use the password already saved on the panel. A new network is
+// saved only after it has connected.
+esp_err_t altheon_net_join(const char *ssid, const char *pass, altheon_net_join_cb_t cb, void *ctx);
+// Wi-Fi Easy Connect: show qr_text as a QR code; an Android phone scans it and
+// sends the password it has saved. Needs no typing.
+void      altheon_net_share_start(altheon_net_share_cb_t qr, altheon_net_join_cb_t done, void *ctx);
+void      altheon_net_share_stop(void);
 
 // Enable / disable the free-hotspot fallback.
 void altheon_freespot_set_enabled(bool enabled);
