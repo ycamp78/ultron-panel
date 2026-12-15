@@ -40,6 +40,7 @@ func toolList() []obj {
 		fn("look_through_camera", "Take one picture with the webcam, only when the user asks you to look at something.", nil, nil),
 	}
 	t = append(t, addonTools()...)
+	t = append(t, musicTools()...)
 	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
@@ -56,6 +57,9 @@ func num(a map[string]any, k string) float64 { f, _ := a[k].(float64); return f 
 func runTool(name string, a map[string]any) string {
 	ctl := current().Control
 	if r, ok := runAddonTool(name, a); ok {
+		return r
+	}
+	if r, ok := runMusicTool(name, a); ok {
 		return r
 	}
 	switch name {

@@ -48,6 +48,10 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
+ <h3>Music</h3>
+ <label for="spId">Spotify Client ID <span id="spOn"></span></label><div class="row"><input id="spId" autocomplete="off" placeholder="paste your Client ID"><button id="spBtn" type="button">Connect Spotify</button></div><small id="spMsg"></small>
+ <details><summary>How to connect Spotify (needs Spotify Premium)</summary><small>1. Open developer.spotify.com/dashboard and sign in. Choose Create app.<br>2. Any name. As Redirect URI type exactly: <b>http://127.0.0.1:47615/spotify/callback</b><br>3. Tick "Web API", save, open Settings and copy the Client ID here.<br>4. Press Connect Spotify, sign in on Spotify's own page and press Agree. Altheon never sees your password.<br>Spotify's rules: the app's owner must have Premium, up to 5 people can use it, and playing needs the Spotify app open on a computer or phone.</small></details>
+ <small>Apple Music, iTunes and iCloud can't be connected: Apple only allows paid developers. "Play ... on Apple Music" opens its search page in your browser, where you are already signed in, and you press play. Without a connection, Spotify works the same way.</small>
  <h3>Weather sources</h3><div id="wx"></div><small>Altheon asks the first one; if it does not answer, the next. OpenWeatherMap and WeatherAPI need a free key from their websites.</small>
  <h3>Shopping</h3><label for="country">Shops for which country (it, uk, de, fr, es, com)</label><input id="country" maxlength="3" style="max-width:120px"><small>"Find a phone case on Amazon" opens the store's search. You press Buy yourself: Altheon never buys or orders for you.</small>
  <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
@@ -262,7 +266,7 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -296,6 +300,11 @@ async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.
 $("scan").onclick=scan;$("router").onclick=async()=>{try{dmsg(await call("/api/popup",{router:"1"}))}catch(e){dmsg(e.message)}};
 $("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
 
+// ---- music ---------------------------------------------------------------------------------------
+function drawSpot(){$("spId").value=S.spotifyId||"";$("spOn").textContent=S.spotifyOn?"(connected)":"";$("spBtn").textContent=S.spotifyOn?"Disconnect":"Connect Spotify";$("spId").disabled=!!S.spotifyOn}
+$("spBtn").onclick=async()=>{try{if(S.spotifyOn){await call("/api/spotify",{off:true});await load();drawSpot();$("spMsg").textContent="Disconnected.";return}
+ await call("/api/spotify",{clientId:$("spId").value});$("spMsg").textContent="Spotify's page is open in your browser. Sign in and press Agree, then come back here."}catch(e){$("spMsg").textContent=e.message}};
+
 // ---- weather sources ---------------------------------------------------------------------------
 function drawWx(){const L=S.weather||[];$("wx").replaceChildren(...L.map((w,i)=>{const d=el("div","dv"),r=el("div","row");const c=document.createElement("input");c.type="checkbox";c.checked=w.on;c.setAttribute("aria-label",w.name+" on");c.style.cssText="flex:none;width:18px;height:18px";c.onchange=()=>wxSave(L.map((x,j)=>j==i?{...x,on:c.checked}:x));
  r.append(c,el("b",0,w.name),btn("Up",()=>{if(i>0){const m=[...L];[m[i-1],m[i]]=[m[i],m[i-1]];wxSave(m)}}),btn("Down",()=>{if(i<L.length-1){const m=[...L];[m[i+1],m[i]]=[m[i],m[i+1]];wxSave(m)}}));d.append(r);
@@ -323,6 +332,7 @@ let due=[];async function remind(){if(!due.length||busy&&mode!="idle")return;con
 setInterval(remind,1000);
 ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.push(data);
  else if(kind=="addon")askAddon(data);
+ else if(kind=="spotify"){load().then(()=>{drawSpot();$("spMsg").textContent="Spotify is connected."})}
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
 load().then(()=>{status("idle");if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);

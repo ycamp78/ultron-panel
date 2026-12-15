@@ -166,6 +166,8 @@ func main() {
 	m.HandleFunc("/api/cam/frame", guard(hCamFrame))
 	m.HandleFunc("/api/cam/stream", guard(hCamStream))
 	m.HandleFunc("/view/camera", guard(hCamPage))
+	m.HandleFunc("/api/spotify", guard(hSpotConnect))
+	m.HandleFunc("/spotify/callback", hSpotCallback)
 	m.HandleFunc("/api/addons", guard(hAddons))
 	m.HandleFunc("/api/addon/decide", guard(hAddonDecide))
 	m.HandleFunc("/addon/", hAddonPage)

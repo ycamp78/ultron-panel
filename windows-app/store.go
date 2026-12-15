@@ -35,7 +35,11 @@ type settings struct {
 	XzMac        string   `json:"xzMac"`
 	Popups       bool     `json:"popups"` // small window for each task
 	WeatherOrder []string `json:"weatherOrder"`
+	SpotifyID    string   `json:"spotifyId"`
 	Country      string   `json:"country"` // shop country: it, uk, de, fr, es, com
+}
+type spotTok struct {
+	Refresh string `json:"refresh"` // kept encrypted for this Windows account
 }
 type reminder struct {
 	ID   int64     `json:"id"`
@@ -50,6 +54,7 @@ type store struct {
 	Names     map[string]string `json:"names"`
 	Addons    []addon           `json:"addons"`
 	WKeys     map[string]string `json:"wkeys"`
+	Spot      spotTok           `json:"spot"`
 }
 
 var (
@@ -97,6 +102,7 @@ func loadStore() {
 		for k, v := range st.WKeys {
 			st.WKeys[k] = unlock(v)
 		}
+		st.Spot.Refresh = unlock(st.Spot.Refresh)
 	}
 }
 
@@ -104,6 +110,7 @@ func loadStore() {
 func saveStore() error {
 	c := st
 	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
+	c.Spot.Refresh = lock(st.Spot.Refresh)
 	c.WKeys = map[string]string{}
 	for k, v := range st.WKeys {
 		c.WKeys[k] = lock(v)
@@ -130,7 +137,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
