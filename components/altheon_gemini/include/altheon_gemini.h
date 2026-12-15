@@ -4,7 +4,7 @@
 //   chat + tools   /v1beta/openai/chat/completions (Gemini's chat-completions format)
 //   hearing        the same endpoint, with the recording as input_audio (WAV)
 //   speaking       /v1beta/interactions, streamed; generateContent as backup
-// Every call has a second model to fall back on when the first is busy, over
+// Every call tries other models, with short pauses, when the first is busy, over
 // its limit or retired. Change the names here when Google replaces a model.
 #pragma once
 #include <stdbool.h>
@@ -20,6 +20,7 @@ extern "C" {
 #define ALTHEON_GEMINI_CHAT_2     "gemini-3.5-flash-lite"
 #define ALTHEON_GEMINI_HEAR       "gemini-3.5-flash-lite"
 #define ALTHEON_GEMINI_HEAR_2     "gemini-3.8-flash"
+#define ALTHEON_GEMINI_SPARE      "gemini-3.6-flash"          // third choice for both
 #define ALTHEON_GEMINI_SPEAK      "gemini-3.8-flash-tts"
 #define ALTHEON_GEMINI_SPEAK_2    "gemini-3.8-flash-lite-tts"
 

@@ -9,6 +9,8 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define TAG  "altheon_gemini"
 #define BASE "https://generativelanguage.googleapis.com/v1beta"
@@ -34,13 +36,20 @@ const char *altheon_gemini_problem(int st, const char *body) {
     if (strstr(body, "location is not supported")) return "Gemini is not available in this country.";
     if (st == 429) return "Gemini's usage limit is reached. Wait a little, or check your plan at Google AI Studio.";
     if (st == 404) return "This Gemini model is no longer available. The panel needs an update.";
-    if (st >= 500) return "Gemini is busy. Please try again in a moment.";
+    if (st >= 500) return "Gemini is busy. Please try again in a minute.";
     if (st <= 0)   return "I can't reach Gemini. Check the Wi-Fi.";
     static char m[48]; snprintf(m, sizeof m, "Gemini refused the request (error %d).", st);
     return m;
 }
 static bool try_other_model(int st) { return st == 404 || st == 429 || st >= 500; }
-static void complain(int st, const char *body) { if (G.problem) G.problem(altheon_gemini_problem(st, body), G.ctx); }
+// step: which part failed, so a photo of the screen is enough to find the fault.
+static void complain(const char *step, int st, const char *body) {
+    char m[96]; const char *p = altheon_gemini_problem(st, body);
+    if (st >= 400 && strlen(p) + strlen(step) + 8 < sizeof m) { snprintf(m, sizeof m, "%s (%s %d)", p, step, st); p = m; }
+    if (G.problem) G.problem(p, G.ctx);
+}
+// Overload usually passes in seconds: wait 1, 2, 3 s between tries.
+static void pause_before(int try_no, int st) { if (try_no > 0 && st >= 500) vTaskDelay(pdMS_TO_TICKS(try_no > 3 ? 3000 : try_no * 1000)); }
 
 // --- HTTP ----------------------------------------------------------------------
 typedef struct { char *p; size_t n, cap; } buf_t;
@@ -128,10 +137,12 @@ static bool collect(const char *d, size_t n, void *ctx) { return buf_add(ctx, d,
 // --- thinking ------------------------------------------------------------------
 char *altheon_gemini_chat(cJSON *root, bool loud) {
     if (!have_key(loud)) return NULL;
-    static const char *const M[] = { ALTHEON_GEMINI_CHAT, ALTHEON_GEMINI_CHAT_2 };
+    static const char *const M[] = { ALTHEON_GEMINI_CHAT, ALTHEON_GEMINI_CHAT_2, ALTHEON_GEMINI_SPARE, ALTHEON_GEMINI_CHAT };
     char err[512]; int st = -1;
     if (!cJSON_GetObjectItem(root, "reasoning_effort")) cJSON_AddStringToObject(root, "reasoning_effort", "low");   // quick answers
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 4; i++) {
+        pause_before(i, st);
+        if (i == 3) cJSON_DeleteItemFromObject(root, "reasoning_effort");      // last try: the plainest request
         cJSON_DeleteItemFromObject(root, "model"); cJSON_AddStringToObject(root, "model", M[i]);
         char *body = cJSON_PrintUnformatted(root);
         if (!body) return NULL;
@@ -142,7 +153,7 @@ char *altheon_gemini_chat(cJSON *root, bool loud) {
         free(b.p);
         if (!try_other_model(st)) break;
     }
-    if (loud) complain(st, err);
+    if (loud) complain("think", st, err);
     return NULL;
 }
 
@@ -173,16 +184,17 @@ int altheon_gemini_parse_heard(const char *reply, char *text, size_t tlen, char 
 esp_err_t altheon_gemini_hear(const uint8_t *pcm, size_t len, int rate, const char *hint, char *text, size_t tlen, char *lang, size_t llen) {
     text[0] = 0;
     if (!have_key(true)) return ESP_ERR_INVALID_STATE;
-    static const char *const M[] = { ALTHEON_GEMINI_HEAR, ALTHEON_GEMINI_HEAR_2 };
+    static const char *const M[] = { ALTHEON_GEMINI_HEAR, ALTHEON_GEMINI_HEAR_2, ALTHEON_GEMINI_SPARE, ALTHEON_GEMINI_HEAR };
     uint8_t hdr[44]; wav_header(hdr, (uint32_t)len, (uint32_t)rate);
     audio_t au = { hdr, pcm, sizeof hdr, len };
     char pre[900], err[512]; int st = -1;
-    for (int i = 0; i < 2; i++) {
-        snprintf(pre, sizeof pre, "{\"model\":\"%s\",\"reasoning_effort\":\"low\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":"
+    for (int i = 0; i < 4; i++) {
+        pause_before(i, st);
+        snprintf(pre, sizeof pre, "{\"model\":\"%s\",%s\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":"
             "\"Transcribe the speech in this recording word for word, in the language spoken%s%s. Do not answer it or translate it. "
             "The speaker may call an assistant: Altheon, Buddy, Bob, Faye, Maya or Cassie. Reply only with JSON: "
             "{\\\"language\\\":\\\"two-letter code\\\",\\\"text\\\":\\\"the words\\\"}. If nobody speaks, text is empty.\"},"
-            "{\"type\":\"input_audio\",\"input_audio\":{\"format\":\"wav\",\"data\":\"", M[i], hint && *hint ? ", probably " : "", hint ? hint : "");
+            "{\"type\":\"input_audio\",\"input_audio\":{\"format\":\"wav\",\"data\":\"", M[i], i < 3 ? "\"reasoning_effort\":\"low\"," : "", hint && *hint ? ", probably " : "", hint ? hint : "");
         buf_t b = {0};
         st = post(BASE "/openai/chat/completions", pre, &au, "\"}}]}]}", collect, &b, err, sizeof err);
         bool ok = st == 200 && b.p && !altheon_gemini_parse_heard(b.p, text, tlen, lang, llen);
@@ -191,7 +203,7 @@ esp_err_t altheon_gemini_hear(const uint8_t *pcm, size_t len, int rate, const ch
         if (st != 200 && !try_other_model(st)) break;
     }
     if (st == 200) { if (G.problem) G.problem("I didn't catch that. Tap my face and try again.", G.ctx); }
-    else complain(st, err);
+    else complain("hear", st, err);
     return ESP_FAIL;
 }
 
@@ -311,6 +323,7 @@ esp_err_t altheon_gemini_speak(const char *text, const char *voice, const char *
     static const char *const M[] = { ALTHEON_GEMINI_SPEAK, ALTHEON_GEMINI_SPEAK_2 };
     char err[512], url[160]; int st = -1;
     for (int i = 0; i < 4; i++) {                            // both models the new way, then the older way
+        pause_before(i, st);
         bool old = i >= 2; const char *m = M[i & 1];
         if (old) snprintf(url, sizeof url, BASE "/models/%s:streamGenerateContent?alt=sse", m);
         char *body = old ? generate_body(text, v) : interaction_body(m, text, v, style);
@@ -324,6 +337,6 @@ esp_err_t altheon_gemini_speak(const char *text, const char *voice, const char *
         if (st <= 0 || st == 401 || st == 403 || strstr(err, "API key")) break;
     }
     if (st == 200) { if (G.problem) G.problem("Gemini sent no voice. Please try again.", G.ctx); }
-    else complain(st, err);
+    else complain("speak", st, err);
     return ESP_FAIL;
 }

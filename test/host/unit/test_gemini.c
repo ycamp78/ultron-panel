@@ -3,7 +3,9 @@
 #include "fakes.h"
 #include "esp_http_client.h"
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
 void *heap_caps_realloc(void *p,size_t n,uint32_t c){(void)c;return realloc(p,n);}
+static int WAITED; void vTaskDelay(TickType_t t){WAITED+=t;}
 static struct { int st; const char *body; } R[8]; static int RN, RI, PIECE=7; static char URL[8][200], HDR[200]; static char *SENT[8]; static size_t SN; static int DECL; static size_t OFF;
 static void reset(void){ for(int i=0;i<8;i++){free(SENT[i]);SENT[i]=NULL;URL[i][0]=0;} RN=0; RI=-1; HDR[0]=0; }
 static void reply(int st,const char*b){ R[RN].st=st; R[RN++].body=b; }
@@ -65,8 +67,8 @@ int main(void){
   reply(200,"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"}}]}");
   CHECK(altheon_agent_submit_utterance("volume 80")==ESP_OK && !strcmp(ARGS,"{\"level\":80}") && !strcmp(SPOKE,"Done."),"tool called, then the answer is spoken");
   CHECK(strstr(SENT[1],"SIG123") && strstr(SENT[1],"\"tool_call_id\":\"c1\"") && strstr(SENT[0],ALTHEON_GEMINI_CHAT),"Gemini's thought signature is sent back with the tool result");
-  int before=A.n_hist; reset(); reply(503,BUSY); reply(503,BUSY);
-  CHECK(altheon_agent_submit_utterance("hello")!=ESP_OK && A.n_hist==before && strstr(SAID,"busy"),"failed turn: told to the user and forgotten");
+  int before=A.n_hist; reset(); WAITED=0; for(int i=0;i<4;i++) reply(503,BUSY);
+  CHECK(altheon_agent_submit_utterance("hello")!=ESP_OK && A.n_hist==before && strstr(SAID,"busy") && strstr(SAID,"(think 503)") && RI==3 && WAITED==6000 && strstr(SENT[2],"gemini-3.6-flash") && !strstr(SENT[3],"reasoning_effort"),"busy: four tries with pauses over three models; failed turn: told to the user and forgotten");
   for(int i=0;i<40;i++){ reset(); reply(200,"{\"choices\":[{\"message\":{\"tool_calls\":[{\"id\":\"c\",\"function\":{\"name\":\"set_volume\",\"arguments\":\"{}\"}}]}}]}"); reply(200,"{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"); altheon_agent_submit_utterance("again"); if(strcmp(A.hist[0].role,"user")){before=-1;break;} }
   CHECK(before>=0,"long chats: the history always starts with the user");
   altheon_agent_reset(); reset();
