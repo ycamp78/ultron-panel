@@ -11,10 +11,8 @@
 extern "C" {
 #endif
 
-// Keys this firmware uses (all optional except openai_key for voice):
-//   openai_key    API key for the language model, speech-to-text and text-to-speech
-//   ai_base       API base URL (default https://api.openai.com/v1)
-//   ai_model      chat model (default gpt-4o-mini)
+// Keys this firmware uses (all optional except gemini_key for voice):
+//   gemini_key    Google Gemini key: hearing, thinking and speaking
 //   relay_url     your relay, e.g. https://relay.example.com
 //   device_token  token shared with the relay
 //   device_id     name of this panel on the relay (default altheon-01)
@@ -31,7 +29,7 @@ esp_err_t   altheon_config_set(const char *key, const char *value);
 // Apply an application/x-www-form-urlencoded body from the setup page.
 // Returns how many known keys were saved.
 int         altheon_config_apply_form(const char *body);
-// True when the minimum for a talking Altheon is present (an AI key).
+// True when the minimum for a talking Altheon is present (a Gemini key).
 bool        altheon_config_ready(void);
 // Masked copy for logs/UI: "sk-…a1b2".
 void        altheon_config_masked(const char *key, char *out, int n);

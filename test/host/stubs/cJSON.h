@@ -15,3 +15,4 @@ cJSON *cJSON_AddRawToObject(cJSON*,const char*,const char*); cJSON *cJSON_AddNul
 bool cJSON_AddItemToArray(cJSON*,cJSON*); bool cJSON_AddItemToObject(cJSON*,const char*,cJSON*); cJSON *cJSON_Duplicate(const cJSON*,bool);
 void cJSON_free(void*);
 #define cJSON_ArrayForEach(e,a) for(e=(a)?(a)->child:0;e;e=e->next)
+void cJSON_DeleteItemFromObject(cJSON*,const char*);

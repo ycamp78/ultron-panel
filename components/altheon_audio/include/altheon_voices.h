@@ -10,7 +10,7 @@
 //   "auto"   (default) a native voice for the language being spoken: the first
 //            voice of the character's gender, the next one for a second
 //            character of the same gender, so no two characters sound alike
-//   "openai" the character's OpenAI voice
+//   "gemini" the character's Gemini voice
 //   <id>     one fixed voice, e.g. one of "My voices", in every language
 // Altheon keeps his own custom voice (el_voice) and Bob his ("bob", made by the
 // owner) unless set otherwise.

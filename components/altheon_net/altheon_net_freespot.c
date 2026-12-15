@@ -27,7 +27,7 @@
 #include "altheon_net.h"
 #include "esp_wifi.h"
 #include "esp_http_client.h"
-#include "esp_crt_bundle.h"   // verify HTTPS servers (OpenAI, relay, Meta…)
+#include "esp_crt_bundle.h"   // verify HTTPS servers
 #include "esp_log.h"
 #include "nvs.h"
 #include "nvs_flash.h"

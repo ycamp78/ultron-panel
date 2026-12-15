@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 // Speaker and mic share ONE I2S bus, so they run at one rate. 24 kHz matches
-// OpenAI TTS "pcm" output; Whisper accepts 24 kHz WAV.
+// Gemini's voice output, and it accepts 24 kHz WAV.
 #define ALTHEON_BSP_AUDIO_SR 24000
 
 // Display + touch + LVGL task + backlight + both audio codecs + speaker amp.

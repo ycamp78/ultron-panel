@@ -2,12 +2,12 @@
 //
 // Pipeline:
 //   wake word (altheon_persona) -> start capture -> energy VAD endpoints the
-//   utterance -> POST audio to a cloud STT -> text -> altheon_agent -> reply
-//   text -> POST to a cloud TTS -> PCM -> I2S speaker.
+//   utterance -> Gemini -> text -> altheon_agent -> reply
+//   text -> Gemini voice -> PCM -> I2S speaker.
 //
 // The audio CODEC on the 4" 86-box (commonly an ES8311) must be initialized by
 // your BSP (clocks, I2C control, power). This component drives the I2S data
-// path and the cloud STT/TTS; wire the codec bring-up separately.
+// path and the Gemini calls; wire the codec bring-up separately.
 
 #pragma once
 
@@ -25,25 +25,6 @@ typedef struct {
     // one I2S bus). sample_rate is fixed to ALTHEON_BSP_AUDIO_SR (24 kHz).
     int sample_rate;          // leave 0
 
-    // STT provider (OpenAI-compatible multipart /audio/transcriptions, or yours).
-    const char *stt_url;
-    const char *stt_key;
-    const char *stt_model;    // default "gpt-transcribe" (whisper-1 retires 2027-02-26)
-    const char *stt_fallback_model; // tried if stt_model fails, e.g. "whisper-1"; NULL = none
-
-    // TTS, preferred: OpenAI Realtime (gpt-realtime-2.1-mini) over WebSocket,
-    // e.g. "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini".
-    // Natural, human voices + per-character speaking style. Set NULL/"" to use
-    // the HTTP Speech endpoint below instead (any OpenAI-compatible server;
-    // OpenAI's own tts-1/gpt-4o-mini-tts shut down on 2027-01-06).
-    const char *tts_rt_url;
-
-    // TTS fallback: HTTP Speech endpoint. Must return raw PCM16 mono at 24 kHz.
-    const char *tts_url;
-    const char *tts_key;
-    const char *tts_model;    // e.g. "tts-1"
-    const char *tts_voice;    // provider voice id (set per persona)
-
     // VAD / endpointing.
     int   vad_silence_ms;     // stop after this much trailing silence (e.g. 800)
     int   vad_max_ms;         // hard cap on utterance length (e.g. 10000)
@@ -51,10 +32,11 @@ typedef struct {
 
     // Final transcript -> your handler (dispatch to altheon_agent on a worker).
     void (*on_transcript)(const char *text, void *ctx);
-    // Language detected for that utterance ("it" from gpt-transcribe,
-    // "italian" from whisper-1),
-    // fired just BEFORE on_transcript. Used for automatic reply-language.
-    void (*on_language)(const char *whisper_lang, void *ctx);
+    // Language heard ("it"), fired just BEFORE on_transcript (automatic reply language).
+    void (*on_language)(const char *lang, void *ctx);
+    void (*on_heard)(void *ctx);      // recording finished, now understanding it
+    void (*on_nothing)(void *ctx);    // nobody spoke
+    void (*on_done)(void *ctx);       // the whole turn is over
     void *ctx;
 } altheon_audio_config_t;
 
@@ -77,10 +59,10 @@ void altheon_audio_set_voice_style(const char *tts_voice, const char *style);
 // Voice effect for the current character (Altheon's "chamber"); off by default.
 void altheon_audio_set_fx(bool on);
 // Speak with Altheon's custom ElevenLabs voice (NULL/"" = off). Falls back
-// to the OpenAI voice if ElevenLabs can't be reached.
+// to the Gemini voice if ElevenLabs can't be reached.
 void altheon_audio_set_designed_voice(const char *api_key, const char *voice_id);
 // Any ElevenLabs voice for the active character; tuned=1 uses Altheon's settings.
-// NULL key or ID = OpenAI voice. Falls back to OpenAI if ElevenLabs fails.
+// NULL key or ID = Gemini voice. Falls back to Gemini if ElevenLabs fails.
 void altheon_audio_set_el_voice(const char *api_key, const char *voice_id, int tuned);
 void altheon_audio_set_level_cb(void (*cb)(float level, void *ctx), void *ctx);
 // Speech-to-text language hint (ISO code, e.g. "it"). NULL/"" = auto-detect.

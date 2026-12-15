@@ -27,11 +27,10 @@
 #include "altheon_vision.h"
 #include "altheon_detector_server.h"
 #include "altheon_audio.h"
-#include "altheon_rt.h"
+#include "altheon_gemini.h"
 #include "altheon_voices.h"
 #include "altheon_flight.h"
 #include "altheon_home.h"
-#include "altheon_stt.h"
 #define ALTHEON_AVATAR_NO_LVGL
 #include "altheon_avatar.h"
 #include "altheon_persona.h"
@@ -109,7 +108,7 @@ static void apply_voice(const altheon_persona_style_t *s);
 // Persona hook: language changed -> update STT hint + on-screen locale.
 static void on_lang_change(altheon_lang_id_t lang, const altheon_lang_desc_t *d, void *ctx){
     (void)lang; (void)ctx;
-    // Auto mode: no hint, so Whisper detects whatever language is spoken.
+    // Auto mode: no hint, so Gemini detects whatever language is spoken.
     // Locked mode: hint the chosen language for better accuracy.
     altheon_audio_set_stt_language(altheon_persona_auto_language() ? NULL : d->stt_tag);
     altheon_ui_set_language(d->name, d->rtl);
@@ -117,10 +116,10 @@ static void on_lang_change(altheon_lang_id_t lang, const altheon_lang_desc_t *d,
 }
 // STT detected the spoken language -> reply in it (automatic language mode).
 static bool s_lang_heard;   // did STT name a language for this utterance?
-static void on_stt_language(const char *whisper_lang, void *ctx){
+static void on_stt_language(const char *lang, void *ctx){
     (void)ctx;
-    altheon_persona_on_detected_language(whisper_lang);
-    s_lang_heard = whisper_lang && whisper_lang[0];   // even outside the 12: trust it, don't guess
+    altheon_persona_on_detected_language(lang);
+    s_lang_heard = lang && lang[0];   // even outside the 12: trust it, don't guess
 }
 // STT result -> hand to the agent (blocks on network; fine on the listen task).
 static void on_transcript(const char *text, void *ctx){
@@ -133,10 +132,16 @@ static void on_transcript(const char *text, void *ctx){
     }
     s_lang_heard = false;    // reset for the next utterance
     duet_end();              // the user speaks again: back to one face
+    { char said[96]; snprintf(said, sizeof said, "You: %.88s", text); altheon_ui_show_message(said); }
     altheon_persona_observe_user(text);   // their mood (joking, down, worried...) shapes the reply and the face
     altheon_agent_submit_utterance(text);
     growth_after_turn();     // every few conversations the character reflects and grows
 }
+// What the panel is doing, and what went wrong, always visible on screen.
+static void on_ai_problem(const char *msg, void *ctx){ (void)ctx; ESP_LOGW(TAG, "%s", msg); altheon_ui_show_message(msg); altheon_ui_set_status(ALTHEON_UI_IDLE); }
+static void on_heard(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_THINKING); }
+static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap my face, wait for \"Listening\", then speak."); }
+static void on_turn_done(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_IDLE); }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
 static void clock_start(void);
 static void on_net_state(altheon_net_state_t s, const char *ip, void *ctx){
@@ -207,7 +212,7 @@ static void on_remote_cmd(const char *json, void *ctx){
 // Setup page (http://192.168.4.1 on the "Altheon-Setup" Wi-Fi) -> NVS settings.
 static void on_setup_form(const char *body, void *ctx){ (void)ctx; altheon_config_apply_form(body); }
 // Settings-derived strings (filled at boot from NVS, must outlive init).
-static char s_ai_chat[160], s_ai_stt[160], s_ai_tts[160], s_ai_rt[200], s_jobs_url[200];
+static char s_jobs_url[200];
 static const char *cfg_relay(void){ return altheon_config_get("relay_url", ""); }
 
 // Bluetooth audio (headset/speaker/car) status.
@@ -227,6 +232,13 @@ static void on_bt_found(const altheon_bt_device_t *d, void *ctx){
 // (The "Altheon"/"Buddy" voice wake word needs the optional esp-sr models.)
 static void talk_task(void *arg){
     (void)arg;
+    if (!altheon_config_ready()) {
+        on_ai_problem("Add your Gemini key: hold my face for 2 seconds.", NULL); vTaskDelete(NULL); return;
+    }
+    if (!altheon_net_is_online()) {
+        on_ai_problem("No internet. Tap Wi-Fi below to connect.", NULL); vTaskDelete(NULL); return;
+    }
+    altheon_ui_set_status(ALTHEON_UI_SPEAKING);
     altheon_persona_on_wake(altheon_persona_active());     // greeting = network TTS, so not in the LVGL task
     altheon_ui_set_status(ALTHEON_UI_LISTENING);
     if (altheon_audio_listen() != ESP_OK) ESP_LOGW(TAG, "already listening");
@@ -234,7 +246,7 @@ static void talk_task(void *arg){
 }
 static void on_tap_to_talk(void *ctx){
     (void)ctx;                                           // runs in the LVGL task: hand off at once
-    xTaskCreate(talk_task, "tap_talk", 6144, NULL, 5, NULL);
+    xTaskCreate(talk_task, "tap_talk", 12288, NULL, 5, NULL);
 }
 // Reopen the setup page later (long-press the orb, or "Altheon, open setup").
 static void open_setup(void *ctx){
@@ -1154,9 +1166,9 @@ static int tool_set_voice(const char *args,char *out,size_t n,void *u){
         voice=NULL;
     }
     // ElevenLabs: "native"/"auto" = a native voice per language; a voice's name or ID = that voice
-    if (voice && !altheon_rt_voice_valid(voice) && strcasecmp(voice,"default")) {
+    if (voice && !altheon_gemini_voice_find(voice) && strcasecmp(voice,"default")) {
         const char *id = (ci_has(voice,"native")||ci_has(voice,"auto")||ci_has(voice,"language")) ? "auto" : altheon_voices_find(voice);
-        if (!id) err="unknown voice: an OpenAI voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar), 'native', or an ElevenLabs voice name";
+        if (!id) err="unknown voice: a Gemini voice (Algenib, Charon, Puck, Kore, Zephyr...), 'native', or an ElevenLabs voice name";
         else if (!altheon_config_get("el_key","")[0]) err="add the ElevenLabs key on the setup page first";
         else {
             if (p==ALTHEON_PERSONA_ALTHEON) { altheon_config_set("el_voice",id); altheon_config_set("altheon_engine","designed"); }
@@ -1166,11 +1178,11 @@ static int tool_set_voice(const char *args,char *out,size_t n,void *u){
         voice=NULL;
     }
     if (voice) {
-        if (p==ALTHEON_PERSONA_ALTHEON) altheon_config_set("altheon_engine","openai");   // an OpenAI voice by name
-        else { char key[16]; snprintf(key,sizeof key,"el_%s",PID[p]); altheon_config_set(key,"openai"); }
+        if (p==ALTHEON_PERSONA_ALTHEON) altheon_config_set("altheon_engine","gemini");   // a Gemini voice by name
+        else { char key[16]; snprintf(key,sizeof key,"el_%s",PID[p]); altheon_config_set(key,"gemini"); }
         if (!strcasecmp(voice,"default")) voice="";
-        else if (!altheon_rt_voice_valid(voice)) err="unknown voice (alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar)";
-        if (!err) { char key[24]; snprintf(key,sizeof key,"voice_%s",PID[p]); altheon_config_set(key, voice); changed++; }
+        else if (!altheon_gemini_voice_find(voice)) err="unknown Gemini voice";
+        if (!err) { char key[24]; snprintf(key,sizeof key,"voice_%s",PID[p]); altheon_config_set(key, voice[0] ? altheon_gemini_voice_find(voice) : ""); changed++; }
     }
     if (del && !err) {
         if (p!=ALTHEON_PERSONA_ALTHEON) err="delivery choice is for Altheon";
@@ -1221,22 +1233,24 @@ static const char *ALTHEON_STYLE_CURRENT =
     "Deep, low, resonant male voice. Calm, measured and unhurried, with precise diction and quiet, "
     "absolute confidence. Cool and composed, a touch of dry irony. Never shouts, never theatrical.";
 // ElevenLabs voice for a character in the language being spoken, or NULL for its
-// OpenAI voice. Default: Altheon speaks with his own custom voice in every
+// Gemini voice. Default: Altheon speaks with his own custom voice in every
 // language; the others take a native voice for each language ("auto"): the first
 // of their gender, the next for the next character, so no two sound alike.
 static const char EL_GENDER[ALTHEON_PERSONA_MAX] = { 'm', 'm', 'm', 'f', 'f', 'f' };
 static const int  EL_SLOT[ALTHEON_PERSONA_MAX]   = {  2,   0,   1,   0,   1,   2  };
+// ("openai" = saved by an older version: now means the Gemini voice)
+static bool builtin_voice(const char *v) { return !strcmp(v, "gemini") || !strcmp(v, "openai"); }
 static const char *el_voice_for(altheon_persona_id_t p) {
     if (p >= ALTHEON_PERSONA_MAX) return NULL;
     const char *set;
     if (p == ALTHEON_PERSONA_ALTHEON) {
-        if (!strcmp(altheon_config_get("altheon_engine", "designed"), "openai")) return NULL;
+        if (builtin_voice(altheon_config_get("altheon_engine", "designed"))) return NULL;
         set = altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE);
     } else {
         char key[16]; snprintf(key, sizeof key, "el_%s", PID[p]);
         set = altheon_config_get(key, p == ALTHEON_PERSONA_BOB ? ALTHEON_DEFAULT_BOB_VOICE : "auto");
     }
-    if (!set[0] || !strcmp(set, "openai")) return NULL;
+    if (!set[0] || builtin_voice(set)) return NULL;
     if (strcmp(set, "auto")) return altheon_voices_find(set);
     const altheon_lang_desc_t *d = altheon_persona_lang_desc(altheon_persona_active_lang());
     return altheon_voices_pick(d && d->stt_tag ? d->stt_tag : "en", EL_GENDER[p], EL_SLOT[p]);
@@ -1252,7 +1266,7 @@ static void apply_voice(const altheon_persona_style_t *s){
     if (p == ALTHEON_PERSONA_ALTHEON && !strcmp(altheon_config_get("altheon_style", "cold"), "current")) style = ALTHEON_STYLE_CURRENT;
     altheon_audio_set_voice_style(v, style);
     altheon_audio_set_fx(p == ALTHEON_PERSONA_ALTHEON && !strcmp(altheon_config_get("fx_altheon", "off"), "on"));
-    // Altheon's custom voice (ElevenLabs voice ID), unless switched back to OpenAI.
+    // Altheon's custom voice (ElevenLabs voice ID), unless switched to Gemini.
     const char *id = el_voice_for(p);
     altheon_audio_set_el_voice(id ? altheon_config_get("el_key", "") : NULL, id,
                                p == ALTHEON_PERSONA_ALTHEON && id && !strcmp(id, altheon_config_get("el_voice", ALTHEON_DEFAULT_EL_VOICE)));
@@ -1740,16 +1754,8 @@ void app_main(void) {
     esp_err_t nv = nvs_flash_init();
     if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
     altheon_config_init();
-    const char *ai = altheon_config_get("ai_base", "https://api.openai.com/v1");
-    snprintf(s_ai_chat, sizeof s_ai_chat, "%s/chat/completions", ai);
-    snprintf(s_ai_stt,  sizeof s_ai_stt,  "%s/audio/transcriptions", ai);
-    snprintf(s_ai_tts,  sizeof s_ai_tts,  "%s/audio/speech", ai);
-    // Voices: OpenAI Realtime (natural, per-character style) unless the setup
-    // page picked "speech" (an OpenAI-compatible /audio/speech server).
-    if (strcmp(altheon_config_get("voice_engine", "realtime"), "speech") != 0)
-        altheon_rt_url(ai, ALTHEON_RT_DEFAULT_MODEL, s_ai_rt, sizeof s_ai_rt);
     snprintf(s_jobs_url, sizeof s_jobs_url, "%s/jobs", cfg_relay());
-    const char *ai_key = altheon_config_get("openai_key", "");
+    altheon_gemini_init(altheon_config_get("gemini_key", ""), on_ai_problem, NULL);
     const char *dev_token = altheon_config_get("device_token", "");
     s_ha.base_url = altheon_config_get("ha_url", "http://homeassistant.local:8123");
     s_ha.token    = altheon_config_get("ha_token", "");
@@ -1779,13 +1785,9 @@ void app_main(void) {
     // Audio: mic -> STT -> agent, and TTS -> speaker. (Codec bring-up is BSP.)
     altheon_audio_config_t au = {
         // audio pins/codecs come from the Waveshare BSP (altheon_bsp)
-        .stt_url=s_ai_stt,.stt_key=ai_key,
-        .stt_model=altheon_config_get("stt_model", ALTHEON_STT_DEFAULT_MODEL),
-        .stt_fallback_model=ALTHEON_STT_LEGACY_MODEL,   // until OpenAI retires it (2027-02-26)
-        .tts_rt_url=s_ai_rt,
-        .tts_url=s_ai_tts,.tts_key=ai_key,.tts_model="gpt-4o-mini-tts",.tts_voice="cedar",
         .vad_silence_ms=800,.vad_max_ms=10000,.vad_threshold=0.02f,
-        .on_transcript=on_transcript, .on_language=on_stt_language };
+        .on_transcript=on_transcript, .on_language=on_stt_language,
+        .on_heard=on_heard, .on_nothing=on_nothing, .on_done=on_turn_done };
     altheon_audio_init(&au);
     altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the avatar's mouth
 
@@ -1954,9 +1956,7 @@ void app_main(void) {
 #endif
 
     // 6. Agent (brain) + tools
-    altheon_agent_config_t ag={ .api_url=s_ai_chat,
-        .api_key=ai_key, .model=altheon_config_get("ai_model", "gpt-4o-mini"),
-        .system_prompt=persona_prompt, .speak=my_tts_speak, .on_state=ui_agent_state };
+    altheon_agent_config_t ag={ .system_prompt=persona_prompt, .speak=my_tts_speak, .on_state=ui_agent_state };
     altheon_agent_init(&ag);
     altheon_tool_t t_pause={ .name="pause_device",
         .description="Pause a household device's internet for N minutes",

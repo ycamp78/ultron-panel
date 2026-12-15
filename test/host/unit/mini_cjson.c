@@ -57,3 +57,5 @@ char *cJSON_PrintUnformatted(const cJSON*c){sb s={0};if(!c)return NULL;pr(&s,c);
 void cJSON_free(void*p){free(p);}
 cJSON *cJSON_ParseWithLength(const char *s,size_t n){ if(!s) return NULL; char *b=malloc(n+1); if(!b) return NULL; memcpy(b,s,n); b[n]=0; cJSON *r=cJSON_Parse(b); free(b); return r; }
 cJSON *cJSON_AddBoolToObject(cJSON*o,const char*k,bool b){cJSON*c=mk(b?T_TRUE:T_FALSE);cJSON_AddItemToObject(o,k,c);return c;}
+void cJSON_DeleteItemFromObject(cJSON *o,const char *k){ if(!o) return; for(cJSON **t=&o->child;*t;t=&(*t)->next) if((*t)->string&&!strcmp((*t)->string,k)){ cJSON *d=*t; *t=d->next; d->next=NULL; cJSON_Delete(d); return; } }
+cJSON *cJSON_AddNullToObject(cJSON*o,const char*k){ cJSON*c=mk(T_NULL); cJSON_AddItemToObject(o,k,c); return c; }

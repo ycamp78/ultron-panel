@@ -34,8 +34,8 @@ static const altheon_lang_desc_t LANGS[ALTHEON_LANG_MAX] = {
     [ALTHEON_LANG_KO] = { "Korean",     "ko-KR", "ko",  "ko-KR", false, "안녕하세요." },
 };
 
-// Language names as Whisper reports them (verbose_json "language"), same order.
-static const char *WHISPER_NAMES[ALTHEON_LANG_MAX] = {
+// English names of the languages, as a recognizer may report them, same order.
+static const char *SPOKEN_NAMES[ALTHEON_LANG_MAX] = {
     "english","italian","french","spanish","german","greek",
     "arabic","chinese","japanese","portuguese","russian","korean",
 };
@@ -145,7 +145,7 @@ static const char *PERSONA_NAMES[ALTHEON_PERSONA_MAX] = {
 
 // ── Default skin keys + TTS voices (English baseline) ────────────────────────
 // Skin keys reference your LVGL asset bundle.
-// TTS voice IDs are for OpenAI TTS or a compatible engine.
+// Voices are Gemini's built-in ones (altheon_gemini.h).
 static const char *DEFAULT_SKINS[ALTHEON_PERSONA_MAX] = {
     "sentinel_blue",    // Altheon — dark blue angular UI
     "buddy_cyan",       // Buddy  — warm cyan glow
@@ -155,15 +155,15 @@ static const char *DEFAULT_SKINS[ALTHEON_PERSONA_MAX] = {
     "cassie_violet",    // Cassie — deep violet, starfield
 };
 
-// Realtime voices (gpt-realtime-2.1-mini). Each character's delivery comes
+// Gemini voices. Each character's delivery comes
 // from DEFAULT_STYLES: original voices, never impressions of real actors.
 static const char *DEFAULT_VOICES_EN[ALTHEON_PERSONA_MAX] = {
-    "cedar",      // Altheon — deep, calm, measured
-    "verse",      // Buddy  — relaxed, warm big brother
-    "ballad",     // Bob    — refined British butler
-    "marin",      // Faye   — bright, quick, warm
-    "coral",      // Maya   — crisp, focused
-    "shimmer",    // Cassie — soft, calm, thoughtful
+    "Algenib",    // Altheon — gravelly, mid-low
+    "Achird",     // Buddy  — relaxed, warm big brother
+    "Sadaltager", // Bob    — refined British butler
+    "Zephyr",     // Faye   — bright, quick, warm
+    "Kore",       // Maya   — crisp, focused
+    "Vindemiatrix", // Cassie — soft, calm, thoughtful
 };
 
 static const char *DEFAULT_STYLES[ALTHEON_PERSONA_MAX] = {
@@ -627,7 +627,7 @@ bool altheon_persona_on_detected_language(const char *wl) {
     for (; wl[j] && j < 23; j++) { low[j] = (char)((wl[j] >= 'A' && wl[j] <= 'Z') ? wl[j] + 32 : wl[j]); }
     low[j] = '\0';
     for (int i = 0; i < ALTHEON_LANG_MAX; i++) {
-        if (!strcmp(low, WHISPER_NAMES[i]) || !strcmp(low, LANGS[i].stt_tag)) {
+        if (!strcmp(low, SPOKEN_NAMES[i]) || !strcmp(low, LANGS[i].stt_tag)) {
             apply_lang((altheon_lang_id_t)i, false);   // follow the speaker, don't persist
             return true;
         }

@@ -13,8 +13,6 @@ reply text ──▶ altheon_audio_speak() ──▶ cloud TTS (PCM) ──▶ I
 
 ```c
 altheon_audio_config_t au = {
-    .stt_url = "https://api.openai.com/v1/audio/transcriptions", .stt_key = key, .stt_model = "whisper-1",
-    .tts_url = "https://api.openai.com/v1/audio/speech", .tts_key = key, .tts_model = "tts-1",
     .vad_silence_ms = 800, .vad_max_ms = 10000, .vad_threshold = 0.02f,
     .on_transcript = on_transcript };
 altheon_audio_init(&au);   // after altheon_bsp_init(): audio runs through the board's codecs at 24 kHz

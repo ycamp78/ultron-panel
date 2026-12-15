@@ -1,6 +1,6 @@
 # altheon_agent
 
-Altheon's brain: turns what you say into actions. A transcribed utterance goes to a cloud LLM (OpenAI-compatible, tool-calling) with the active persona's system prompt; the model either replies in words or calls one of Altheon's tools, which this component executes and feeds back until the task is done.
+Altheon's brain: turns what you say into actions. A transcribed utterance goes to a cloud LLM (Gemini, tool-calling) with the active persona's system prompt; the model either replies in words or calls one of Altheon's tools, which this component executes and feeds back until the task is done.
 
 ```
 "Altheon, disconnect the iPad for an hour"
@@ -46,9 +46,6 @@ Wire as many as you like — smart-home control, `check_password`, emergency sta
 
 ```c
 altheon_agent_config_t cfg = {
-    .api_url = "https://api.openai.com/v1/chat/completions",
-    .api_key = "sk-...",
-    .model   = "gpt-4o-mini",
     .system_prompt = my_persona_prompt,   // -> altheon_persona_system_prompt()
     .speak   = my_tts_speak,
     .on_state = my_ui_state,              // "thinking"/"speaking" -> UI

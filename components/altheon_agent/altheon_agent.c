@@ -1,12 +1,11 @@
-// altheon_agent.c — LLM orchestration with tool calling (OpenAI-compatible).
+// altheon_agent.c — LLM orchestration with tool calling (Gemini).
 #include "altheon_agent.h"
 
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "esp_log.h"
-#include "esp_http_client.h"
-#include "esp_crt_bundle.h"   // verify HTTPS servers (OpenAI, relay, Meta…)
+#include "altheon_gemini.h"
 #include "cJSON.h"
 
 #define TAG "altheon_agent"
@@ -41,9 +40,13 @@ static void hist_push(const char *role, const char *content,
                       const char *tool_calls, const char *tool_call_id) {
     if (A.n_hist >= (int)(sizeof(A.hist)/sizeof(A.hist[0]))) {
         // drop oldest two to keep assistant/tool pairing roughly intact
-        hist_free(&A.hist[0]); hist_free(&A.hist[1]);
-        memmove(&A.hist[0], &A.hist[2], (A.n_hist - 2) * sizeof(hist_t));
-        A.n_hist -= 2;
+        // and go on to the next thing the user said: a history that starts with
+        // half a tool call is refused by the model.
+        int k = 2;
+        while (k < A.n_hist && strcmp(A.hist[k].role, "user")) k++;
+        for (int i = 0; i < k; i++) hist_free(&A.hist[i]);
+        memmove(&A.hist[0], &A.hist[k], (A.n_hist - k) * sizeof(hist_t));
+        A.n_hist -= k;
     }
     hist_t *h = &A.hist[A.n_hist++];
     memset(h, 0, sizeof(*h));
@@ -105,39 +108,6 @@ static cJSON *build_messages(void) {
     return msgs;
 }
 
-// --- HTTP --------------------------------------------------------------------
-// Collect the whole response body into a heap buffer.
-static char *http_post_json(const char *body) {
-    esp_http_client_config_t c = { .crt_bundle_attach = esp_crt_bundle_attach,
-        .url = A.cfg.api_url, .method = HTTP_METHOD_POST,
-        .timeout_ms = A.cfg.http_timeout_ms ? A.cfg.http_timeout_ms : 20000,
-        .buffer_size = 2048, .buffer_size_tx = 2048,
-    };
-    esp_http_client_handle_t h = esp_http_client_init(&c);
-    if (!h) return NULL;
-    char auth[320];
-    snprintf(auth, sizeof(auth), "Bearer %s", A.cfg.api_key ? A.cfg.api_key : "");
-    esp_http_client_set_header(h, "Authorization", auth);
-    esp_http_client_set_header(h, "Content-Type", "application/json");
-
-    char *resp = NULL; int total = 0;
-    if (esp_http_client_open(h, strlen(body)) == ESP_OK &&
-        esp_http_client_write(h, body, strlen(body)) >= 0) {
-        esp_http_client_fetch_headers(h);
-        char chunk[1024]; int r;
-        while ((r = esp_http_client_read(h, chunk, sizeof(chunk))) > 0) {
-            char *n = realloc(resp, total + r + 1);
-            if (!n) { free(resp); resp = NULL; break; }
-            resp = n; memcpy(resp + total, chunk, r); total += r; resp[total] = '\0';
-        }
-    }
-    int status = esp_http_client_get_status_code(h);
-    esp_http_client_close(h);
-    esp_http_client_cleanup(h);
-    if (status >= 300) ESP_LOGE(TAG, "LLM HTTP %d", status);
-    return resp;
-}
-
 // --- tool dispatch -----------------------------------------------------------
 static altheon_tool_t *find_tool(const char *name) {
     for (int i = 0; i < A.n_tools; i++)
@@ -195,18 +165,13 @@ enum { RUN_DONE = 0, RUN_CONTINUE = 1, RUN_ERROR = -1 };
 
 static int run_once(void) {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "model", A.cfg.model ? A.cfg.model : "gpt-4o-mini");
     cJSON_AddItemToObject(root, "messages", build_messages());
     if (A.n_tools > 0) {
         cJSON_AddItemToObject(root, "tools", build_tools_array());
         cJSON_AddStringToObject(root, "tool_choice", "auto");
     }
-    char *body = cJSON_PrintUnformatted(root);
+    char *resp = altheon_gemini_chat(root, true);
     cJSON_Delete(root);
-    if (!body) return RUN_ERROR;
-
-    char *resp = http_post_json(body);
-    free(body);
     if (!resp) { ESP_LOGE(TAG, "no LLM response"); return RUN_ERROR; }
 
     cJSON *rj = cJSON_Parse(resp);
@@ -221,8 +186,7 @@ static int run_once(void) {
         ret = handle_assistant(message) ? RUN_CONTINUE : RUN_DONE;
     } else {
         cJSON *err = cJSON_GetObjectItem(rj, "error");
-        ESP_LOGE(TAG, "LLM error: %s",
-                 err ? cJSON_PrintUnformatted(err) : "no message");
+        ESP_LOGE(TAG, "LLM error: %s", err ? "see reply" : "no message");
         ret = RUN_ERROR;
     }
     cJSON_Delete(rj);
@@ -259,16 +223,12 @@ esp_err_t altheon_agent_complete_ex(const char *system, const char *user_msg, ch
     if (!system || !user_msg || !out || !out_len) return ESP_ERR_INVALID_ARG;
     out[0] = 0;
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "model", A.cfg.model ? A.cfg.model : "gpt-4o-mini");
     cJSON *msgs = cJSON_AddArrayToObject(root, "messages");
     cJSON *m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "system"); cJSON_AddStringToObject(m, "content", system); cJSON_AddItemToArray(msgs, m);
     m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "role", "user"); cJSON_AddStringToObject(m, "content", user_msg); cJSON_AddItemToArray(msgs, m);
-    cJSON_AddNumberToObject(root, "max_tokens", max_tokens > 0 ? max_tokens : 220);
-    char *body = cJSON_PrintUnformatted(root);
+    cJSON_AddNumberToObject(root, "max_tokens", (max_tokens > 0 ? max_tokens : 220) + 2000);   // its silent thinking counts too
+    char *resp = altheon_gemini_chat(root, false);
     cJSON_Delete(root);
-    if (!body) return ESP_ERR_NO_MEM;
-    char *resp = http_post_json(body);
-    free(body);
     if (!resp) return ESP_FAIL;
     cJSON *rj = cJSON_Parse(resp); free(resp);
     cJSON *msg = rj ? cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(rj, "choices"), 0), "message") : NULL;
@@ -280,10 +240,10 @@ esp_err_t altheon_agent_complete_ex(const char *system, const char *user_msg, ch
 
 // --- public ------------------------------------------------------------------
 esp_err_t altheon_agent_init(const altheon_agent_config_t *cfg) {
-    if (!cfg || !cfg->api_url) return ESP_ERR_INVALID_ARG;
+    if (!cfg) return ESP_ERR_INVALID_ARG;
     memset(&A, 0, sizeof(A));
     A.cfg = *cfg;
-    ESP_LOGI(TAG, "init ok (model=%s)", cfg->model ? cfg->model : "default");
+    ESP_LOGI(TAG, "init ok (Gemini)");
     return ESP_OK;
 }
 
@@ -303,8 +263,14 @@ esp_err_t altheon_agent_submit_utterance(const char *text) {
         int e = run_once();
         if (e == RUN_DONE) { state("idle"); return ESP_OK; }
         if (e == RUN_CONTINUE) continue; // tools ran; loop again
+        // Forget the failed turn, or its half-finished tool calls would spoil the next one.
+        while (A.n_hist > 0) {
+            bool user = !strcmp(A.hist[A.n_hist - 1].role, "user");
+            hist_free(&A.hist[--A.n_hist]);
+            if (user) break;
+        }
         state("idle");
-        return ESP_FAIL; // hard error
+        return ESP_FAIL; // hard error (the screen already says why)
     }
     ESP_LOGW(TAG, "tool loop guard hit");
     if (A.cfg.speak) A.cfg.speak("I wasn't able to finish that request.", A.cfg.ctx);

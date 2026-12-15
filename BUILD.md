@@ -17,6 +17,18 @@ Use the board's **USB TO UART** port (CH343P bridge, automatic download mode).
 ## Hardware layer
 `components/altheon_bsp` wraps Waveshare's **official BSP** (`waveshare/esp32_s3_touch_lcd_4b` ^2.0.0 from the ESP Component Registry): ST7701 RGB display with its SPI init lines on the TCA9554 expander, GT911 touch, ES8311 speaker codec and ES7210 microphones on one I2S bus at 24 kHz. No pin editing is needed.
 
+## Gemini (v7)
+
+The panel uses Google Gemini only; OpenAI is gone (sections below that mention
+OpenAI, `gpt-*` or realtime voices describe older versions). One key from
+aistudio.google.com, entered on the setup page (hold the face 2 s), does it all:
+hearing (`gemini-3.5-flash-lite`), thinking and tools (`gemini-3.8-flash`) and the
+voice (`gemini-3.8-flash-tts`), each with a second model when the first is busy.
+Model names are in `components/altheon_gemini/include/altheon_gemini.h`. An old
+OpenAI key is erased from the panel at the first start. Problems (no key, wrong
+key, limit reached, no internet, nothing heard) are shown on the screen.
+An ElevenLabs key, if saved, still gives the characters their ElevenLabs voices.
+
 ## Settings and keys
 Nothing secret is in the source. On first boot the panel opens a Wi-Fi called **Altheon-Setup** (password `altheon1234`, change it on the page). Join it with a phone, open **http://192.168.4.1**, and enter Wi-Fi, the AI key, relay, home details and country. They are saved in the device's NVS and can be changed the same way later.
 

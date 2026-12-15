@@ -2,7 +2,7 @@
 //
 // Turns a transcribed utterance into either a spoken reply or one or more
 // tool calls to Altheon's agents (smart home, network, security, calculations,
-// emergency status). Uses an OpenAI-compatible chat-completions endpoint with
+// emergency status). Uses an Gemini chat model (altheon_gemini) with
 // tool calling. The ESP32-S3 cannot host a capable LLM, so inference is in the
 // cloud; this component is the on-device orchestration.
 //
@@ -41,11 +41,6 @@ typedef struct altheon_tool {
 } altheon_tool_t;
 
 typedef struct {
-    // LLM endpoint (OpenAI-compatible).
-    const char *api_url;      // "https://api.openai.com/v1/chat/completions"
-    const char *api_key;      // bearer token
-    const char *model;        // "gpt-4o-mini" / your gateway model id
-
     // Returns the system prompt for the active persona (wire to
     // altheon_persona_system_prompt).
     const char *(*system_prompt)(void *ctx);
@@ -54,8 +49,6 @@ typedef struct {
     // Optional: notify UI of state ("thinking", "speaking").
     void (*on_state)(const char *state, void *ctx);
     void *ctx;
-
-    uint16_t http_timeout_ms; // default 20000
 } altheon_agent_config_t;
 
 esp_err_t altheon_agent_init(const altheon_agent_config_t *cfg);

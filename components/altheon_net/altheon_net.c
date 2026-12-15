@@ -16,7 +16,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_http_client.h"
-#include "esp_crt_bundle.h"   // verify HTTPS servers (OpenAI, relay, Meta…)
+#include "esp_crt_bundle.h"   // verify HTTPS servers (relay, portals)
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -507,9 +507,41 @@ esp_err_t altheon_net_on_beacon(const char *ssid, const char *pass, int priority
 #define EL_G(label) "</optgroup><optgroup label='" label "'>"
 #define EL_V(lang, g, name, id) "<option value=" id ">" name "</option>"
 #define EL_OPTS "<option value=''>keep current</option><option value=auto>Native voice for each language (default)</option>" \
-  "<option value=openai>OpenAI voice (below)</option>" ALTHEON_VOICE_LIST(EL_G, EL_V) "</optgroup>"
+  "<option value=gemini>Gemini voice (above)</option>" ALTHEON_VOICE_LIST(EL_G, EL_V) "</optgroup>"
 #define EL_SEL(Name, who) "<label>" Name "</label><select class=el name=el_" who "></select>"
-#define VOICE_OPTS "<option value=''>keep current</option><option value=default>character default</option><option>cedar</option><option>marin</option><option>ballad</option><option>verse</option><option>coral</option><option>shimmer</option><option>sage</option><option>ash</option><option>echo</option><option>alloy</option></select>"
+// Gemini voices: one hidden list, copied into each character's menu by a line of script.
+#define GV_OPTS "<option value=''>keep current</option><option value=default>character default</option>" \
+  "<option value=Puck>Puck (Upbeat, man)</option>" \
+  "<option value=Charon>Charon (Informative, man)</option>" \
+  "<option value=Fenrir>Fenrir (Excitable, man)</option>" \
+  "<option value=Orus>Orus (Firm, man)</option>" \
+  "<option value=Enceladus>Enceladus (Breathy, man)</option>" \
+  "<option value=Iapetus>Iapetus (Clear, man)</option>" \
+  "<option value=Umbriel>Umbriel (Easy-going, man)</option>" \
+  "<option value=Algieba>Algieba (Smooth, man)</option>" \
+  "<option value=Algenib>Algenib (Gravelly, man)</option>" \
+  "<option value=Rasalgethi>Rasalgethi (Informative, man)</option>" \
+  "<option value=Alnilam>Alnilam (Firm, man)</option>" \
+  "<option value=Schedar>Schedar (Even, man)</option>" \
+  "<option value=Achird>Achird (Friendly, man)</option>" \
+  "<option value=Zubenelgenubi>Zubenelgenubi (Casual, man)</option>" \
+  "<option value=Sadachbia>Sadachbia (Lively, man)</option>" \
+  "<option value=Sadaltager>Sadaltager (Knowledgeable, man)</option>" \
+  "<option value=Zephyr>Zephyr (Bright, woman)</option>" \
+  "<option value=Kore>Kore (Firm, woman)</option>" \
+  "<option value=Leda>Leda (Youthful, woman)</option>" \
+  "<option value=Aoede>Aoede (Breezy, woman)</option>" \
+  "<option value=Callirrhoe>Callirrhoe (Easy-going, woman)</option>" \
+  "<option value=Autonoe>Autonoe (Bright, woman)</option>" \
+  "<option value=Despina>Despina (Smooth, woman)</option>" \
+  "<option value=Erinome>Erinome (Clear, woman)</option>" \
+  "<option value=Laomedeia>Laomedeia (Upbeat, woman)</option>" \
+  "<option value=Achernar>Achernar (Soft, woman)</option>" \
+  "<option value=Gacrux>Gacrux (Mature, woman)</option>" \
+  "<option value=Pulcherrima>Pulcherrima (Forward, woman)</option>" \
+  "<option value=Sulafat>Sulafat (Warm, woman)</option>" \
+  "<option value=Vindemiatrix>Vindemiatrix (Gentle, woman)</option>"
+#define GV_SEL(Name, who) "<label>" Name "</label><select class=gv name=voice_" who "></select>"
 static const char *FORM =
   "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
   "<title>Altheon setup</title><style>body{font:16px system-ui;margin:0;background:#0e1116;color:#eef1f4}"
@@ -527,8 +559,8 @@ static const char *FORM =
   "<script>(function(){var n=document.getElementById('nets'),s=document.getElementById('ssid');n.onchange=function(){if(n.value)s.value=n.value};"
   "fetch('/scan').then(function(r){return r.json()}).then(function(l){n.innerHTML='';n.add(new Option(l.length?'Choose your network':'None found, type the name below',''));"
   "l.forEach(function(a){n.add(new Option(a.s+(a.k?'':' (open)'),a.s))})}).catch(function(){n.innerHTML='';n.add(new Option('Type the name below',''))})})()</script>"
-  "<h2>AI service</h2><label>OpenAI API key (or compatible)</label><input name=openai_key type=password placeholder='sk-...'>"
-  "<label>API base URL (optional)</label><input name=ai_base placeholder='https://api.openai.com/v1'>"
+  "<h2>Gemini</h2><label>Google Gemini API key</label><input name=gemini_key type=password autocomplete=off placeholder='Paste your key'>"
+  "<small>Altheon hears, thinks and speaks with Gemini. Get a key at aistudio.google.com (Get API key).</small>"
   "<h2>Relay (remote control, circle, jobs)</h2><label>Relay URL</label><input name=relay_url placeholder='https://relay.example.com'>"
   "<label>Device token</label><input name=device_token type=password>"
   "<h2>Home</h2><label>Who Altheon looks after</label><input name=home_name placeholder='Nonna Maria'>"
@@ -541,31 +573,23 @@ static const char *FORM =
   "<option value=it>Italiano</option><option value=fr>Français</option><option value=es>Español</option><option value=de>Deutsch</option>"
   "<option value=el>Ελληνικά</option><option value=ar>العربية</option><option value=zh>中文</option><option value=ja>日本語</option>"
   "<option value=pt>Português</option><option value=ru>Русский</option><option value=ko>한국어</option></select>"
-  "<h2>Voices</h2><small>Natural voices, each with its own speaking style.</small>"
-  "<label>Voice engine</label><select name=voice_engine><option value=''>keep current</option>"
-  "<option value=realtime>OpenAI Realtime (recommended)</option><option value=speech>/audio/speech server</option></select>"
-  "<label>Altheon</label><select name=voice_altheon>" VOICE_OPTS
+  "<h2>Voices</h2><small>Gemini voices, in every language. Each character keeps its own speaking style.</small>"
+  "<select id=gvsrc hidden>" GV_OPTS "</select>"
+  GV_SEL("Altheon","altheon") GV_SEL("Buddy","buddy") GV_SEL("Bob","bob") GV_SEL("Faye","faye") GV_SEL("Maya","maya") GV_SEL("Cassie","cassie")
+  "<script>document.querySelectorAll('select.gv').forEach(function(s){s.innerHTML=document.getElementById('gvsrc').innerHTML})</script>"
   "<label>ElevenLabs key (for ElevenLabs voices, optional)</label><input name=el_key type=password autocomplete=off placeholder='sk_...'>"
   "<label>Altheon custom voice (any ElevenLabs voice ID)</label><input name=el_voice autocomplete=off placeholder='default: your Altheon voice (JItBv0c3SHGKxlTNEGSy)'>"
-  "<label>Altheon speaks with</label><select name=altheon_engine><option value=''>keep current</option><option value=designed>His custom voice (ElevenLabs)</option><option value=openai>The OpenAI voice chosen above</option></select>"
+  "<label>Altheon speaks with</label><select name=altheon_engine><option value=''>keep current</option><option value=designed>His custom voice (ElevenLabs)</option><option value=gemini>The Gemini voice chosen above</option></select>"
   "<label>Altheon delivery</label><select name=altheon_style><option value=''>keep current</option><option value=cold>Matched to your recording</option><option value=current>Current (calmer)</option></select>"
   "<label>Altheon chamber effect</label><select name=fx_altheon><option value=''>keep current</option><option value=off>Off</option><option value=on>On (depth + faint metallic room)</option></select>"
   "<h2>ElevenLabs voices</h2><small>With an ElevenLabs key, each character answers in a native voice for whatever language you speak: "
   "3 male and 3 female voices for each of the 12 languages, plus your own voices. Or pick one voice to keep in every language. "
-  "Without a key, or if ElevenLabs fails, the OpenAI voice is used.</small>"
+  "Without a key, or if ElevenLabs fails, the Gemini voice is used.</small>"
   "<select id=elsrc hidden>" EL_OPTS "</select>"
   EL_SEL("Buddy","buddy") EL_SEL("Bob","bob") EL_SEL("Faye","faye") EL_SEL("Maya","maya") EL_SEL("Cassie","cassie")
   "<label>Altheon (ElevenLabs)</label><select class=el name=el_voice></select>"
   "<script>var t=document.getElementById('elsrc').innerHTML;document.querySelectorAll('select.el').forEach(function(s){s.innerHTML=t;"
   "if(s.name=='el_voice'){s.options[1].text='Native voice for each language';s.options[2].remove()}})</script>"
-  "<h2>OpenAI voices</h2><small>Used when a character is set to the OpenAI voice, and as the backup.</small>"
-  "<label>Buddy</label><select name=voice_buddy>" VOICE_OPTS
-  "<label>Bob</label><select name=voice_bob>" VOICE_OPTS
-  "<label>Faye</label><select name=voice_faye>" VOICE_OPTS
-  "<label>Maya</label><select name=voice_maya>" VOICE_OPTS
-  "<label>Cassie</label><select name=voice_cassie>" VOICE_OPTS
-  "<label>Speech recognition model</label><select name=stt_model><option value=''>keep current</option>"
-  "<option value=gpt-transcribe>gpt-transcribe (recommended)</option><option value=whisper-1>whisper-1 (retires 26 Feb 2027)</option></select>"
   "<h2>Home cameras</h2><small>Your own camera service (services/vision-service). When it is connected, a blurred picture of your home, "
   "taken only when nobody is in view, appears behind the avatar. It stays on your home network.</small>"
   "<label>Camera service address</label><input name=vision_url placeholder='http://192.168.1.10:8099'>"
@@ -652,7 +676,7 @@ static void urldecode(char *s){ char *o=s; for(char *p=s;*p;p++){
 
 static esp_err_t h_save(httpd_req_t *r){
     // API keys + URLs make this form ~1-2 KB: read it all (static: httpd stack is small).
-    static char buf[3072];
+    static char buf[4096];
     size_t want = r->content_len < sizeof buf - 1 ? r->content_len : sizeof buf - 1, got = 0;
     while (got < want) {
         int n = httpd_req_recv(r, buf + got, want - got);

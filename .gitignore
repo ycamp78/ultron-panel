@@ -11,3 +11,4 @@ test/host/unit/tfx
 test/host/unit/tel
 test/host/unit/tcf
 *.o
+test/host/unit/tge

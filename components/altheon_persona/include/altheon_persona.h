@@ -63,7 +63,7 @@ typedef enum {
 typedef struct {
     const char *name;         // Human name, e.g. "Italian"
     const char *locale;       // BCP-47, e.g. "it-IT"
-    const char *stt_tag;      // Whisper language tag, e.g. "it"
+    const char *stt_tag;      // language tag, e.g. "it"
     const char *tts_tag;      // TTS engine language param, e.g. "it-IT"
     bool        rtl;          // Right-to-left (Arabic)
     // Native greeting suffix — added after the persona greeting, e.g. "Ciao."
@@ -168,7 +168,7 @@ esp_err_t altheon_persona_set_language(altheon_lang_id_t lang);
 altheon_lang_id_t          altheon_persona_active_lang(void);
 const altheon_lang_desc_t *altheon_persona_lang_desc(altheon_lang_id_t lang);
 
-// Returns the STT language tag for the current active language (pass to Whisper).
+// Returns the STT language tag for the current active language (recognition hint).
 const char *altheon_persona_stt_tag(void);
 
 // ── Automatic language (default ON) ──────────────────────────────────────────
@@ -181,7 +181,7 @@ bool altheon_persona_auto_language(void);
 // Feed the language STT detected for the utterance ("italian" or "it").
 // Returns true if it is one of the 12 supported languages (TTS tag follows it).
 // Unknown languages still get a same-language reply via the prompt.
-bool altheon_persona_on_detected_language(const char *whisper_lang);
+bool altheon_persona_on_detected_language(const char *heard_lang);
 // Guess the language from the transcript itself (used when speech recognition
 // couldn't tell). Returns an ISO code ("it", "ja"...) or NULL when unsure.
 const char *altheon_persona_guess_language(const char *text);
