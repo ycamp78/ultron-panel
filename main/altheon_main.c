@@ -129,6 +129,10 @@ static void on_stt_language(const char *lang, void *ctx){
 static int64_t s_turn_end;   // last answer finished: for 6 s no name is needed
 // The agent from the owner's xiaozhi account: it hears, thinks and speaks there.
 static bool s_xz_on;              // it is the active agent
+static bool s_brain_xz;           // xiaozhi hears, thinks and speaks for the other characters too
+static int s_link_slot = ALTHEON_XZ_MAIN;
+// Which xiaozhi agent answers now; -1 = Gemini does.
+static int xz_slot(void){ return s_xz_on ? ALTHEON_XZ_MAIN : s_brain_xz ? altheon_xz_slot_for(altheon_persona_active()) : -1; }
 static void xz_select(void);
 static void on_turn_done(void *ctx);
 static const char *xz_name(void){ return altheon_config_get("xz_name", "Emily"); }
@@ -140,9 +144,9 @@ static bool called_word(const char *t, const char *w){
 }
 static bool on_overheard(const char *text, void *ctx){
     (void)ctx;
-    if (altheon_xz_linked() && (called_word(text, xz_name()) || (!strcasecmp(xz_name(), "Emily") && (called_word(text, "emilie") || called_word(text, "emili") || called_word(text, "emely"))))) {
+    if (altheon_xz_linked(ALTHEON_XZ_MAIN) && (called_word(text, xz_name()) || (!strcasecmp(xz_name(), "Emily") && (called_word(text, "emilie") || called_word(text, "emili") || called_word(text, "emely"))))) {
         if (!s_xz_on) xz_select();
-        altheon_xz_talk(text);    // a whole conversation; then we listen for names again
+        altheon_xz_talk(ALTHEON_XZ_MAIN, text);    // a whole conversation; then we listen for names again
         return false;
     }
     altheon_persona_id_t p = altheon_persona_called(text);
@@ -153,6 +157,7 @@ static bool on_overheard(const char *text, void *ctx){
     }
     altheon_ui_set_status(ALTHEON_UI_THINKING);
     if (s_xz_on || p != altheon_persona_active()) { s_xz_on = false; altheon_persona_switch_quiet(p); }
+    if (xz_slot() >= 0 && (altheon_xz_talk(xz_slot(), text) == ESP_OK || !altheon_config_ready())) return false;   // else Gemini answers
     return true;
 }
 // STT result -> hand to the agent (blocks on network; fine on the listen task).
@@ -267,9 +272,14 @@ static void on_bt_found(const altheon_bt_device_t *d, void *ctx){
 // (The "Altheon"/"Buddy" voice wake word needs the optional esp-sr models.)
 static void talk_task(void *arg){
     (void)arg;
-    if (s_xz_on && altheon_net_is_online()) {
+    int slot = xz_slot();
+    if (slot >= 0 && altheon_net_is_online()) {
         if (altheon_audio_listening()) { vTaskDelete(NULL); return; }       // one listener at a time
-        altheon_audio_chime(); altheon_xz_talk(NULL); vTaskDelete(NULL); return; }
+        altheon_audio_chime();
+        if (altheon_xz_talk(slot, NULL) != ESP_FAIL || s_xz_on || !altheon_config_ready()) { vTaskDelete(NULL); return; }
+        // xiaozhi can't be reached: Gemini helps out
+    }
+    if (s_brain_xz && slot < 0 && !altheon_config_ready()) { on_ai_problem("Press PWR and tap \"+ xiaozhi\" to link your xiaozhi account.", NULL); vTaskDelete(NULL); return; }
     if (!altheon_config_ready()) {
         on_ai_problem("Add your Gemini key: hold the face for 2 seconds.", NULL); vTaskDelete(NULL); return;
     }
@@ -330,6 +340,9 @@ static void panel_job(void *arg){
         altheon_xz_stop(); for (int i = 0; i < 100 && altheon_xz_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
         altheon_audio_set_always(j.v); altheon_config_set("listen_mode", j.v ? "always" : "tap"); show_listen_mode(j.v); }
     else if (j.what == 'b') speaker_on(j.v);
+    else if (j.what == 'x') { altheon_xz_stop(); s_brain_xz = j.v; altheon_config_set("brain", j.v ? "xiaozhi" : "gemini");
+        if (j.v && xz_slot() < 0) altheon_ui_show_message("Now link xiaozhi: tap \"+ xiaozhi\", or hold an agent."); }
+    else if (j.what == 'k') altheon_xz_link_start(j.v);
     else if (j.what == 'm') { altheon_audio_set_mic(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("mic", b); }
     else if (j.what == 'v') { s_volume = j.v; altheon_bsp_set_volume(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("volume", b); altheon_audio_chime(); }
     vTaskDelete(NULL);
@@ -341,8 +354,10 @@ static void panel_do(int what, int v){
 }
 static void xz_select(void){ s_xz_on = true; altheon_ui_set_skin("xiaozhi_pink"); altheon_ui_set_persona_name(xz_name()); }
 static void xz_link(const char *code, const char *text, bool done){
-    altheon_ui_link_page(code, text, done);
-    if (done) { altheon_gemini_extra_name(xz_name()); panel_do('a', ALTHEON_PERSONA_MAX); }
+    char t[200]; snprintf(t, sizeof t, "%s%s%s", s_link_slot < ALTHEON_PERSONA_MAX ? altheon_persona_display_name(s_link_slot) : "", s_link_slot < ALTHEON_PERSONA_MAX ? "'s own xiaozhi agent.\n" : "", text);
+    altheon_ui_link_page(code, t, done);
+    if (done && s_link_slot == ALTHEON_XZ_MAIN) altheon_gemini_extra_name(xz_name());
+    if (done) { if (s_link_slot != ALTHEON_XZ_MAIN && !s_brain_xz) panel_do('x', 1); panel_do('a', s_link_slot); }
 }
 static void xz_state(altheon_xz_state_t s){
     if (s == ALTHEON_XZ_IDLE) on_turn_done(NULL);
@@ -362,9 +377,15 @@ static void xz_emotion(const char *e){
     }
 }
 static void xz_problem(const char *t){ altheon_ui_show_message(t); }
+static void panel_held(int i);
 static void panel_agent(int i){
-    if (i < ALTHEON_PERSONA_MAX || altheon_xz_linked()) { panel_do('a', i); return; }
-    if (altheon_net_is_online()) altheon_xz_link_start();
+    if (i < ALTHEON_PERSONA_MAX || altheon_xz_linked(ALTHEON_XZ_MAIN)) { panel_do('a', i); return; }
+    panel_held(i);
+}
+static void panel_brain(bool on){ panel_do('x', on); }
+static void panel_held(int i){
+    s_link_slot = i;
+    if (altheon_net_is_online()) panel_do('k', i);
     else altheon_ui_link_page("", "No internet. Connect the Wi-Fi first.", false);
 }
 static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the face for 2 seconds.", NULL); return; } panel_do('l', on); }
@@ -377,7 +398,8 @@ static char s_fault[96];
 static void panel_info(altheon_ui_panel_info_t *o){
     static const char *const NAMES[] = { "Altheon","Buddy","Bob","Faye","Maya","Cassie" };
     for (int i = 0; i < ALTHEON_PERSONA_MAX; i++) o->agents[i] = NAMES[i];
-    o->agents[ALTHEON_PERSONA_MAX] = altheon_xz_linked() ? xz_name() : "+ xiaozhi";
+    o->agents[ALTHEON_PERSONA_MAX] = altheon_xz_linked(ALTHEON_XZ_MAIN) ? xz_name() : "+ xiaozhi";
+    o->xiaozhi = s_brain_xz; for (int i = 0; i < ALTHEON_UI_AGENTS; i++) o->own[i] = altheon_xz_linked(i);
     o->agent = s_xz_on ? ALTHEON_PERSONA_MAX : (int)altheon_persona_active(); o->volume = s_volume; o->always_listen = altheon_audio_always(); o->mic = altheon_audio_mic();
     int h, t, v; altheon_audio_timing(&h, &t, &v);
     int n = snprintf(o->status, sizeof o->status, "Gemini key: %s.  ", altheon_config_ready() ? "saved" : "missing");
@@ -389,7 +411,7 @@ static void panel_info(altheon_ui_panel_info_t *o){
 static void on_key(altheon_key_t k){
     if (k == ALTHEON_KEY_PWR) altheon_ui_panel_toggle();
     else {
-        int n = ALTHEON_PERSONA_MAX + (altheon_xz_linked() ? 1 : 0);
+        int n = ALTHEON_PERSONA_MAX + (altheon_xz_linked(ALTHEON_XZ_MAIN) ? 1 : 0);
         panel_do('a', ((s_xz_on ? ALTHEON_PERSONA_MAX : (int)altheon_persona_active()) + 1) % n);
     }
 }
@@ -1853,7 +1875,7 @@ void app_main(void) {
     static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
                                                .share=wifi_ui_share, .setup_page=wifi_ui_page };
     static const altheon_ui_panel_cbs_t pcb = { .info=panel_info, .agent=panel_agent, .always_listen=panel_always,
-                                                .volume=panel_volume, .mic=panel_mic, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
+                                                .volume=panel_volume, .mic=panel_mic, .brain=panel_brain, .agent_held=panel_held, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
     altheon_ui_panel_set_cbs(&pcb);
     s_volume = atoi(altheon_config_get("volume", "70")); altheon_bsp_set_volume(s_volume);
     altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));
@@ -1970,7 +1992,8 @@ void app_main(void) {
         static const altheon_xz_cbs_t xcb = { .on_link=xz_link, .on_state=xz_state, .on_text=xz_text, .on_problem=xz_problem, .on_emotion=xz_emotion };
         altheon_xz_init(&xcb);
         if (!strcmp(altheon_config_get("speaker", ""), "on")) speaker_start();
-        if (altheon_xz_linked()) { altheon_gemini_extra_name(xz_name()); if (!strcmp(altheon_config_get("agent", ""), "xiaozhi")) xz_select(); }
+        s_brain_xz = !strcmp(altheon_config_get("brain", ""), "xiaozhi");
+        if (altheon_xz_linked(ALTHEON_XZ_MAIN)) { altheon_gemini_extra_name(xz_name()); if (!strcmp(altheon_config_get("agent", ""), "xiaozhi")) xz_select(); }
     }
     altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
     altheon_persona_set_growth_enabled(strcmp(altheon_config_get("growth", "on"), "off") != 0);

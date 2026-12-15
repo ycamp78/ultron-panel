@@ -3,6 +3,15 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## xiaozhi for every agent (v8.0)
+- Control panel > `AI: Gemini / xiaozhi` (config `brain`): with xiaozhi, all characters
+  hear, think and speak there. Hold an agent to link its own xiaozhi agent (voice,
+  character and language are chosen at xiaozhi.me); the others use the main one.
+- Each character is a device of its own for xiaozhi, with a made-up local address
+  (`altheon_xiaozhi.c`, slots). If xiaozhi can't be reached, Gemini answers.
+- Still Gemini: hearing names in "Always listen", reminders, warnings, home control.
+- Automatic language: no longer told to reply in the last of the 12 set languages.
+
 ## Microphone (v7.9)
 - Control panel > Mic: near / room (default) / far. Sets the microphone chip's gain
   (30 / 34.5 / 37.5 dB; it was always 30) and how quiet a voice counts as speech.

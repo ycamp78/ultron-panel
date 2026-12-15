@@ -72,7 +72,7 @@ void altheon_ui_set_net(const char *status);
 
 // --- control panel + listening choice ------------------------------------------
 #define ALTHEON_UI_AGENTS 7              // the last one: the xiaozhi agent, or "+ xiaozhi"
-typedef struct { const char *agents[ALTHEON_UI_AGENTS]; int agent, volume; bool always_listen; int mic; char status[200]; } altheon_ui_panel_info_t;
+typedef struct { const char *agents[ALTHEON_UI_AGENTS]; int agent, volume; bool always_listen; int mic; bool xiaozhi, own[ALTHEON_UI_AGENTS]; char status[200]; } altheon_ui_panel_info_t;
 typedef struct {                              // called from the LVGL task: return at once
     void (*info)(altheon_ui_panel_info_t *out);
     void (*agent)(int index);
@@ -80,6 +80,8 @@ typedef struct {                              // called from the LVGL task: retu
     void (*volume)(int pct);
     void (*phone_setup)(void);
     void (*mic)(int mode);                    // 0 close by, 1 in the room, 2 across the room
+    void (*brain)(bool xiaozhi);              // who hears, thinks and speaks
+    void (*agent_held)(int i);                // an agent held down: give it its own xiaozhi agent
     void (*speaker)(bool on);                 // Bluetooth speaker page: opened / turned off
     void (*link_closed)(void);                // the linking page was closed
 } altheon_ui_panel_cbs_t;

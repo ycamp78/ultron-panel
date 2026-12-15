@@ -43,6 +43,10 @@ static void mode_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_da
 static void wifi_cb(lv_event_t *e) { close_cb(e); altheon_ui_wifi_show(); }
 static void phone_cb(lv_event_t *e) { close_cb(e); if (s_cb.phone_setup) s_cb.phone_setup(); }
 static void spk_cb(lv_event_t *e) { close_cb(e); if (s_cb.speaker) s_cb.speaker(true); }
+static void held_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); close_cb(e); if (s_cb.agent_held) s_cb.agent_held(i); }
+static lv_obj_t *s_brain; static bool s_brain_v;
+static void brain_text(void) { lv_label_set_text(lv_obj_get_child(s_brain, 0), s_brain_v ? "AI: xiaozhi" : "AI: Gemini"); }
+static void brain_cb(lv_event_t *e) { (void)e; s_brain_v = !s_brain_v; brain_text(); if (s_cb.brain) s_cb.brain(s_brain_v); }
 static lv_obj_t *s_mic; static int s_mic_v;
 static void mic_text(void) { static const char *const T[3] = { "Mic: near", "Mic: room", "Mic: far" }; lv_label_set_text(lv_obj_get_child(s_mic, 0), T[s_mic_v]); }
 static void mic_cb(lv_event_t *e) { (void)e; s_mic_v = (s_mic_v + 1) % 3; mic_text(); if (s_cb.mic) s_cb.mic(s_mic_v); }
@@ -59,8 +63,15 @@ static void open_panel(void) {
     lv_obj_t *t = lv_label_create(s_scr);
     lv_label_set_text(t, "Control panel"); lv_obj_set_pos(t, 32, 34); lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(t, COL_TEXT, 0);
     button(s_scr, LV_SYMBOL_CLOSE, 404, 26, 44, 38, close_cb, 0);
-    heading("Agent", 76);
+    s_brain_v = in.xiaozhi; s_brain = button(s_scr, "", 252, 26, 144, 38, brain_cb, 0); brain_text();
+    heading("Agent (hold one for its own xiaozhi voice)", 76);
     for (int i = 0; i < ALTHEON_UI_AGENTS; i++) s_agent[i] = button(s_scr, in.agents[i] ? in.agents[i] : "?", 32 + (i % 4) * 105, 100 + (i / 4) * 46, 100, 40, agent_cb, i);
+    for (int i = 0; i < ALTHEON_UI_AGENTS; i++) {
+        lv_obj_remove_event_cb(s_agent[i], agent_cb);                // a long press is not a click
+        lv_obj_add_event_cb(s_agent[i], agent_cb, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(s_agent[i], held_cb, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+        if (in.own[i]) lv_obj_set_style_text_color(lv_obj_get_child(s_agent[i], 0), lv_color_hex(0xFF9CCB), 0);
+    }
     pick(s_agent, ALTHEON_UI_AGENTS, in.agent);
     heading("Listening", 198);
     s_mode[0] = button(s_scr, "Tap to listen", 32, 222, 204, 40, mode_cb, 0);

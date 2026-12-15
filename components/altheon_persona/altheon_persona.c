@@ -832,8 +832,9 @@ const char *altheon_persona_system_prompt(void) {
         snprintf(lang, sizeof lang,
                  "Always reply in the same language the user just spoke or wrote, "
                  "even if it changes from one message to the next. "
-                 "If the language is unclear, use %s. %s",
-                 LANGS[P.active_lang].name, lang_instruction(P.active_lang));
+                 "Any language is fine, not only those you were set up with. "
+                 "Only if the language can't be told at all, use %s.",
+                 LANGS[P.active_lang].name);
     else
         snprintf(lang, sizeof lang, "%s", lang_instruction(P.active_lang));
     const char *speaker = P.active_name[0] ? P.active_name : "someone";
