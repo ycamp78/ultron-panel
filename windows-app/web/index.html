@@ -23,11 +23,21 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 #code{font-size:44px;letter-spacing:10px;font-weight:700;text-align:center;color:#ff7ab8;min-height:66px}
 .seg{display:flex;gap:8px}.seg button{flex:1;border:1px solid var(--line)}.seg button.on{border-color:var(--c);color:var(--c)}
 .dv{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}.dv b{display:block}.dv .row{margin-top:6px;flex-wrap:wrap}.dv .row>*{flex:1 1 auto}.dv input{padding:6px 10px!important}.dv button{padding:6px 10px;font-size:14px}
+#home{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:0 16px 4px}
+.hc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 14px;min-width:150px;max-width:300px;text-align:left;font-size:14px;line-height:1.35}
+#clkT{font-size:30px;font-weight:600;letter-spacing:1px}#wxT{font-size:26px;font-weight:600}.hc .d{color:var(--d);font-size:13px}.hc b{font-weight:600}
+#calL div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#calL .t{color:var(--c)}
+@media(max-height:700px){#home{display:none}}
 @media(max-height:620px){#say{min-height:52px}#who{font-size:20px}}
 </style></head><body>
 <div id="app">
  <div id="top"><div class="seg" role="group" aria-label="Listening"><button id="mTap">Tap to listen</button><button id="mAlways">Always listen</button></div>
   <div class="row" style="flex:none"><button id="full" title="Full screen (F11)">Full screen</button><button id="gear">Settings</button></div></div>
+ <div id="home">
+  <div class="hc" id="clk"><div id="clkT" aria-live="off"></div><div class="d" id="clkD"></div></div>
+  <button class="hc" id="wxC" title="Refresh the weather" style="border:1px solid var(--line)"><div id="wxT">--</div><div id="wxS" class="d">Weather…</div><div id="wxP" class="d"></div></button>
+  <div class="hc" id="calC"><div class="d"><b>Calendar</b></div><div id="calL"><span class="d">…</span></div></div>
+ </div>
  <button id="face" aria-label="Talk"><canvas id="cv"></canvas></button>
  <div id="who"></div><div id="status" role="status"></div><div id="say" aria-live="polite"></div>
  <div id="agents"></div>
@@ -41,6 +51,8 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label for="vol">Altheon's volume</label><input id="vol" type="range" min="0" max="1" step=".05">
  <label>The microphone hears</label><div class="seg" id="sens"><button>Close by</button><button>In the room</button><button>Far away</button></div>
  <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
+ <label for="loc">Where I am, for the weather</label><select id="loc"><option value="">Automatic (my city if set, else internet location)</option><option value="ip">Internet location (about the town)</option><option value="gps">GPS of this computer</option><option value="city">My city above</option></select>
+ <small>Internet location asks a free lookup site which town your connection is in. GPS needs Windows Location turned on and your OK when Edge asks.</small>
  <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button></div>
  <h3>Behaviour</h3>
  <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
@@ -48,6 +60,9 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
+ <h3>Calendar</h3><div id="cals"></div>
+ <div class="row"><input id="calName" maxlength="40" placeholder="Name, e.g. Google" aria-label="Calendar name"><input id="calUrl" autocomplete="off" placeholder="Paste the iCal address" aria-label="iCal address"><button id="calAdd" type="button">Add</button></div><small id="calMsg"></small>
+ <details><summary>Where do I find the address?</summary><small><b>Google Calendar</b> (on a computer, calendar.google.com): Settings, pick the calendar on the left, Integrate calendar, copy <b>Secret address in iCal format</b>.<br><b>iPhone / iCloud</b>: Calendar app, Calendars, the (i) next to the calendar, turn on <b>Public Calendar</b>, Share Link, copy it. Anyone who has that link can read the calendar, so keep it private.<br>The address is a secret: Altheon keeps it encrypted for your Windows account. It can only read, never change your calendar.</small></details>
  <h3>Music</h3>
  <label for="spId">Spotify Client ID <span id="spOn"></span></label><div class="row"><input id="spId" autocomplete="off" placeholder="paste your Client ID"><button id="spBtn" type="button">Connect Spotify</button></div><small id="spMsg"></small>
  <details><summary>How to connect Spotify (needs Spotify Premium)</summary><small>1. Open developer.spotify.com/dashboard and sign in. Choose Create app.<br>2. Any name. As Redirect URI type exactly: <b>http://127.0.0.1:47615/spotify/callback</b><br>3. Tick "Web API", save, open Settings and copy the Client ID here.<br>4. Press Connect Spotify, sign in on Spotify's own page and press Agree. Altheon never sees your password.<br>Spotify's rules: the app's owner must have Premium, up to 5 people can use it, and playing needs the Spotify app open on a computer or phone.</small></details>
@@ -266,7 +281,7 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -305,6 +320,27 @@ function drawSpot(){$("spId").value=S.spotifyId||"";$("spOn").textContent=S.spot
 $("spBtn").onclick=async()=>{try{if(S.spotifyOn){await call("/api/spotify",{off:true});await load();drawSpot();$("spMsg").textContent="Disconnected.";return}
  await call("/api/spotify",{clientId:$("spId").value});$("spMsg").textContent="Spotify's page is open in your browser. Sign in and press Agree, then come back here."}catch(e){$("spMsg").textContent=e.message}};
 
+// ---- home: clock, weather, calendar --------------------------------------------------------------
+function tick(){const d=new Date();$("clkT").textContent=d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});$("clkD").textContent=d.toLocaleDateString([],{weekday:"long",day:"numeric",month:"long"})}
+tick();setInterval(tick,10000);
+const gps=()=>new Promise(r=>{if(!navigator.geolocation)return r(null);navigator.geolocation.getCurrentPosition(p=>r(p.coords),()=>r(null),{timeout:8000,maximumAge:600000})});
+function dayName(ms){const d=new Date(ms),t=new Date(),n=(a,b)=>a.toDateString()==b.toDateString();if(n(d,t))return"Today";const m=new Date(t);m.setDate(t.getDate()+1);return n(d,m)?"Tomorrow":d.toLocaleDateString([],{weekday:"short",day:"numeric"})}
+async function home(){let q="";try{if(S.loc=="gps"){const c=await gps();if(c)q="?lat="+c.latitude.toFixed(4)+"&lon="+c.longitude.toFixed(4)}
+ const h=await call("/api/home"+q);
+ if(h.wx){$("wxT").textContent=Math.round(h.wx.Temp)+"°C";$("wxS").textContent=h.wx.Sky+" · "+Math.round(h.wx.Lo)+"° / "+Math.round(h.wx.Hi)+"°";$("wxP").textContent=h.wx.Place+(h.src=="gps"?" (GPS)":h.src=="gps-denied"?" (GPS was refused, using internet location)":h.src=="ip"?" (internet location)":"")}
+ else{$("wxT").textContent="--";$("wxS").textContent=h.wxText||h.wxError||"No weather";$("wxP").textContent=""}
+ const L=$("calL");L.replaceChildren();
+ if(!h.cals){L.append(el("span","d","Not connected. Settings, Calendar."))}
+ else if(!h.events.length){L.append(el("span","d","Nothing planned this week."))}
+ else{let last="";for(const e of h.events.slice(0,4)){const dn=dayName(e.Start);const t=e.AllDay?"all day":new Date(e.Start).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});const r=el("div",0);r.append(el("span","t",(dn==last?"":dn+" ")+t+" "));r.append(document.createTextNode(e.Title));r.title=e.Title+(e.Where?" — "+e.Where:"");L.append(r);last=dn}}
+ if(h.calErrors&&h.calErrors.length)$("calL").append(el("div","d","A calendar could not be read."))
+}catch(e){$("wxS").textContent="Weather unavailable"}}
+$("wxC").onclick=()=>home();
+setInterval(()=>{if(!document.hidden)home()},15*60*1000);
+async function cals(){const l=await call("/api/cals");$("cals").replaceChildren(...(l.length?l:[null]).map(n=>{if(!n)return el("small",0,"No calendar yet.");const d=el("div","dv");d.append(el("b",0,n));const r=el("div","row");r.append(btn("Remove",()=>call("/api/cals?del="+encodeURIComponent(n),{}).then(()=>{cals();home()})));d.append(r);return d}))}
+$("calAdd").onclick=async()=>{$("calMsg").textContent="Checking the calendar…";try{const r=await call("/api/cals",{name:$("calName").value,url:$("calUrl").value});$("calUrl").value="";$("calName").value="";$("calMsg").textContent="Added. "+r.found+" events in the next 30 days.";cals();home()}catch(e){$("calMsg").textContent=e.message}};
+$("loc").onchange=e=>put({loc:e.target.value}).then(()=>home());
+
 // ---- weather sources ---------------------------------------------------------------------------
 function drawWx(){const L=S.weather||[];$("wx").replaceChildren(...L.map((w,i)=>{const d=el("div","dv"),r=el("div","row");const c=document.createElement("input");c.type="checkbox";c.checked=w.on;c.setAttribute("aria-label",w.name+" on");c.style.cssText="flex:none;width:18px;height:18px";c.onchange=()=>wxSave(L.map((x,j)=>j==i?{...x,on:c.checked}:x));
  r.append(c,el("b",0,w.name),btn("Up",()=>{if(i>0){const m=[...L];[m[i-1],m[i]]=[m[i],m[i-1]];wxSave(m)}}),btn("Down",()=>{if(i<L.length-1){const m=[...L];[m[i+1],m[i]]=[m[i],m[i+1]];wxSave(m)}}));d.append(r);
@@ -335,5 +371,5 @@ ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.pus
  else if(kind=="spotify"){load().then(()=>{drawSpot();$("spMsg").textContent="Spotify is connected."})}
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
-load().then(()=>{status("idle");if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
+load().then(()=>{status("idle");home();if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
 </script></body></html>

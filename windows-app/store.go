@@ -36,6 +36,7 @@ type settings struct {
 	Popups       bool     `json:"popups"` // small window for each task
 	WeatherOrder []string `json:"weatherOrder"`
 	SpotifyID    string   `json:"spotifyId"`
+	Loc          string   `json:"loc"`     // weather place: "" = automatic, ip, gps, city
 	Country      string   `json:"country"` // shop country: it, uk, de, fr, es, com
 }
 type spotTok struct {
@@ -55,6 +56,7 @@ type store struct {
 	Addons    []addon           `json:"addons"`
 	WKeys     map[string]string `json:"wkeys"`
 	Spot      spotTok           `json:"spot"`
+	Cals      []calSrc          `json:"cals"`
 }
 
 var (
@@ -103,6 +105,9 @@ func loadStore() {
 			st.WKeys[k] = unlock(v)
 		}
 		st.Spot.Refresh = unlock(st.Spot.Refresh)
+		for i := range st.Cals {
+			st.Cals[i].URL = unlock(st.Cals[i].URL)
+		}
 	}
 }
 
@@ -111,6 +116,10 @@ func saveStore() error {
 	c := st
 	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
 	c.Spot.Refresh = lock(st.Spot.Refresh)
+	c.Cals = make([]calSrc, len(st.Cals))
+	for i, k := range st.Cals {
+		c.Cals[i] = calSrc{k.Name, lock(k.URL)}
+	}
 	c.WKeys = map[string]string{}
 	for k, v := range st.WKeys {
 		c.WKeys[k] = lock(v)
@@ -137,7 +146,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "loc": s.Loc, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -170,6 +179,10 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		get("control", &s.Control)
 		get("popups", &s.Popups)
 		get("country", &s.Country)
+		get("loc", &s.Loc)
+		if s.Loc != "" && s.Loc != "ip" && s.Loc != "gps" && s.Loc != "city" {
+			s.Loc = ""
+		}
 		if v, ok := in["weatherOrder"]; ok {
 			var o []string
 			json.Unmarshal(v, &o)

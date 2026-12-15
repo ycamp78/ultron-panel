@@ -41,6 +41,7 @@ func toolList() []obj {
 	}
 	t = append(t, addonTools()...)
 	t = append(t, musicTools()...)
+	t = append(t, calTools()...)
 	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
@@ -60,6 +61,9 @@ func runTool(name string, a map[string]any) string {
 		return r
 	}
 	if r, ok := runMusicTool(name, a); ok {
+		return r
+	}
+	if r, ok := runCalTool(name, a); ok {
 		return r
 	}
 	switch name {
@@ -100,7 +104,12 @@ func runTool(name string, a map[string]any) string {
 			c = current().City
 		}
 		if c == "" {
-			return "No city is set. Ask the user which city."
+			if p, err := ipPlace(); err == nil {
+				c = p.Name
+			}
+		}
+		if c == "" {
+			return "No city is set and the place could not be found. Ask the user which city."
 		}
 		return weather(c)
 	case "set_reminder":
