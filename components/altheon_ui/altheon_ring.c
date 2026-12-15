@@ -7,8 +7,8 @@
 #include <stdatomic.h>
 
 #define BARS  60
-#define R0    104          // inner end of the bars
-#define MAXL  42           // longest bar
+#define R0    92          // inner end of the bars
+#define MAXL  36           // longest bar
 static lv_obj_t *s_obj;
 static lv_color_t s_col;
 static int s_mode;
@@ -54,7 +54,7 @@ static void draw(lv_event_t *e) {
         float r1 = R0 + s_len[i];
         lv_point_t p = { c.x + (lv_coord_t)lroundf(R0 * s_sn[i]), c.y - (lv_coord_t)lroundf(R0 * s_cs[i]) };
         lv_point_t q = { c.x + (lv_coord_t)lroundf(r1 * s_sn[i]), c.y - (lv_coord_t)lroundf(r1 * s_cs[i]) };
-        ln.color = s_len[i] > 24 ? lv_color_mix(lv_color_white(), s_col, (uint8_t)((s_len[i] - 24) * 6)) : s_col;
+        ln.color = s_len[i] > 20 ? lv_color_mix(lv_color_white(), s_col, (uint8_t)((s_len[i] - 20) * 7)) : s_col;
         ln.opa = (lv_opa_t)(255 * (s_glow[i] > 1 ? 1 : s_glow[i]));
         lv_draw_line(ctx, &ln, &p, &q);
     }

@@ -139,8 +139,8 @@ static void dev_temp(lv_event_t *e) {
 static void build_devices(void) {
     if (!s_dev_row) {
         s_dev_row = lv_obj_create(s_main);
-        lv_obj_set_size(s_dev_row, 464, 102);
-        lv_obj_align(s_dev_row, LV_ALIGN_TOP_MID, 0, 314);
+        lv_obj_set_size(s_dev_row, 424, 92);
+        lv_obj_align(s_dev_row, LV_ALIGN_TOP_MID, 0, 304);
         lv_obj_set_flex_flow(s_dev_row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_all(s_dev_row, 2, 0); lv_obj_set_style_pad_column(s_dev_row, 8, 0);
         lv_obj_set_style_bg_opa(s_dev_row, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(s_dev_row, 0, 0);
@@ -150,15 +150,15 @@ static void build_devices(void) {
     }
     lv_obj_clean(s_dev_row);
     // with device tiles on screen there is less room for the message
-    lv_obj_set_style_text_font(s_msg_lbl, s_dev_n ? &lv_font_montserrat_14 : &lv_font_montserrat_20, 0);
-    lv_obj_align(s_msg_lbl, LV_ALIGN_BOTTOM_MID, 0, s_dev_n ? -30 : -40);
+    lv_obj_set_style_text_font(s_msg_lbl, s_dev_n ? &lv_font_montserrat_14 : &lv_font_montserrat_16, 0);
+    lv_obj_align(s_msg_lbl, LV_ALIGN_BOTTOM_MID, 0, s_dev_n ? -46 : -56);
     if (!s_dev_n) { lv_obj_add_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_clear_flag(s_dev_row, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < s_dev_n; i++) {
         const altheon_home_item_t *d = &s_dev[i];
         bool heat = d->kind == AH_HEATER;
         lv_obj_t *t = lv_obj_create(s_dev_row);
-        lv_obj_set_size(t, heat ? 136 : 104, 96);
+        lv_obj_set_size(t, heat ? 124 : 90, 88);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_radius(t, 14, 0); lv_obj_set_style_pad_all(t, 6, 0); lv_obj_set_style_border_width(t, 0, 0);
         lv_obj_set_style_bg_color(t, d->on ? (heat ? lv_color_hex(0x5A2A12) : lv_color_hex(0x1C2C44)) : lv_color_hex(0x161A22), 0);
@@ -170,7 +170,7 @@ static void build_devices(void) {
         lv_obj_t *n = lv_label_create(t);
         char line[48]; snprintf(line, sizeof line, "%s %s", sym, d->name);
         lv_label_set_text(n, line); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(n, heat ? 116 : 92); lv_obj_align(n, LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_set_size(n, heat ? 112 : 78, 18); lv_obj_align(n, LV_ALIGN_TOP_LEFT, 0, 0);
         lv_obj_set_style_text_color(n, lv_color_hex(0xE6EAF0), 0);
         lv_obj_t *v = lv_label_create(t);
         if (heat && !isnan(d->target)) snprintf(line, sizeof line, "%.1f° > %.1f°", isnan(d->temp) ? d->target : d->temp, d->target);
@@ -189,7 +189,7 @@ static void build_devices(void) {
         }
         if (heat && !isnan(d->target)) {
             for (int k = 0; k < 2; k++) {
-                lv_obj_t *b = lv_btn_create(t); lv_obj_set_size(b, 50, 26);
+                lv_obj_t *b = lv_btn_create(t); lv_obj_set_size(b, 50, 24);
                 lv_obj_align(b, k ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, 0, 0);
                 lv_obj_set_style_radius(b, 10, 0); lv_obj_set_style_bg_color(b, lv_color_hex(0x2A3140), 0);
                 lv_obj_add_event_cb(b, dev_temp, LV_EVENT_CLICKED, (void *)(intptr_t)(i * 2 + k));
@@ -239,7 +239,7 @@ esp_err_t altheon_ui_init(void) {
 
     // the ring, with who is active and what they are doing in its middle
     s_ring = altheon_ring_create(s_main);
-    lv_obj_align(s_ring, LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_align(s_ring, LV_ALIGN_TOP_MID, 0, 28);
     lv_obj_add_event_cb(s_ring, talk_cb, LV_EVENT_SHORT_CLICKED, NULL);    // tap: talk
     lv_obj_add_event_cb(s_ring, setup_cb, LV_EVENT_LONG_PRESSED, NULL);    // hold: setup page
     altheon_ring_color(skin_color("sentinel_blue"));
@@ -252,16 +252,16 @@ esp_err_t altheon_ui_init(void) {
 
     s_status_lbl = lv_label_create(s_ring);
     lv_label_set_text(s_status_lbl, "");
-    lv_obj_set_style_text_font(s_status_lbl, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(s_status_lbl, &lv_font_montserrat_16, 0);
     lv_obj_align(s_status_lbl, LV_ALIGN_CENTER, 0, 24);
     lv_obj_set_style_text_color(s_status_lbl, lv_color_hex(0xB9C2CC), 0);
 
     s_msg_lbl = lv_label_create(s_main);
     lv_label_set_long_mode(s_msg_lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_msg_lbl, 440);
+    lv_obj_set_width(s_msg_lbl, 416);
     lv_obj_set_style_text_align(s_msg_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(s_msg_lbl, &lv_font_montserrat_20, 0);
-    lv_obj_align(s_msg_lbl, LV_ALIGN_BOTTOM_MID, 0, -40);
+    lv_obj_set_style_text_font(s_msg_lbl, &lv_font_montserrat_16, 0);
+    lv_obj_align(s_msg_lbl, LV_ALIGN_BOTTOM_MID, 0, -56);
     lv_obj_set_style_text_color(s_msg_lbl, lv_color_hex(0xE6EAF0), 0);
     lv_label_set_text(s_msg_lbl, "");
 
@@ -307,7 +307,7 @@ esp_err_t altheon_ui_init(void) {
     lv_obj_add_flag(s_net_lbl, LV_OBJ_FLAG_CLICKABLE);          // tap: choose a network
     lv_obj_set_ext_click_area(s_net_lbl, 24);
     lv_obj_add_event_cb(s_net_lbl, net_tap, LV_EVENT_CLICKED, NULL);
-    lv_obj_align(s_net_lbl, LV_ALIGN_BOTTOM_MID, 0, -6);
+    lv_obj_align(s_net_lbl, LV_ALIGN_BOTTOM_MID, 0, -26);
     lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(0x6A7486), 0);
 
     // pairing overlay (hidden)

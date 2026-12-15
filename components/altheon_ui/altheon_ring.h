@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "lvgl.h"
 #include "altheon_ui.h"      // altheon_ui_status_t = the ring's modes
-#define ALTHEON_RING_SIZE 304
+#define ALTHEON_RING_SIZE 268
 lv_obj_t *altheon_ring_create(lv_obj_t *parent);
 void altheon_ring_color(lv_color_t c);
 void altheon_ring_mode(int status);

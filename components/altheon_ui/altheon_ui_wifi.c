@@ -17,7 +17,7 @@
 #define COL_DIM   lv_color_hex(0x9AA4B5)
 #define COL_BLUE  lv_color_hex(0x2F6FE0)
 #define COL_BAD   lv_color_hex(0xFF8A80)
-#define FONT      (&lv_font_montserrat_20)
+#define FONT      (&lv_font_montserrat_16)
 
 typedef enum { IN_SHOW, IN_LIST, IN_RESULT, IN_QR } in_op_t;
 typedef struct { in_op_t op; int n; bool ok, bad_pw; char ssid[33]; char text[64]; void *data; } in_t;
@@ -68,7 +68,7 @@ static void page(const char *title) {
     if (s_body) lv_obj_del(s_body);
     s_list = s_pw = s_note = NULL;
     s_body = lv_obj_create(s_scr);
-    lv_obj_set_size(s_body, 480, 420); lv_obj_align(s_body, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(s_body, 432, 380); lv_obj_align(s_body, LV_ALIGN_BOTTOM_MID, 0, -24);
     lv_obj_set_style_bg_opa(s_body, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(s_body, 0, 0);
     lv_obj_set_style_pad_all(s_body, 0, 0); lv_obj_set_style_radius(s_body, 0, 0);
     lv_obj_clear_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
@@ -117,19 +117,19 @@ static void eye_cb(lv_event_t *e) {
 static void page_password(const char *ssid, const char *note) {
     if (ssid != s_ssid) snprintf(s_ssid, sizeof s_ssid, "%s", ssid);
     page(s_ssid);
-    s_note = label(s_body, note ? note : "Type the Wi-Fi password", note ? COL_BAD : COL_DIM, 440);
-    lv_obj_set_pos(s_note, 20, 2);
+    s_note = label(s_body, note ? note : "Type the Wi-Fi password", note ? COL_BAD : COL_DIM, 416);
+    lv_obj_set_pos(s_note, 10, 2);
     s_pw = lv_textarea_create(s_body);
     lv_textarea_set_one_line(s_pw, true); lv_textarea_set_max_length(s_pw, 63);
     lv_textarea_set_password_mode(s_pw, false);                    // easier to get right; the eye hides it
-    lv_obj_set_size(s_pw, 270, 52); lv_obj_set_pos(s_pw, 16, 34);
+    lv_obj_set_size(s_pw, 260, 42); lv_obj_set_pos(s_pw, 8, 26);
     lv_obj_set_style_text_font(s_pw, FONT, 0); lv_obj_set_style_bg_color(s_pw, COL_CARD, 0);
     lv_obj_set_style_text_color(s_pw, COL_TEXT, 0); lv_obj_set_style_border_color(s_pw, COL_BLUE, 0);
-    lv_obj_set_pos(button(s_body, LV_SYMBOL_EYE_CLOSE, 52, 52, eye_cb, NULL), 294, 34);
-    lv_obj_t *go = button(s_body, "Connect", 110, 52, connect_cb, NULL);
-    lv_obj_set_pos(go, 354, 34); lv_obj_set_style_bg_color(go, COL_BLUE, 0);
+    lv_obj_set_pos(button(s_body, LV_SYMBOL_EYE_CLOSE, 42, 42, eye_cb, NULL), 276, 26);
+    lv_obj_t *go = button(s_body, "Connect", 98, 42, connect_cb, NULL);
+    lv_obj_set_pos(go, 326, 26); lv_obj_set_style_bg_color(go, COL_BLUE, 0);
     lv_obj_t *kb = lv_keyboard_create(s_body);
-    lv_obj_set_size(kb, 480, 316); lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(kb, 432, 296); lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(kb, s_pw);
     lv_obj_set_style_text_font(kb, FONT, 0); lv_obj_set_style_bg_color(kb, COL_BG, 0);
     lv_obj_set_style_bg_color(kb, COL_CARD, LV_PART_ITEMS); lv_obj_set_style_text_color(kb, COL_TEXT, LV_PART_ITEMS);
@@ -150,8 +150,8 @@ static void show_qr(const char *text, int y) {
 static void android_cb(lv_event_t *e) {
     (void)e;
     page("Android phone");
-    s_note = label(s_body, "Preparing the code...", COL_TEXT, 440);
-    lv_obj_align(s_note, LV_ALIGN_BOTTOM_MID, 0, -14); lv_obj_set_style_text_align(s_note, LV_TEXT_ALIGN_CENTER, 0);
+    s_note = label(s_body, "Preparing the code...", COL_TEXT, 420);
+    lv_obj_align(s_note, LV_ALIGN_BOTTOM_MID, 0, -6); lv_obj_set_style_text_align(s_note, LV_TEXT_ALIGN_CENTER, 0);
     if (s_cb.share) s_cb.share(true);
 }
 // Escapes for the standard Wi-Fi QR format.
@@ -167,8 +167,8 @@ static void iphone_cb(lv_event_t *e) {
     char a[70], b[134], q[230];
     wifi_esc(a, sizeof a, s_ap_ssid); wifi_esc(b, sizeof b, s_ap_pass);
     snprintf(q, sizeof q, "WIFI:T:WPA;S:%s;P:%s;;", a, b);
-    s_note = label(s_body, "1. Scan with the Camera and join.\n2. In Safari open 192.168.4.1\n3. Choose your Wi-Fi and paste its password.", COL_TEXT, 440);
-    lv_obj_align(s_note, LV_ALIGN_BOTTOM_MID, 0, -14);
+    s_note = label(s_body, "1. Scan with the Camera and join.\n2. In Safari open 192.168.4.1\n3. Choose your Wi-Fi and paste its password.", COL_TEXT, 420);
+    lv_obj_align(s_note, LV_ALIGN_BOTTOM_MID, 0, -6);
     show_qr(q, 4);
 }
 
@@ -189,11 +189,11 @@ static void fill_list(void) {
         for (int i = 0; i < s_ap_n; i++) {
             const altheon_ui_wifi_ap_t *a = &s_ap[i];
             if (!a->supported || (a->current ? 0 : a->saved ? 1 : 2) != pass) continue;
-            lv_obj_t *b = button(s_list, "", 444, 58, net_cb, (void *)(intptr_t)i);
+            lv_obj_t *b = button(s_list, "", 408, 46, net_cb, (void *)(intptr_t)i);
             lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
             if (a->current) lv_obj_set_style_bg_color(b, COL_BLUE, 0);
             lv_obj_t *l = lv_obj_get_child(b, 0);
-            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_obj_set_size(l, 240, 26);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); lv_obj_set_size(l, 250, 20);
             lv_label_set_text(l, a->ssid); lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
             lv_obj_t *r = lv_label_create(b);
             lv_label_set_text(r, a->current ? "Connected" : a->saved ? "Saved" : !a->secure ? "Open" :
@@ -212,16 +212,16 @@ static void again_cb(lv_event_t *e) { (void)e; search(); }
 static void page_list(bool look) {
     page("Wi-Fi");
     s_list = lv_obj_create(s_body);
-    lv_obj_set_size(s_list, 480, 344); lv_obj_set_pos(s_list, 0, 0);
-    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(s_list, 8, 0);
-    lv_obj_set_style_pad_hor(s_list, 18, 0); lv_obj_set_style_pad_ver(s_list, 2, 0);
+    lv_obj_set_size(s_list, 432, 322); lv_obj_set_pos(s_list, 0, 0);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_row(s_list, 6, 0);
+    lv_obj_set_style_pad_hor(s_list, 8, 0); lv_obj_set_style_pad_ver(s_list, 2, 0);
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(s_list, 0, 0);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     s_note = label(s_body, "", COL_DIM, 420);
     lv_obj_align(s_note, LV_ALIGN_TOP_MID, 0, 130); lv_obj_set_style_text_align(s_note, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(button(s_body, LV_SYMBOL_REFRESH, 76, 56, again_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 16, -10);
-    lv_obj_align(button(s_body, "Use Android", 176, 56, android_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 100, -10);
-    lv_obj_align(button(s_body, "Use iPhone", 180, 56, iphone_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 284, -10);
+    lv_obj_align(button(s_body, LV_SYMBOL_REFRESH, 60, 42, again_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 12, -4);
+    lv_obj_align(button(s_body, "Use Android", 166, 42, android_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 80, -4);
+    lv_obj_align(button(s_body, "Use iPhone", 166, 42, iphone_cb, NULL), LV_ALIGN_BOTTOM_LEFT, 254, -4);
     if (look || !s_ap) search(); else fill_list();
 }
 
@@ -232,12 +232,12 @@ static void open_screen(void) {
     lv_obj_set_style_bg_color(s_scr, COL_BG, 0); lv_obj_set_style_border_width(s_scr, 0, 0);
     lv_obj_set_style_radius(s_scr, 0, 0); lv_obj_set_style_pad_all(s_scr, 0, 0);
     lv_obj_clear_flag(s_scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(button(s_scr, LV_SYMBOL_LEFT, 56, 46, back_cb, NULL), 12, 8);
-    lv_obj_align(lv_obj_get_child(s_scr, 0), LV_ALIGN_TOP_LEFT, 12, 8);
+    lv_obj_set_pos(button(s_scr, LV_SYMBOL_LEFT, 44, 38, back_cb, NULL), 28, 26);
+    lv_obj_align(lv_obj_get_child(s_scr, 0), LV_ALIGN_TOP_LEFT, 28, 26);
     s_title = lv_label_create(s_scr);
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT); lv_obj_set_size(s_title, 370, 26);
+    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT); lv_obj_set_size(s_title, 350, 22);
     lv_obj_set_style_text_font(s_title, FONT, 0); lv_obj_set_style_text_color(s_title, COL_TEXT, 0);
-    lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 84, 20);
+    lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 88, 36);
     if (s_cb.open) s_cb.open(true);
     page_list(true);
 }
