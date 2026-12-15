@@ -49,6 +49,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
  <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
+ <h3>Add-ons</h3><div id="addons"></div><small>Ask for new features, for example "make me a timer" or "add a to-do list". Altheon writes a small page; you read what it does and press Allow. Add-ons run in a closed box: no internet, no files, no camera, no microphone.</small>
  <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
  <small>What you call your agent from xiaozhi.me.</small>
  <h3>Conversation</h3><button id="fresh">Start a new conversation</button>
@@ -70,6 +71,10 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  </form>
  <small>To disconnect a device: open the router page, find the device there (copy its address with the button) and block it. This program can't do that for you.</small>
 </div></dialog>
+<dialog id="ask"><header><h2 id="askT">New add-on</h2></header><div class="in"><p id="askD"></p>
+ <p><small>If you allow it, it runs in a closed box: it cannot use the internet, your files, your camera, your microphone or your keys. You can remove it any time in Settings.</small></p>
+ <details><summary>Show the code (for people who read code)</summary><pre id="askC" style="white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12px"></pre></details>
+ <div class="row" style="margin-top:14px"><button id="askNo">Don't allow</button><button id="askYes" style="background:var(--c);color:#06101f;font-weight:600">Allow</button></div></div></dialog>
 <dialog id="link"><header><h2>Add xiaozhi agent</h2><button data-x>Close</button></header><div class="in"><div id="code"></div><p id="linktext"></p></div></dialog>
 <script>
 "use strict";
@@ -251,7 +256,7 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -285,11 +290,19 @@ async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.
 $("scan").onclick=scan;$("router").onclick=async()=>{try{dmsg(await call("/api/popup",{router:"1"}))}catch(e){dmsg(e.message)}};
 $("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
 
+// ---- add-ons ---------------------------------------------------------------------------------
+async function addons(){const l=await call("/api/addons");$("addons").replaceChildren(...(l.length?l:[{none:1}]).map(a=>{if(a.none)return el("small",0,"No add-ons yet.");const d=el("div","dv");d.append(el("b",0,a.name),el("small",0,a.desc));const r=el("div","row");r.append(btn("Open",()=>call("/api/addons?open="+a.id,{})),btn("Remove",async()=>{await call("/api/addons?del="+a.id,{});addons()}));d.append(r);return d}))}
+function askAddon(d){halt();status("idle");if($("set").open)$("set").close();if($("dev").open)$("dev").close();$("askT").textContent=d.update?"Change to add-on: "+d.name:"New add-on: "+d.name;$("askD").textContent=d.desc||"";$("askC").textContent=d.html;$("ask").returnValue="";if(!$("ask").open)$("ask").showModal();$("askNo").focus()}
+$("askYes").onclick=async()=>{$("ask").close();try{await call("/api/addon/decide",{yes:true});show("Done. It opens in a small window.")}catch(e){trouble(e)}};
+$("askNo").onclick=async()=>{$("ask").close();try{await call("/api/addon/decide",{yes:false})}catch(e){}};
+$("ask").addEventListener("cancel",e=>{e.preventDefault();$("askNo").click()});$("ask").addEventListener("close",()=>{status("idle");kick()});
+
 // ---- messages from the program ------------------------------------------------------------------
 const ev=new EventSource("/api/events?t="+TOKEN);
 let due=[];async function remind(){if(!due.length||busy&&mode!="idle")return;const r=due.shift();halt();await go(async()=>{await openOut();chime();setFeel("happy");const t=r.late?`${r.text} (${r.at})`:r.text;show(t);try{await speak(r.text,agent=="xiaozhi"?"Altheon":agent)}catch(e){for(let i=0;i<4;i++){chime();await new Promise(z=>setTimeout(z,700))}}})}
 setInterval(remind,1000);
 ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.push(data);
+ else if(kind=="addon")askAddon(data);
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
 load().then(()=>{status("idle");if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);

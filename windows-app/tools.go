@@ -39,6 +39,7 @@ func toolList() []obj {
 		fn("look_at_screen", "See the user's screen, only when they ask about something on it. Windows asks them which window to show.", nil, nil),
 		fn("look_through_camera", "Take one picture with the webcam, only when the user asks you to look at something.", nil, nil),
 	}
+	t = append(t, addonTools()...)
 	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
@@ -54,6 +55,9 @@ func num(a map[string]any, k string) float64 { f, _ := a[k].(float64); return f 
 
 func runTool(name string, a map[string]any) string {
 	ctl := current().Control
+	if r, ok := runAddonTool(name, a); ok {
+		return r
+	}
 	switch name {
 	case "web_search":
 		if popupsOn() && text(a, "query") != "" {

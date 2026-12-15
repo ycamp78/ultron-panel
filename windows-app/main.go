@@ -165,6 +165,16 @@ func main() {
 	m.HandleFunc("/api/cam/frame", guard(hCamFrame))
 	m.HandleFunc("/api/cam/stream", guard(hCamStream))
 	m.HandleFunc("/view/camera", guard(hCamPage))
+	m.HandleFunc("/api/addons", guard(hAddons))
+	m.HandleFunc("/api/addon/decide", guard(hAddonDecide))
+	m.HandleFunc("/addon/", hAddonPage)
+	if testLAN == "1" { // test build only
+		m.HandleFunc("/api/test/propose", guard(func(w http.ResponseWriter, r *http.Request) {
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			reply(w, proposeAddon(text(in, "name"), text(in, "desc"), text(in, "html")))
+		}))
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
 		messageBox("Altheon could not start: another program uses port " + port + ". Restart the computer and try again.")

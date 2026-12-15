@@ -46,6 +46,7 @@ type store struct {
 	Reminders []reminder        `json:"reminders"`
 	Cams      []camera          `json:"cams"`
 	Names     map[string]string `json:"names"`
+	Addons    []addon           `json:"addons"`
 }
 
 var (
