@@ -41,7 +41,7 @@ const char *altheon_gemini_voice_find(const char *n) {
 const char *altheon_gemini_problem(int st, const char *body) {
     if (!body) body = "";
     if (st == 401 || st == 403 || strstr(body, "API key") || strstr(body, "API_KEY"))
-        return "Gemini did not accept the key. Hold the ring for 2 seconds to enter it again.";
+        return "Gemini did not accept the key. Hold the face for 2 seconds to enter it again.";
     if (strstr(body, "location is not supported")) return "Gemini is not available in this country.";
     if (st == 429) return "Gemini's usage limit is reached. Wait a little, or check your plan at Google AI Studio.";
     if (st == 404) return "This Gemini model is no longer available. The panel needs an update.";
@@ -162,7 +162,7 @@ static char s_extra[40];                     // one more name people may call
 void altheon_gemini_extra_name(const char *n) { size_t k = 0; s_extra[0] = 0; if (n && *n) { memcpy(s_extra, ", ", 2); k = 2; for (; *n && k < sizeof s_extra - 1; n++) if (*n != '"' && *n != '\\' && (unsigned char)*n >= 32) s_extra[k++] = *n; s_extra[k] = 0; } }
 static bool have_key(bool loud) {
     if (G.key && G.key[0]) return true;
-    if (loud && G.problem) G.problem("Add your Gemini key: hold the ring for 2 seconds.", G.ctx);
+    if (loud && G.problem) G.problem("Add your Gemini key: hold the face for 2 seconds.", G.ctx);
     return false;
 }
 static bool collect(const char *d, size_t n, void *ctx) { return buf_add(ctx, d, n); }
@@ -235,7 +235,7 @@ esp_err_t altheon_gemini_hear(const uint8_t *pcm, size_t len, int rate, const ch
         if (ok) return ESP_OK;
         if (st != 200 && !try_other_model(st)) break;
     }
-    if (st == 200) { if (G.problem) G.problem("I didn't catch that. Tap the ring and try again.", G.ctx); }
+    if (st == 200) { if (G.problem) G.problem("I didn't catch that. Tap the face and try again.", G.ctx); }
     else complain("hear", st, err);
     return ESP_FAIL;
 }

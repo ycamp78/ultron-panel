@@ -55,7 +55,7 @@ void altheon_audio_timing(int *hear, int *think, int *voice);
 void altheon_audio_chime(void);     // "I'm listening" beep
 
 bool altheon_audio_listening(void);       // the microphone is in use here
-// Sound from elsewhere (24 kHz 16-bit mono): plays it and moves the ring.
+// Sound from elsewhere (24 kHz 16-bit mono): plays it and moves the mouth.
 void altheon_audio_play(void *pcm, size_t len);
 void altheon_audio_play_end(void);
 
@@ -68,7 +68,7 @@ void altheon_audio_set_voice(const char *tts_voice);
 // Voice + speaking style ("refined British butler, warm, dry wit...") together.
 // The style steers delivery only; it never changes what is said.
 void altheon_audio_set_voice_style(const char *tts_voice, const char *style);
-// Loudness of what the speaker is playing (0..1), e.g. to move the ring.
+// Loudness of what the speaker is playing (0..1), e.g. to move the mouth.
 // Voice effect for the current character (Altheon's "chamber"); off by default.
 void altheon_audio_set_fx(bool on);
 // Speak with Altheon's custom ElevenLabs voice (NULL/"" = off). Falls back

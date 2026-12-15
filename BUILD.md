@@ -3,6 +3,14 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Faces (v7.6)
+- `altheon_ui/altheon_face.c` replaces the ring: two eyes and a mouth, one look per
+  agent (table `LOOKS`), computed, no pictures. Only what moved is drawn again:
+  5 to 10 times fewer pixels than the ring in the simulator; RAM about the same.
+- The mouth follows the loudness of the voice. Feelings: laugh, sad, worried, smirk,
+  flirty, happy, angry, surprised, wink (`altheon_ui_set_feeling`). Idle for 1 minute:
+  drowsy; 4 minutes: asleep. Flirty keeps the adult-only rule and the setup switch.
+
 ## Bluetooth speaker (v7.5)
 - The S3 has Bluetooth LE only. Control panel > Speaker: the panel serves a page
   (port 8080, component `altheon_speaker`); the phone or computer that opens it

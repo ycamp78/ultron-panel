@@ -16,6 +16,7 @@ typedef struct {                                   // called from small tasks: r
     void (*on_state)(altheon_xz_state_t s);
     void (*on_text)(const char *text, bool user);  // what was heard / is being said
     void (*on_problem)(const char *text);
+    void (*on_emotion)(const char *name);          // "happy", "sad", ... as xiaozhi names them
 } altheon_xz_cbs_t;
 void altheon_xz_init(const altheon_xz_cbs_t *cbs);
 bool altheon_xz_linked(void);

@@ -72,8 +72,9 @@ lv_res_t lv_qrcode_update(lv_obj_t *qr, const void *data, uint32_t len);
 #define LV_SYMBOL_OK "\xEF\x80\x8C"
 // Ring display (altheon_ring.c)
 typedef struct { lv_coord_t x1, y1, x2, y2; } lv_area_t; typedef struct { lv_coord_t x, y; } lv_point_t;
-typedef struct _lv_draw_ctx_t lv_draw_ctx_t;
-typedef struct { lv_color_t color; lv_coord_t width; lv_opa_t opa; } lv_draw_line_dsc_t; typedef lv_draw_line_dsc_t lv_draw_arc_dsc_t;
+typedef struct _lv_draw_ctx_t { void *buf; lv_area_t *buf_area; const lv_area_t *clip_area; } lv_draw_ctx_t;
+struct _lv_obj_t { lv_area_t coords; };
+typedef struct { lv_color_t color; lv_coord_t width; lv_opa_t opa; uint8_t round_start, round_end; } lv_draw_line_dsc_t; typedef lv_draw_line_dsc_t lv_draw_arc_dsc_t;
 #define LV_OPA_40 102
 #define LV_EVENT_DRAW_MAIN 40
 lv_draw_ctx_t *lv_event_get_draw_ctx(lv_event_t *e); void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *a);
@@ -81,6 +82,13 @@ void lv_draw_arc_dsc_init(lv_draw_arc_dsc_t *d); void lv_draw_line_dsc_init(lv_d
 void lv_draw_arc(lv_draw_ctx_t *c, const lv_draw_arc_dsc_t *d, const lv_point_t *p, uint16_t r, uint16_t a, uint16_t b);
 void lv_draw_line(lv_draw_ctx_t *c, const lv_draw_line_dsc_t *d, const lv_point_t *p, const lv_point_t *q);
 lv_color_t lv_color_mix(lv_color_t a, lv_color_t b, uint8_t m);
+void lv_draw_wait_for_finish(lv_draw_ctx_t *c); bool _lv_area_intersect(lv_area_t *r, const lv_area_t *a, const lv_area_t *b);
+lv_coord_t lv_area_get_width(const lv_area_t *a); void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a); lv_color_t lv_color_darken(lv_color_t c, lv_opa_t l);
+#ifndef LV_MAX
+#define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
+#define LV_MIN(a, b) ((a) < (b) ? (a) : (b))
+#endif
+
 // Control panel (altheon_ui_panel.c)
 #define LV_SYMBOL_CLOSE "\xEF\x80\x8D"
 #define LV_EVENT_RELEASED 8

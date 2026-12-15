@@ -178,6 +178,9 @@ static void on_json(const char *s, int n) {
         if (!strcmp(st, "start")) { W.stopping = false; W.speaking = true; }
         else if (!strcmp(st, "stop")) W.stopping = true;
         else if (!strcmp(st, "sentence_start") && x && *x) C.on_text(x, false);
+    } else if (!strcmp(t, "llm")) {
+        const char *m = cJSON_GetStringValue(cJSON_GetObjectItem(j, "emotion"));
+        if (m && C.on_emotion) C.on_emotion(m);
     } else if (!strcmp(t, "alert")) {
         const char *m = cJSON_GetStringValue(cJSON_GetObjectItem(j, "message"));
         if (m) C.on_problem(m);

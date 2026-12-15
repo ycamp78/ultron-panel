@@ -95,6 +95,7 @@ static void my_tts_speak(const char *text, void *ctx) {
         if (emo) last_face = t;
     }
     if (!text || !*text) return;
+    if (emo) altheon_ui_set_feeling((altheon_ui_feeling_t)emo);      // same order
     ESP_LOGI(TAG, "[TTS] %s", text);
     voice_mirror(text);
     altheon_ui_show_message(text);
@@ -174,7 +175,7 @@ static void on_transcript(const char *text, void *ctx){
 // What the panel is doing, and what went wrong, always visible on screen.
 static void on_ai_problem(const char *msg, void *ctx){ (void)ctx; ESP_LOGW(TAG, "%s", msg); altheon_ui_show_message(msg); altheon_ui_set_status(altheon_audio_always() ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE); }
 static void on_heard(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_THINKING); }
-static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap the ring, wait for \"Listening\", then speak."); }
+static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap the face, wait for \"Listening\", then speak."); }
 static void on_turn_done(void *ctx){ (void)ctx; altheon_ui_set_status(altheon_audio_always() ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE); }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
 static void clock_start(void);
@@ -262,7 +263,7 @@ static void on_bt_state(altheon_bt_state_t s, const altheon_bt_device_t *d, void
 static void on_bt_found(const altheon_bt_device_t *d, void *ctx){
     (void)ctx; ESP_LOGI(TAG, "[BT] found %s (%s)", d->name, d->addr);
 }
-// Tap the ring on the screen: a beep, then listen.
+// Tap the face on the screen: a beep, then listen.
 // (The "Altheon"/"Buddy" voice wake word needs the optional esp-sr models.)
 static void talk_task(void *arg){
     (void)arg;
@@ -270,7 +271,7 @@ static void talk_task(void *arg){
         if (altheon_audio_listening()) { vTaskDelete(NULL); return; }       // one listener at a time
         altheon_audio_chime(); altheon_xz_talk(NULL); vTaskDelete(NULL); return; }
     if (!altheon_config_ready()) {
-        on_ai_problem("Add your Gemini key: hold the ring for 2 seconds.", NULL); vTaskDelete(NULL); return;
+        on_ai_problem("Add your Gemini key: hold the face for 2 seconds.", NULL); vTaskDelete(NULL); return;
     }
     if (!altheon_net_is_online()) {
         on_ai_problem("No internet. Tap Wi-Fi below to connect.", NULL); vTaskDelete(NULL); return;
@@ -290,7 +291,7 @@ static void on_tap_to_talk(void *ctx){
     xTaskCreate(talk_task, "tap_talk", 12288, NULL, 5, NULL);
 }
 static void show_listen_mode(bool always){
-    altheon_ui_show_message(always ? "Always listening. Say a name first, for example \"Altheon\" or \"Buddy\"." : "Tap the ring to talk.");
+    altheon_ui_show_message(always ? "Always listening. Say a name first, for example \"Altheon\" or \"Buddy\"." : "Tap the face to talk.");
     altheon_ui_set_status(always ? ALTHEON_UI_LISTENING : ALTHEON_UI_IDLE);
 }
 // Settings are written to flash: do it outside the screen's task.
@@ -347,13 +348,25 @@ static void xz_state(altheon_xz_state_t s){
     else altheon_ui_set_status(s == ALTHEON_XZ_LISTENING ? ALTHEON_UI_LISTENING : s == ALTHEON_XZ_THINKING ? ALTHEON_UI_THINKING : ALTHEON_UI_SPEAKING);
 }
 static void xz_text(const char *t, bool user){ char m[96]; snprintf(m, sizeof m, "%s%.88s", user ? "You: " : "", t); altheon_ui_show_message(m); }
+static void xz_emotion(const char *e){
+    static const struct { const char *k; altheon_ui_feeling_t f; } M[] = {
+        {"laughing",ALTHEON_FEEL_LAUGH},{"funny",ALTHEON_FEEL_LAUGH},{"silly",ALTHEON_FEEL_LAUGH},
+        {"happy",ALTHEON_FEEL_HAPPY},{"loving",ALTHEON_FEEL_HAPPY},{"delicious",ALTHEON_FEEL_HAPPY},{"relaxed",ALTHEON_FEEL_HAPPY},
+        {"sad",ALTHEON_FEEL_SAD},{"crying",ALTHEON_FEEL_SAD},{"embarrassed",ALTHEON_FEEL_WORRY},{"confused",ALTHEON_FEEL_WORRY},
+        {"angry",ALTHEON_FEEL_ANGRY},{"surprised",ALTHEON_FEEL_SURPRISE},{"shocked",ALTHEON_FEEL_SURPRISE},
+        {"winking",ALTHEON_FEEL_WINK},{"kissy",ALTHEON_FEEL_FLIRT},{"cool",ALTHEON_FEEL_SMIRK},{"confident",ALTHEON_FEEL_SMIRK} };
+    for (unsigned i = 0; i < sizeof M / sizeof M[0]; i++) if (!strcmp(e, M[i].k)) {
+        bool no = M[i].f == ALTHEON_FEEL_FLIRT && !altheon_persona_flirt_allowed();      // adults of the house only
+        altheon_ui_set_feeling(no ? ALTHEON_FEEL_HAPPY : M[i].f); return;
+    }
+}
 static void xz_problem(const char *t){ altheon_ui_show_message(t); }
 static void panel_agent(int i){
     if (i < ALTHEON_PERSONA_MAX || altheon_xz_linked()) { panel_do('a', i); return; }
     if (altheon_net_is_online()) altheon_xz_link_start();
     else altheon_ui_link_page("", "No internet. Connect the Wi-Fi first.", false);
 }
-static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the ring for 2 seconds.", NULL); return; } panel_do('l', on); }
+static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the face for 2 seconds.", NULL); return; } panel_do('l', on); }
 static void panel_speaker(bool on){ panel_do('b', on); }
 static void panel_volume(int v){ panel_do('v', v); }
 static void open_setup(void *ctx);
@@ -378,7 +391,7 @@ static void on_key(altheon_key_t k){
         panel_do('a', ((s_xz_on ? ALTHEON_PERSONA_MAX : (int)altheon_persona_active()) + 1) % n);
     }
 }
-// Reopen the setup page later (long-press the ring, or "Altheon, open setup").
+// Reopen the setup page later (long-press the face, or "Altheon, open setup").
 static void open_setup(void *ctx){
     (void)ctx;
     altheon_net_start_provisioning();
@@ -1834,7 +1847,7 @@ void app_main(void) {
     // Board bring-up: display + touch + LVGL + audio codecs (Waveshare BSP).
     altheon_bsp_init();
 
-    // UI (draws on the LVGL screen the BSP set up). Tap the ring to talk.
+    // UI (draws on the LVGL screen the BSP set up). Tap the face to talk.
     altheon_ui_init();
     altheon_ui_set_talk_cb(on_tap_to_talk, NULL);
     altheon_ui_set_setup_cb(open_setup, NULL);
@@ -1866,7 +1879,7 @@ void app_main(void) {
         .on_transcript=on_transcript, .on_language=on_stt_language,
         .on_heard=on_heard, .on_overheard=on_overheard, .on_nothing=on_nothing, .on_done=on_turn_done };
     altheon_audio_init(&au);
-    altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the ring
+    altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the mouth
 
     // Connectivity: portable — joins any Wi-Fi, survives hotel portals, and
     // stays reachable from anywhere via an outbound relay link.
@@ -1954,7 +1967,7 @@ void app_main(void) {
     {   // name, colour and voice from the start: the agent used last
         altheon_persona_id_t first = altheon_persona_find(altheon_config_get("agent", "altheon"));
         altheon_persona_switch_quiet(first < ALTHEON_PERSONA_MAX ? first : ALTHEON_PERSONA_ALTHEON);
-        static const altheon_xz_cbs_t xcb = { .on_link=xz_link, .on_state=xz_state, .on_text=xz_text, .on_problem=xz_problem };
+        static const altheon_xz_cbs_t xcb = { .on_link=xz_link, .on_state=xz_state, .on_text=xz_text, .on_problem=xz_problem, .on_emotion=xz_emotion };
         altheon_xz_init(&xcb);
         if (!strcmp(altheon_config_get("speaker", ""), "on")) speaker_start();
         if (altheon_xz_linked()) { altheon_gemini_extra_name(xz_name()); if (!strcmp(altheon_config_get("agent", ""), "xiaozhi")) xz_select(); }

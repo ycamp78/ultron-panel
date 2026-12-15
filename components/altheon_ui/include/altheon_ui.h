@@ -28,10 +28,10 @@ typedef enum {
 // Build the UI on the current LVGL display. Call after lv_init + driver setup.
 esp_err_t altheon_ui_init(void);
 
-// Tap-to-talk: called (from the LVGL task) when someone taps the ring.
+// Tap-to-talk: called (from the LVGL task) when someone taps the face.
 // Works without a wake-word model; keep the callback short (start listening).
 void altheon_ui_set_talk_cb(void (*cb)(void *ctx), void *ctx);
-// Long-press the ring (about 2 s): reopen the "Altheon-Setup" page.
+// Long-press the face (about 2 s): reopen the "Altheon-Setup" page.
 void altheon_ui_set_setup_cb(void (*cb)(void *ctx), void *ctx);
 
 // Apply any queued updates. Call from the LVGL task loop (e.g. each frame).
@@ -47,7 +47,13 @@ void altheon_ui_set_persona_name(const char *name);
 void altheon_ui_set_devices(const altheon_home_item_t *items, int count);
 // Tap on a device tile: action "toggle", or "set" with the new temperature.
 void altheon_ui_set_device_cb(void (*cb)(const char *entity, const char *action, float value, void *ctx), void *ctx);
-// Speaker loudness 0..1 while talking: moves the bars of the ring.
+// What the face shows for a few seconds (and while the voice goes on). The first
+// six are in the order of altheon_emotion_t.
+typedef enum { ALTHEON_FEEL_NONE, ALTHEON_FEEL_LAUGH, ALTHEON_FEEL_SAD, ALTHEON_FEEL_WORRY, ALTHEON_FEEL_SMIRK, ALTHEON_FEEL_FLIRT,
+               ALTHEON_FEEL_HAPPY, ALTHEON_FEEL_ANGRY, ALTHEON_FEEL_SURPRISE, ALTHEON_FEEL_WINK } altheon_ui_feeling_t;
+void altheon_ui_set_feeling(altheon_ui_feeling_t f);
+
+// Speaker loudness 0..1 while talking: opens the mouth.
 void altheon_ui_set_level(float level);
 // Show the active language; rtl=true for Arabic (mirrored layout).
 void altheon_ui_set_language(const char *lang_name, bool rtl);

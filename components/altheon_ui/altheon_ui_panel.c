@@ -1,5 +1,5 @@
 // altheon_ui_panel.c — the control panel (PWR side button) and the listening
-// choice that appears when the ring is tapped. LVGL v8.
+// choice that appears when the face is tapped. LVGL v8.
 #include "altheon_ui.h"
 #include <stdio.h>
 #include <string.h>

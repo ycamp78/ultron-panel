@@ -107,7 +107,7 @@ static void listen_fn(void *arg) {
     vTaskDelete(NULL);
 }
 
-// --- speaker loudness -> the ring on screen -------------------------------------------
+// --- speaker loudness -> the mouth on screen -------------------------------------------
 static void (*s_level_cb)(float, void *); static void *s_level_ctx;
 static altheon_fx_t *s_fx;                // character voice effect (PSRAM), NULL until first use
 static bool s_fx_on;

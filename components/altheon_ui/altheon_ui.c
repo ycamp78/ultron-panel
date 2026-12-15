@@ -12,7 +12,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 #include "altheon_emergency.h"  // for the Cancel button
-#include "altheon_ring.h"       // the ring display
+#include "altheon_face.h"       // the agents' faces
 
 #define TAG "altheon_ui"
 void altheon_ui_wifi_tick(void);   // altheon_ui_wifi.c
@@ -20,7 +20,7 @@ void altheon_ui_panel_tick(void);  // altheon_ui_panel.c
 
 // --- command queue (producers on any task; applied on LVGL task) -------------
 typedef enum { CMD_STATUS, CMD_SKIN, CMD_NAME, CMD_MSG, CMD_EMERGENCY,
-               CMD_PAIRING, CMD_NET, CMD_DEVICES } cmd_op_t;
+               CMD_PAIRING, CMD_NET, CMD_DEVICES, CMD_FEEL } cmd_op_t;
 typedef struct {
     cmd_op_t op;
     int      i;          // status / seconds
@@ -37,7 +37,7 @@ static QueueHandle_t s_q;
 
 // --- widgets -----------------------------------------------------------------
 static lv_obj_t *s_main;
-static lv_obj_t *s_ring;       // tap: talk, hold: setup
+static lv_obj_t *s_face;       // tap: talk, hold: setup
 static lv_obj_t *s_name_lbl;
 static lv_obj_t *s_status_lbl;
 static lv_obj_t *s_msg_lbl;
@@ -79,11 +79,11 @@ static void apply_status(int s) {
                   : s == ALTHEON_UI_SPEAKING  ? "Speaking"
                   : "";
     lv_label_set_text(s_status_lbl, t);
-    altheon_ring_mode(s);
+    altheon_face_mode(s);
 }
 static void apply_skin(const char *skin) {
     lv_color_t c = skin_color(skin);
-    altheon_ring_color(c);
+    altheon_face_skin(skin, c);
     lv_obj_set_style_text_color(s_name_lbl, c, 0);
     lv_obj_set_style_arc_color(s_emg_arc, c, LV_PART_INDICATOR);
 }
@@ -204,6 +204,7 @@ static void apply(const ui_cmd_t *c) {
     switch (c->op) {
         case CMD_STATUS:    apply_status(c->i); break;
         case CMD_SKIN:      apply_skin(c->s); break;
+        case CMD_FEEL:      altheon_face_feel(c->i); break;
         case CMD_DEVICES:
             if (__atomic_load_n(&s_dev_pending, __ATOMIC_ACQUIRE)) {
                 memcpy(s_dev, s_dev_new, sizeof s_dev); s_dev_n = s_dev_new_n;
@@ -228,7 +229,7 @@ static void setup_cb(lv_event_t *e) { (void)e; if (s_setup_cb) s_setup_cb(s_setu
 // --- build -------------------------------------------------------------------
 // Runs inside the LVGL task (lock already held): apply queued UI commands.
 static void net_tap(lv_event_t *e) { (void)e; altheon_ui_wifi_show(); }
-static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_ui_wifi_tick(); altheon_ui_panel_tick(); altheon_ring_tick(lv_tick_get()); }
+static void ui_timer_cb(lv_timer_t *t) { (void)t; altheon_ui_tick(); altheon_ui_wifi_tick(); altheon_ui_panel_tick(); altheon_face_tick(lv_tick_get()); }
 
 esp_err_t altheon_ui_init(void) {
     s_q = xQueueCreate(16, sizeof(ui_cmd_t));
@@ -238,23 +239,23 @@ esp_err_t altheon_ui_init(void) {
     s_main = lv_scr_act();
     lv_obj_set_style_bg_color(s_main, lv_color_hex(0x0A0E14), 0);
 
-    // the ring, with who is active and what they are doing in its middle
-    s_ring = altheon_ring_create(s_main);
-    lv_obj_align(s_ring, LV_ALIGN_TOP_MID, 0, 28);
-    lv_obj_add_event_cb(s_ring, talk_cb, LV_EVENT_SHORT_CLICKED, NULL);    // tap: talk
-    lv_obj_add_event_cb(s_ring, setup_cb, LV_EVENT_LONG_PRESSED, NULL);    // hold: setup page
-    altheon_ring_color(skin_color("sentinel_blue"));
+    // the face, with who it is and what they are doing under it
+    s_face = altheon_face_create(s_main);
+    lv_obj_align(s_face, LV_ALIGN_TOP_MID, 0, 14);
+    lv_obj_add_event_cb(s_face, talk_cb, LV_EVENT_SHORT_CLICKED, NULL);    // tap: talk
+    lv_obj_add_event_cb(s_face, setup_cb, LV_EVENT_LONG_PRESSED, NULL);    // hold: setup page
+    altheon_face_skin("sentinel_blue", skin_color("sentinel_blue"));
 
-    s_name_lbl = lv_label_create(s_ring);
+    s_name_lbl = lv_label_create(s_face);
     lv_label_set_text(s_name_lbl, "Altheon");
-    lv_obj_set_style_text_font(s_name_lbl, &lv_font_montserrat_28, 0);
-    lv_obj_align(s_name_lbl, LV_ALIGN_CENTER, 0, -12);
+    lv_obj_set_style_text_font(s_name_lbl, &lv_font_montserrat_20, 0);
+    lv_obj_align(s_name_lbl, LV_ALIGN_TOP_MID, 0, 236);
     lv_obj_set_style_text_color(s_name_lbl, skin_color("sentinel_blue"), 0);
 
-    s_status_lbl = lv_label_create(s_ring);
+    s_status_lbl = lv_label_create(s_face);
     lv_label_set_text(s_status_lbl, "");
     lv_obj_set_style_text_font(s_status_lbl, &lv_font_montserrat_16, 0);
-    lv_obj_align(s_status_lbl, LV_ALIGN_CENTER, 0, 24);
+    lv_obj_align(s_status_lbl, LV_ALIGN_TOP_MID, 0, 264);
     lv_obj_set_style_text_color(s_status_lbl, lv_color_hex(0xB9C2CC), 0);
 
     s_msg_lbl = lv_label_create(s_main);
@@ -356,6 +357,7 @@ static void post(cmd_op_t op, int i, const char *s) {
 }
 void altheon_ui_set_status(altheon_ui_status_t s) { post(CMD_STATUS, s, NULL); }
 void altheon_ui_set_skin(const char *skin_key)   { post(CMD_SKIN, 0, skin_key); }
+void altheon_ui_set_feeling(altheon_ui_feeling_t f) { post(CMD_FEEL, f, NULL); }
 void altheon_ui_set_device_cb(void (*cb)(const char *, const char *, float, void *), void *ctx) { s_dev_cb = cb; s_dev_ctx = ctx; }
 void altheon_ui_set_devices(const altheon_home_item_t *items, int count) {
     if (count > ALTHEON_HOME_MAX) count = ALTHEON_HOME_MAX;
@@ -367,7 +369,7 @@ void altheon_ui_set_devices(const altheon_home_item_t *items, int count) {
     ui_cmd_t c = { .op = CMD_DEVICES };
     if (s_q) xQueueSend(s_q, &c, 0);
 }
-void altheon_ui_set_level(float level) { altheon_ring_level(level); }
+void altheon_ui_set_level(float level) { altheon_face_level(level); }
 void altheon_ui_set_persona_name(const char *n)  { post(CMD_NAME, 0, n); }
 void altheon_ui_show_message(const char *text)   { post(CMD_MSG, 0, text); }
 void altheon_ui_set_language(const char *lang_name, bool rtl) {
