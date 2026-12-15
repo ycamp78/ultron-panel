@@ -22,14 +22,14 @@ typedef struct {
     float lid, slant, smile;       // at rest: lid 0 open..1 closed, slant + = stern, mouth
     uint8_t mouth;                 // half width of the mouth
     float lively;                  // how much it looks about
-    uint8_t extra;                 // 1 lashes, 2 sparkle, 4 brows
+    uint8_t extra;                 // 1 she: lashes, eyeliner, lips; 2 sparkle; 4 brows
 } look_t;
 static const look_t LOOKS[] = {
     { "blue",   46, 60,  62,  82, .00f,  .00f, .25f, 34, 0.8f, 0 },      // Altheon: calm, tall
     { "cyan",   56, 58, 100,  84, .00f,  .00f, .85f, 44, 1.4f, 0 },      // Buddy: big and round
     { "silver", 54, 42,  36,  80, .30f,  .00f, .05f, 36, 0.5f, 4 },      // Bob: square, dry
     { "green",  56, 44,  92,  84, .08f, -.22f, .50f, 36, 0.9f, 1 },      // Faye: almond
-    { "red",    50, 52,  70,  80, .16f,  .26f, .35f, 38, 1.0f, 4 },      // Maya: sharp
+    { "red",    50, 52,  70,  80, .16f,  .26f, .35f, 38, 1.0f, 5 },      // Maya: sharp
     { "violet", 38, 66, 100,  70, .00f,  .00f, .45f, 30, 1.1f, 1 },      // Cassie: tall ovals
     { "pink",   50, 60, 100,  80, .00f,  .00f, .70f, 34, 1.2f, 3 },      // the xiaozhi agent: lashes, sparkle
 };
@@ -82,10 +82,10 @@ static void build(eye_t e[2], mouth_t *m) {
 static void boxes(lv_area_t b[3]) {
     lv_coord_t x = s_obj->coords.x1, y = s_obj->coords.y1;
     for (int i = 0; i < 2; i++) {
-        const eye_t *e = &s_eye[i]; int px = L->extra & 1 ? 26 : 8, pt = L->extra & 5 ? 30 : 6;
-        b[i] = (lv_area_t){ x + (int)(e->cx - e->hw) - px, y + (int)(e->cy - e->hh) - pt, x + (int)(e->cx + e->hw) + px, y + (int)(e->cy + e->hh) + 9 };
+        const eye_t *e = &s_eye[i]; int px = L->extra & 1 ? 34 : 8, pt = L->extra & 1 ? 36 : L->extra & 4 ? 30 : 6;
+        b[i] = (lv_area_t){ x + (int)(e->cx - e->hw) - px, y + (int)(e->cy - e->hh) - pt, x + (int)(e->cx + e->hw) + px, y + (int)(e->cy + e->hh) + (L->extra & 1 ? 18 : 9) };
     }
-    const mouth_t *m = &s_mouth; float a = fabsf(m->curve) + fabsf(m->skew);
+    const mouth_t *m = &s_mouth; float a = fabsf(m->curve) + fabsf(m->skew) + (L->extra & 1 ? 5 : 0);
     b[2] = (lv_area_t){ x + (int)(m->cx - m->w) - 4, y + (int)(m->cy - m->up - a) - 4, x + (int)(m->cx + m->w) + 4, y + (int)(m->cy + m->down + a) + 4 };
 }
 
@@ -140,7 +140,7 @@ static void draw_eye(const out_t *o, const eye_t *e, float dx, float dy, lv_colo
         for (int x = x0; x <= x1; x++, p++) if (cov[x - x0] > 2) put(p, c, cov[x - x0]);
     }
 }
-static void draw_mouth(const out_t *o, const mouth_t *m, lv_color_t c) {
+static void draw_mouth(const out_t *o, const mouth_t *m, lv_color_t c, bool lips) {
     int x0 = LV_MAX((int)(m->cx - m->w) - 1, o->clip.x1 - o->ox), x1 = LV_MIN((int)(m->cx + m->w) + 1, o->clip.x2 - o->ox);
     int cy0 = o->clip.y1 - o->oy, cy1 = o->clip.y2 - o->oy;
     for (int x = x0; x <= x1; x++) {
@@ -149,6 +149,10 @@ static void draw_mouth(const out_t *o, const mouth_t *m, lv_color_t c) {
         float mid = m->cy + m->curve * (.5f - u * u) - m->skew * u, k = sqrtf(r);
         float thin = LV_MIN(1.0f, k * 2.2f) * 3.5f;                           // the line itself keeps round ends
         float a = mid - thin - (m->up - 3.5f) * k, b = mid + thin + (m->down - 3.5f) * k;
+        if (lips) {                                                           // fuller, with a bow in the upper lip
+            float bow = u * u * 14 < 1 ? 1 - u * u * 14 : 0;
+            a -= 3.2f * k * k - 2.4f * bow; b += 4.0f * k * k * k;
+        }
         int y0 = LV_MAX((int)a, cy0), y1 = LV_MIN((int)b, cy1);
         for (int y = y0; y <= y1; y++) {
             float v = LV_MIN(y + 1.0f, b) - LV_MAX((float)y, a);
@@ -174,6 +178,40 @@ static void stroke(lv_draw_ctx_t *ctx, const out_t *o, float x1, float y1, float
     lv_point_t p = { o->ox + (int)x1, o->oy + (int)y1 }, r = { o->ox + (int)x2, o->oy + (int)y2 };
     lv_draw_line(ctx, &d, &p, &r);
 }
+// The edge of the lid at x (counted from the middle of the eye).
+static float lid_y(const eye_t *e, float x) {
+    float in = fabsf(x) - (e->hw - e->rx), y = e->cy - e->hh;
+    if (in > 0) { float k = LV_MIN(1.0f, in / e->rx); y += e->ry * (1 - sqrtf(1 - k * k)); }
+    float l = e->cy - e->hh + (e->lid + fabsf(e->slope) * .5f) * 2 * e->hh + e->slope * e->hh / e->hw * x;
+    return e->lid > .01f || fabsf(e->slope) > .01f ? LV_MAX(y, l) : y;
+}
+static void dot(const out_t *o, float cx, float cy, float r, lv_color_t c) {
+    int x0 = LV_MAX((int)(cx - r - 1), o->clip.x1 - o->ox), x1 = LV_MIN((int)(cx + r + 1), o->clip.x2 - o->ox);
+    int y0 = LV_MAX((int)(cy - r - 1), o->clip.y1 - o->oy), y1 = LV_MIN((int)(cy + r + 1), o->clip.y2 - o->oy);
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+        float dx = x + .5f - cx, dy = y + .5f - cy, v = r + .5f - sqrtf(dx * dx + dy * dy);
+        if (v > .03f) put(o->buf + (lv_coord_t)(y + o->oy - o->area.y1) * (int32_t)o->stride + (x + o->ox - o->area.x1), c, v >= 1 ? 255 : (int)(v * 255));
+    }
+}
+// A curved stroke that gets thinner (or thicker): from a, bending towards b, to c.
+static void curl(const out_t *o, float ax, float ay, float bx, float by, float cx, float cy, float r0, float r1, lv_color_t col) {
+    for (int k = 0; k <= 14; k++) {
+        float t = k / 14.0f, u = 1 - t;
+        dot(o, u * u * ax + 2 * u * t * bx + t * t * cx, u * u * ay + 2 * u * t * by + t * t * cy, r0 + (r1 - r0) * t, col);
+    }
+}
+static void lashes(const out_t *o, const eye_t *e, float side) {
+    static const float AT[3] = { .58f, .82f, .98f }, OUT[3] = { 11, 20, 25 }, UP[3] = { 23, 20, 10 };
+    bool shut = e->hh < 12;
+    for (int k = 0; k <= 32; k++) {                         // eyeliner along the lid: thicker towards the outer corner
+        float u = sinf(.05f + k * .0415f), x = side * e->hw * u;
+        dot(o, e->cx + x, lid_y(e, x), .8f + 2.6f * u, s_col);
+    }
+    for (int k = 0; k < 3; k++) {                           // lashes sweep out, then up; on a closed eye, down
+        float x = e->cx + side * e->hw * AT[k], y = shut ? e->cy + 2 : lid_y(e, side * e->hw * AT[k]), f = shut ? -.75f : 1;
+        curl(o, x, y, x + side * OUT[k] * .85f, y - UP[k] * f * .22f, x + side * OUT[k], y - UP[k] * f, 3.1f, .7f, s_col);
+    }
+}
 static void draw(lv_event_t *ev) {
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(ev);
     out_t o = { .buf = ctx->buf, .stride = lv_area_get_width(ctx->buf_area), .area = *ctx->buf_area, .ox = s_obj->coords.x1, .oy = s_obj->coords.y1 };
@@ -188,24 +226,29 @@ static void draw(lv_event_t *ev) {
         const eye_t *e = &s_eye[i];
         if (!_lv_area_intersect(&t, &o.clip, &s_box[i])) continue;
         float side = i ? 1 : -1, up = e->cy - e->hh + e->lid * 2 * e->hh;
-        if (L->extra & 1)                                                      // lashes at the outer corner
-            for (int k = 0; k < 2; k++) {
-                float bx = e->cx + side * e->hw * (k ? .93f : .74f), by = up + e->hh * (k ? .50f : .20f);
-                stroke(ctx, &o, bx, by, bx + side * (k ? 14 : 11), by - (k ? 7 : 13), 5, s_col);
-            }
         if (L->extra & 4) {                                                    // brows
-            float s = e->slope * 14, y = e->cy - e->hh - 14 + (s_feel == ALTHEON_FEEL_SURPRISE ? -6 : 0);
+            float s = e->slope * 14, y = e->cy - e->hh - (L->extra & 1 ? 21 : 14) + (s_feel == ALTHEON_FEEL_SURPRISE ? -6 : 0);
             stroke(ctx, &o, e->cx - e->hw * .7f, y - s, e->cx + e->hw * .7f, y + s, 7, s_rim);
         }
         lv_draw_wait_for_finish(ctx);
         draw_eye(&o, e, -s_lookx * 5, 4, s_rim, s_rim);                        // a darker edge on the far side: depth
         draw_eye(&o, e, 0, 0, s_light, s_col);
+        if (L->extra & 1) lashes(&o, e, side);
         if ((L->extra & 2) && e->happy < .3f && e->hh > 24 && e->lid < .4f) {  // sparkle
             eye_t d = { .cx = e->cx - e->hw * .34f, .cy = LV_MAX(e->cy - e->hh * .40f, up + 18 + fabsf(e->slope) * e->hh), .hw = 9, .hh = 11, .rx = 9, .ry = 11 };
             draw_eye(&o, &d, 0, 0, lv_color_white(), lv_color_white());
         }
     }
-    if (_lv_area_intersect(&t, &o.clip, &s_box[2])) { lv_draw_wait_for_finish(ctx); draw_mouth(&o, &s_mouth, lv_color_mix(s_light, s_col, 128)); }
+    if (_lv_area_intersect(&t, &o.clip, &s_box[2])) { lv_draw_wait_for_finish(ctx); 
+        if (!(L->extra & 1)) draw_mouth(&o, &s_mouth, lv_color_mix(s_light, s_col, 128), false);
+        else {
+            draw_mouth(&o, &s_mouth, lv_color_mix(lv_color_hex(0xFF4F78), s_col, 225), true);
+            mouth_t in = s_mouth; in.w *= .74f; in.curve *= .55f; in.skew *= .74f;         // the gap between the lips
+            float gap = in.down - 6; if (gap < 0) gap = 0;
+            in.up = 1.6f + (in.up - 3.5f) * .7f; in.down = 1.2f + gap; in.cy += s_mouth.curve * .22f;
+            draw_mouth(&o, &in, lv_color_hex(0x4A1224), false);
+        }
+    }
     if (s_hs > 1 && _lv_area_intersect(&t, &o.clip, &s_hbox)) { lv_draw_wait_for_finish(ctx); draw_heart(&o, lv_color_hex(0xFF5C8A)); }
 }
 
