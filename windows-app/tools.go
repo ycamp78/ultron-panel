@@ -56,7 +56,31 @@ func runTool(name string, a map[string]any) string {
 	ctl := current().Control
 	switch name {
 	case "web_search":
+		if popupsOn() && text(a, "query") != "" {
+			popup("https://www.google.com/search?q="+url.QueryEscape(text(a, "query")), 900, 700)
+		}
 		return webSearch(text(a, "query"))
+	case "show_camera":
+		c, msg := camByName(text(a, "name"))
+		if msg != "" || !ctl {
+			return msg + " (Needs the permission to open things in Settings.)"
+		}
+		return watchCamera(c)
+	case "look_at_camera":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		return lookAtCamera(text(a, "name"))
+	case "scan_network":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		return scanSummary()
+	case "open_router":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		return openRouter()
 	case "weather":
 		c := text(a, "city")
 		if c == "" {
@@ -325,6 +349,9 @@ func weather(city string) string {
 		return "No place called " + city + " was found."
 	}
 	p := g.Results[0]
+	if popupsOn() {
+		popup(fmt.Sprintf("https://www.windy.com/?%.3f,%.3f,9", p.Latitude, p.Longitude), 900, 640)
+	}
 	var f struct {
 		Current struct {
 			T float64 `json:"temperature_2m"`

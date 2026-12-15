@@ -33,6 +33,7 @@ type settings struct {
 	XzToken string  `json:"xzToken"`
 	XzID    string  `json:"xzId"`
 	XzMac   string  `json:"xzMac"`
+	Popups  bool    `json:"popups"` // small window for each task
 }
 type reminder struct {
 	ID   int64     `json:"id"`
@@ -40,9 +41,11 @@ type reminder struct {
 	Text string    `json:"text"`
 }
 type store struct {
-	Set       settings   `json:"settings"`
-	Notes     []string   `json:"notes"`
-	Reminders []reminder `json:"reminders"`
+	Set       settings          `json:"settings"`
+	Notes     []string          `json:"notes"`
+	Reminders []reminder        `json:"reminders"`
+	Cams      []camera          `json:"cams"`
+	Names     map[string]string `json:"names"`
 }
 
 var (
@@ -80,10 +83,13 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
-	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, XzName: "Emily"}
+	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily"}
 	if b, err := os.ReadFile(dataFile()); err == nil {
 		json.Unmarshal(b, &st)
 		st.Set.Key, st.Set.XzToken = unlock(st.Set.Key), unlock(st.Set.XzToken)
+		for i := range st.Cams {
+			st.Cams[i].Pass = unlock(st.Cams[i].Pass)
+		}
 	}
 }
 
@@ -91,6 +97,11 @@ func loadStore() {
 func saveStore() error {
 	c := st
 	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
+	c.Cams = make([]camera, len(st.Cams))
+	for i, k := range st.Cams {
+		k.Pass = lock(k.Pass)
+		c.Cams[i] = k
+	}
 	b, _ := json.MarshalIndent(c, "", " ")
 	t := dataFile() + ".new"
 	if err := os.WriteFile(t, b, 0o600); err != nil {
@@ -108,7 +119,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -139,6 +150,7 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		get("flirt", &s.Flirt)
 		get("look", &s.Look)
 		get("control", &s.Control)
+		get("popups", &s.Popups)
 		get("xzName", &s.XzName)
 		if v, ok := in["key"]; ok {
 			var k string

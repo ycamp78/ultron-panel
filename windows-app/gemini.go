@@ -285,6 +285,9 @@ func hChat(w http.ResponseWriter, r *http.Request) {
 			did = append(did, c.Function.Name)
 			turn = append(turn, obj{"role": "tool", "tool_call_id": c.ID, "content": res})
 		}
+		if shot := takeCamShot(); shot != "" {
+			turn = append(turn, obj{"role": "user", "content": []obj{{"type": "text", "text": "(the camera picture you asked for)"}, {"type": "image_url", "image_url": obj{"url": shot}}}})
+		}
 		if look != "" {
 			pending.msgs = turn
 			reply(w, obj{"need": look})

@@ -22,6 +22,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 .ck{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.ck input{margin-top:5px;width:18px;height:18px;accent-color:var(--c)}small{color:var(--d);display:block}a{color:var(--c)}
 #code{font-size:44px;letter-spacing:10px;font-weight:700;text-align:center;color:#ff7ab8;min-height:66px}
 .seg{display:flex;gap:8px}.seg button{flex:1;border:1px solid var(--line)}.seg button.on{border-color:var(--c);color:var(--c)}
+.dv{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}.dv b{display:block}.dv .row{margin-top:6px;flex-wrap:wrap}.dv .row>*{flex:1 1 auto}.dv input{padding:6px 10px!important}.dv button{padding:6px 10px;font-size:14px}
 @media(max-height:620px){#say{min-height:52px}#who{font-size:20px}}
 </style></head><body>
 <div id="app">
@@ -43,13 +44,31 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button></div>
  <h3>Behaviour</h3>
  <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
+ <label class="ck"><input type="checkbox" id="popups"><span>Open a small window for each task<small>The forecast for the weather, the results for a search, the live picture of a camera.</small></span></label>
  <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
+ <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
  <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
  <small>What you call your agent from xiaozhi.me.</small>
  <h3>Conversation</h3><button id="fresh">Start a new conversation</button>
  <p><small>In "Always listen", everything said near the microphone is sent to Google to check for a name. Version %VERSION%</small></p>
+</div></dialog>
+<dialog id="dev"><header><h2>Devices and cameras</h2><button data-x>Close</button></header><div class="in">
+ <div class="row"><button id="scan">Scan my network</button><button id="router">Open router page</button></div>
+ <small id="scanmsg">Looks at your own home network only. It takes about 15 seconds. Nothing is changed on any device.</small>
+ <div id="devs"></div>
+ <h3>My cameras</h3><div id="cams"></div>
+ <h3 id="camHead">Add a camera</h3>
+ <form id="camForm" autocomplete="off"><input type="hidden" id="cId">
+  <label for="cName">Name (for example: Front door)</label><input id="cName" maxlength="40">
+  <label for="cKind">Type</label><select id="cKind"><option value="page">The camera's own web page (works with any camera)</option><option value="snapshot">Picture address (a link that gives one picture)</option><option value="mjpeg">Live video address (MJPEG)</option><option value="rtsp">rtsp:// stream (needs ffmpeg.exe next to Altheon.exe)</option></select>
+  <label for="cUrl">Address</label><input id="cUrl" placeholder="http://192.168.1.50/">
+  <div class="row"><div><label for="cUser">User name</label><input id="cUser" autocomplete="off"></div><div><label for="cPass">Password</label><input id="cPass" type="password" autocomplete="new-password" placeholder="leave empty to keep"></div></div>
+  <div class="row" style="margin-top:12px"><button type="submit" id="cSave">Save camera</button><button type="button" id="cTry">Try it</button></div><small id="cMsg"></small>
+  <small>Cameras that only work through their company's app (Blink, Ring, Arlo) cannot be opened here directly. Their cloud pages can be added as a web page, and you sign in there.</small>
+ </form>
+ <small>To disconnect a device: open the router page, find the device there (copy its address with the button) and block it. This program can't do that for you.</small>
 </div></dialog>
 <dialog id="link"><header><h2>Add xiaozhi agent</h2><button data-x>Close</button></header><div class="in"><div id="code"></div><p id="linktext"></p></div></dialog>
 <script>
@@ -232,12 +251,12 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
-for(const k of["control","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});
+for(const k of["control","popups","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});
 $("name").onchange=e=>put({name:e.target.value});$("city").onchange=e=>put({city:e.target.value});$("xzName").onchange=e=>put({xzName:e.target.value});
 $("mic").onchange=async e=>{await put({mic:e.target.value});closeMic();vad.floor=0};$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
 $("vol").onchange=async e=>{await put({volume:+e.target.value});await openOut();chime()};[...$("sens").children].forEach((b,i)=>b.onclick=async()=>{await put({sens:i});vad.floor=0;[...$("sens").children].forEach((c,j)=>c.className=j==i?"on":"")});
@@ -246,6 +265,25 @@ $("mTap").onclick=async()=>{halt();await put({always:false});closeMic();status("
 $("face").onclick=$("talk").onclick=talk;$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 $("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;if(!S.hasKey&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
 addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT|SELECT/.test(e.target.tagName))return;if(e.code=="Space"){e.preventDefault();if(!e.repeat)talk()}else if(e.key=="Escape"&&busy){halt();status("idle");kick()}});
+
+// ---- devices and cameras ---------------------------------------------------------------------
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const btn=(t,f)=>{const b=el("button",0,t);b.type="button";b.onclick=f;return b};
+const dmsg=t=>$("scanmsg").textContent=t;
+function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream"}[k]||k}
+async function cams(){const l=await call("/api/cams");$("cams").replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+" · "+c.url));const r=el("div","row");
+ r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){$("cMsg").textContent=e.message}}),btn("Edit",()=>fillCam(c)),btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}));d.append(r);return d}))}
+function fillCam(c){$("camHead").textContent=c.id?"Change camera":"Add a camera";$("cId").value=c.id||"";$("cName").value=c.name||"";$("cKind").value=c.kind||"page";$("cUrl").value=c.url||"";$("cUser").value=c.user||"";$("cPass").value="";$("cMsg").textContent="";$("cName").focus()}
+$("camForm").onsubmit=async e=>{e.preventDefault();try{await call("/api/cams",{id:$("cId").value,name:$("cName").value,kind:$("cKind").value,url:$("cUrl").value,user:$("cUser").value,pass:$("cPass").value});fillCam({});$("cMsg").textContent="Saved.";cams()}catch(x){$("cMsg").textContent=x.message}};
+$("cTry").onclick=async()=>{try{const l=await call("/api/cams");let c=l.find(x=>x.id==$("cId").value);if(!c){$("cMsg").textContent="Save the camera first, then try it.";return}await call("/api/popup",{camera:c.id})}catch(x){$("cMsg").textContent=x.message}};
+async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.");$("devs").replaceChildren();try{const r=await call("/api/scan",{});dmsg(r.devices.length+" devices found.");$("devs").replaceChildren(...r.devices.map(d=>{const x=el("div","dv"),n=el("input");n.value=d.name||d.host||d.vendor||"";n.placeholder="Give it a name";n.maxLength=40;n.setAttribute("aria-label","Name of "+d.ip);n.onchange=()=>call("/api/names",{key:d.mac||d.ip,name:n.value});
+ x.append(n,el("small",0,d.kind+" · "+d.ip+(d.mac?" · "+d.mac:"")+(d.vendor?" · "+d.vendor:"")));const r=el("div","row");
+ if(d.ports&&d.ports.some(p=>[80,443,8080,8000].includes(p)))r.append(btn("Open its page",()=>call("/api/popup",{url:(d.ports.includes(443)&&!d.ports.includes(80)?"https://":"http://")+d.ip+(d.ports.includes(80)||d.ports.includes(443)?"/":":"+(d.ports.includes(8080)?8080:8000)+"/")}).catch(e=>dmsg(e.message))));
+ if(!d.me)r.append(btn("Use as camera",()=>{fillCam({name:n.value||"Camera",kind:d.ports&&d.ports.some(p=>[80,443,8080,8000].includes(p))?"page":"rtsp",url:d.ports&&d.ports.includes(80)?"http://"+d.ip+"/":d.ports&&d.ports.includes(443)?"https://"+d.ip+"/":"rtsp://"+d.ip+":554/"});$("camForm").scrollIntoView()}));
+ if(d.mac)r.append(btn("Copy address",()=>navigator.clipboard.writeText(d.mac).then(()=>dmsg("Copied "+d.mac+". Paste it in the router's block list."),()=>dmsg(d.mac))));
+ x.append(r);return x}))}catch(e){dmsg(e.message)}$("scan").disabled=false}
+$("scan").onclick=scan;$("router").onclick=async()=>{try{dmsg(await call("/api/popup",{router:"1"}))}catch(e){dmsg(e.message)}};
+$("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
 
 // ---- messages from the program ------------------------------------------------------------------
 const ev=new EventSource("/api/events?t="+TOKEN);

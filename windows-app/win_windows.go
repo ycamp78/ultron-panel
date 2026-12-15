@@ -3,6 +3,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,12 +62,22 @@ func pressKey(k, n int) {
 func messageBox(t string) { user32.NewProc("MessageBoxW").Call(0, wide(t), wide("Altheon"), 0x30) }
 
 // The window: Edge is part of Windows; Chrome works as well.
-func openWindow(url string) {
+func openWindow(url string)          { openApp2(url, 560, 820) }
+func openPopup(url string, w, h int) { openApp2(url, w, h) }
+func quiet(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+}
+func runQuiet(n string, a ...string) ([]byte, error) {
+	c := exec.Command(n, a...)
+	quiet(c)
+	return c.Output()
+}
+func openApp2(url string, w, h int) {
 	for _, x := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
 		for _, d := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {
 			p := filepath.Join(os.Getenv(d), x)
 			if _, err := os.Stat(p); os.Getenv(d) != "" && err == nil {
-				if exec.Command(p, "--app="+url, "--window-size=560,820").Start() == nil {
+				if exec.Command(p, "--app="+url, fmt.Sprintf("--window-size=%d,%d", w, h)).Start() == nil {
 					return
 				}
 			}

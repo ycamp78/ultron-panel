@@ -158,6 +158,13 @@ func main() {
 	m.HandleFunc("/api/new", guard(func(w http.ResponseWriter, r *http.Request) { forgetChat(); reply(w, "ok") }))
 	m.HandleFunc("/api/xz/link", guard(hXzLink))
 	m.HandleFunc("/api/xz/ws", guard(hXzWS))
+	m.HandleFunc("/api/scan", guard(hScan))
+	m.HandleFunc("/api/cams", guard(hCams))
+	m.HandleFunc("/api/names", guard(hNames))
+	m.HandleFunc("/api/popup", guard(hPopup))
+	m.HandleFunc("/api/cam/frame", guard(hCamFrame))
+	m.HandleFunc("/api/cam/stream", guard(hCamStream))
+	m.HandleFunc("/view/camera", guard(hCamPage))
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
 		messageBox("Altheon could not start: another program uses port " + port + ". Restart the computer and try again.")
