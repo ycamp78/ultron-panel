@@ -47,11 +47,15 @@ CONFIG_LV_MEM_CUSTOM=y
 CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 
-# Screen: 240 lines = 230 KB, too big for internal RAM on purpose, so the draw
-# buffer lands in PSRAM (the default 100 lines took 96 KB of the fast RAM that
-# Wi-Fi, Bluetooth and sound need). Re-align the picture every frame.
-CONFIG_BSP_DISPLAY_LVGL_BUF_HEIGHT=240
-CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_HEIGHT=10
+# Screen: two pictures in PSRAM. One is shown while the next is drawn, and they
+# change places between two frames, so a half-drawn face is never visible. The feed
+# buffer (internal RAM) covers 16 lines = 0.5 ms of Wi-Fi keeping the chip busy; with
+# 10 the picture could jump sideways. Re-align the picture every frame.
+CONFIG_BSP_LCD_RGB_BUFFER_NUMS=2
+CONFIG_BSP_DISPLAY_LVGL_AVOID_TEAR=y
+CONFIG_BSP_DISPLAY_LVGL_DIRECT_MODE=y
+CONFIG_LV_DISP_DEF_REFR_PERIOD=16
+CONFIG_BSP_LCD_RGB_BOUNCE_BUFFER_HEIGHT=16
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

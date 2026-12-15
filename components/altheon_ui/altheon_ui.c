@@ -336,7 +336,7 @@ esp_err_t altheon_ui_init(void) {
     lv_obj_set_style_text_color(s_pair_code, lv_color_hex(0x3AA0FF), 0);
     lv_obj_set_style_text_letter_space(s_pair_code, 8, 0);
 
-    lv_timer_create(ui_timer_cb, 30, NULL);              // drain the command queue every 30 ms
+    lv_timer_create(ui_timer_cb, 10, NULL);              // drain the command queue, move the face
     altheon_bsp_unlock();
     ESP_LOGI(TAG, "UI built");
     return ESP_OK;

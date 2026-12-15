@@ -98,11 +98,26 @@ static bool (*volatile s_remote)(const void *pcm, size_t bytes); static volatile
 void altheon_bsp_spk_remote(bool (*f)(const void *pcm, size_t bytes)) { s_remote = f; if (!f) s_away = false; }
 bool altheon_bsp_spk_busy(void) { return s_last_play && esp_timer_get_time() - s_last_play < (s_away ? 1300000 : 500000); }
 
+// The screen's interrupts stay on the core that starts it: core 1, away from Wi-Fi.
+static void display_task(void *arg) {
+    void **a = arg;
+    *(bool *)a[0] = bsp_display_start() != NULL;
+    xSemaphoreGive((SemaphoreHandle_t)a[1]);
+    vTaskDelete(NULL);
+}
+static bool display_start(void) {
+    bool ok = false; SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    void *a[2] = { &ok, done };
+    if (done && xTaskCreatePinnedToCore(display_task, "disp_init", 8192, a, 5, NULL, 1) == pdPASS) xSemaphoreTake(done, portMAX_DELAY);
+    else ok = bsp_display_start() != NULL;
+    if (done) vSemaphoreDelete(done);
+    return ok;
+}
 esp_err_t altheon_bsp_init(void) {
     esp_err_t e = bsp_i2c_init();                     // shared bus: touch, codecs, expander, PMIC
     if (e != ESP_OK) { ESP_LOGE(TAG, "I2C init failed"); return e; }
 
-    if (!bsp_display_start()) {                       // ST7701 + GT911 + LVGL task
+    if (!display_start()) {                       // ST7701 + GT911 + LVGL task
         ESP_LOGE(TAG, "display start failed");
         return ESP_FAIL;
     }

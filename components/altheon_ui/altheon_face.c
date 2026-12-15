@@ -13,7 +13,7 @@
 #define CX  240
 #define CY  104                    // eyes
 #define MY  200                    // mouth
-#define STEP_MS 40
+#define STEP_MS 33                 // two frames of the 60 Hz screen: an even pace
 
 // --- who looks how -------------------------------------------------------------
 typedef struct {
@@ -104,6 +104,17 @@ static void span(uint16_t *cov, float a, float b, int x0, int x1) {
     for (int k = i + 1; k < j; k++) cov[k - x0] += 64;
     if (j <= x1) cov[j - x0] += (uint16_t)((b - j) * 64);
 }
+// One row of the shading. The screen has only 32 to 64 steps per colour; a fine fixed
+// pattern mixes neighbouring steps, so no bands are seen crawling when the eye moves.
+static void shade(lv_color_t out[4], lv_color_t top, lv_color_t bot, int mix, int y) {
+    static const uint8_t B[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+    lv_color32_t a = { .full = lv_color_to32(top) }, b = { .full = lv_color_to32(bot) };
+    int r = a.ch.red * 255 + (b.ch.red - a.ch.red) * mix, g = a.ch.green * 255 + (b.ch.green - a.ch.green) * mix, l = a.ch.blue * 255 + (b.ch.blue - a.ch.blue) * mix;
+    for (int i = 0; i < 4; i++) {
+        int d = B[y & 3][i], R = r / 255 + d / 2 - 4, G = g / 255 + d / 4 - 2, U = l / 255 + d / 2 - 4;
+        out[i] = lv_color_make(LV_CLAMP(0, R, 255), LV_CLAMP(0, G, 255), LV_CLAMP(0, U, 255));
+    }
+}
 static void draw_eye(const out_t *o, const eye_t *e, float dx, float dy, lv_color_t top, lv_color_t bot) {
     static uint16_t cov[W];
     float cx = e->cx + dx, cy = e->cy + dy, y0f = cy - e->hh, y1f = cy + e->hh;
@@ -135,9 +146,10 @@ static void draw_eye(const out_t *o, const eye_t *e, float dx, float dy, lv_colo
             } else span(cov, a, b, x0, x1);
         }
         int mix = (int)((y - y0f) * 255 / (y1f - y0f + 1)); mix = mix < 0 ? 0 : mix > 255 ? 255 : mix;
-        lv_color_t c = lv_color_mix(bot, top, (uint8_t)mix);
+        lv_color_t c[4]; shade(c, top, bot, top.full == bot.full ? 0 : mix, y + o->oy);
+        if (top.full == bot.full) c[0] = c[1] = c[2] = c[3] = top;
         lv_color_t *p = o->buf + (lv_coord_t)(y + o->oy - o->area.y1) * (int32_t)o->stride + (x0 + o->ox - o->area.x1);
-        for (int x = x0; x <= x1; x++, p++) if (cov[x - x0] > 2) put(p, c, cov[x - x0]);
+        for (int x = x0; x <= x1; x++, p++) if (cov[x - x0] > 2) put(p, c[(x + o->ox) & 3], cov[x - x0]);
     }
 }
 static void draw_mouth(const out_t *o, const mouth_t *m, lv_color_t c, bool lips) {
@@ -304,7 +316,7 @@ static void pose(uint32_t now) {
     float w = (s_feel == ALTHEON_FEEL_WINK && left > 600) || (s_feel == ALTHEON_FEEL_FLIRT && left > 2600 && left < 3500) ? 1 : 0;
     if (s_feel == ALTHEON_FEEL_FLIRT) s_blink = 0;
     s_wink += (w - s_wink) * .5f; if (fabsf(w - s_wink) < .04f) s_wink = w;
-    for (int i = 0; i < NP; i++) { float d = T[i] - C[i]; C[i] = fabsf(d) < .012f ? T[i] : C[i] + d * SPEED[i]; }
+    for (int i = 0; i < NP; i++) { float d = T[i] - C[i]; C[i] = fabsf(d) < .012f ? T[i] : C[i] + d * SPEED[i] * .87f; }
 }
 
 lv_obj_t *altheon_face_create(lv_obj_t *parent) {
@@ -331,9 +343,9 @@ void altheon_face_feel(int f) { s_feel = f; s_feel_end = lv_tick_get() + (f == A
 void altheon_face_level(float lv) { atomic_store(&s_in, (int)((lv < 0 ? 0 : lv > 1 ? 1 : lv) * 1000)); }
 void altheon_face_tick(uint32_t now) {
     if (!s_obj || (int32_t)(now - s_next) < 0) return;
-    s_next = now + STEP_MS;
+    s_next = s_next && now - s_next < STEP_MS ? s_next + STEP_MS : now + STEP_MS;
     float in = atomic_load(&s_in) / 1000.0f;
-    atomic_store(&s_in, (int)(in * 700));                   // falls when the voice pauses
+    atomic_store(&s_in, (int)(in * 745));                   // falls when the voice pauses
     s_lv += (in - s_lv) * (in > s_lv ? .8f : .45f); if (s_lv < .01f) s_lv = 0;
     pose(now);
     bool flirt = s_feel == ALTHEON_FEEL_FLIRT;

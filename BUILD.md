@@ -3,6 +3,14 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Picture quality (v7.8)
+- Two full pictures in PSRAM that change places between frames (was one, drawn while
+  shown); feed buffer 16 lines (was 10); screen interrupts on core 1, Wi-Fi on core 0;
+  face moves every 33 ms = two screen frames; shading dithered.
+- `components/altheon_bsp/Kconfig` sets a name the board package uses but never
+  declares; without it the swap signal comes slightly early.
+- Checked in the simulator (drawing) and by building; the timing only on a real panel.
+
 ## Setup Wi-Fi (v7.7)
 - "Phone setup" / holding the face shows a code that joins Altheon-Setup without
   typing, and the password in use. Phones said "wrong password" when the panel,

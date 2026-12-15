@@ -84,6 +84,11 @@ void lv_draw_line(lv_draw_ctx_t *c, const lv_draw_line_dsc_t *d, const lv_point_
 lv_color_t lv_color_mix(lv_color_t a, lv_color_t b, uint8_t m);
 void lv_draw_wait_for_finish(lv_draw_ctx_t *c); bool _lv_area_intersect(lv_area_t *r, const lv_area_t *a, const lv_area_t *b);
 lv_coord_t lv_area_get_width(const lv_area_t *a); void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a); lv_color_t lv_color_darken(lv_color_t c, lv_opa_t l);
+typedef union { struct { uint8_t blue, green, red, alpha; } ch; uint32_t full; } lv_color32_t;
+uint32_t lv_color_to32(lv_color_t c); lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b);
+#ifndef LV_CLAMP
+#define LV_CLAMP(a, v, b) ((v) < (a) ? (a) : (v) > (b) ? (b) : (v))
+#endif
 #ifndef LV_MAX
 #define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define LV_MIN(a, b) ((a) < (b) ? (a) : (b))

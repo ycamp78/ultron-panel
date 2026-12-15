@@ -1,0 +1,5 @@
+# The board package tests this name but never declares it. Without it, the "picture
+# is on screen" signal comes a little too early and a frame can still be torn.
+config BSP_LCD_RGB_BOUNCE_BUFFER_MODE
+    bool
+    default y
