@@ -6,7 +6,7 @@ Step-by-step Windows guide: see "Install Altheon on the device from Windows" (do
 ## Faces (v7.6)
 - `altheon_ui/altheon_face.c` replaces the ring: two eyes and a mouth, one look per
   agent (table `LOOKS`), computed, no pictures. Only what moved is drawn again:
-  5 to 10 times fewer pixels than the ring in the simulator; RAM about the same.
+  3 to 9 times fewer pixels than the ring in the simulator; RAM about the same.
 - Faye, Maya, Cassie and the xiaozhi agent: lashes, eyeliner, lips.
 - The mouth follows the loudness of the voice. Feelings: laugh, sad, worried, smirk,
   flirty, happy, angry, surprised, wink (`altheon_ui_set_feeling`). Idle for 1 minute:
