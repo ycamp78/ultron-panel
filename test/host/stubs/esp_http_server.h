@@ -18,3 +18,8 @@ int httpd_req_recv(httpd_req_t*,char*,size_t); esp_err_t httpd_resp_send(httpd_r
 esp_err_t httpd_resp_set_type(httpd_req_t*,const char*); esp_err_t httpd_resp_set_status(httpd_req_t*,const char*);
 esp_err_t httpd_resp_set_hdr(httpd_req_t*,const char*,const char*); esp_err_t httpd_resp_send_err(httpd_req_t*,int,const char*);
 esp_err_t httpd_req_get_url_query_str(httpd_req_t*,char*,size_t); esp_err_t httpd_query_key_value(const char*,const char*,char*,size_t);
+
+#ifndef ALTHEON_STUB_ASYNC
+#define ALTHEON_STUB_ASYNC
+esp_err_t httpd_req_async_handler_begin(httpd_req_t*, httpd_req_t**); esp_err_t httpd_req_async_handler_complete(httpd_req_t*); int httpd_req_to_sockfd(httpd_req_t*);
+#endif

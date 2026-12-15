@@ -73,12 +73,15 @@ typedef struct {                              // called from the LVGL task: retu
     void (*always_listen)(bool on);
     void (*volume)(int pct);
     void (*phone_setup)(void);
+    void (*speaker)(bool on);                 // Bluetooth speaker page: opened / turned off
     void (*link_closed)(void);                // the linking page was closed
 } altheon_ui_panel_cbs_t;
 void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c);
 void altheon_ui_panel_toggle(void);           // any task: open, or close if open
 // Linking page: a code to type on a website, and what to do. done = closes by itself.
 void altheon_ui_link_page(const char *code, const char *text, bool done);
+// Bluetooth speaker page: a code to scan (url "" = only text). open=false: only refresh it if it is showing.
+void altheon_ui_speaker_page(const char *url, const char *text, bool open);
 void altheon_ui_listen_choice(void);          // any task: "Tap to listen | Always listen" for a few seconds
 
 // --- Wi-Fi screen: networks in range, on-screen keyboard, phone QR codes -------

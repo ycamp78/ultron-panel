@@ -11,6 +11,7 @@ idf_component_register(
         altheon_ui
         altheon_audio
         altheon_xiaozhi
+        altheon_speaker
         altheon_comms
         altheon_care
         altheon_net

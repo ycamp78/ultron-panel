@@ -39,6 +39,8 @@ void altheon_bsp_unlock(void);
 typedef enum { ALTHEON_KEY_BOOT, ALTHEON_KEY_PWR } altheon_key_t;
 void altheon_bsp_keys(void (*cb)(altheon_key_t k));
 // Something is being played, or was half a second ago (don't listen to ourselves).
+// f sees all sound first; when it returns true, another device plays it and the panel stays silent. NULL = off.
+void altheon_bsp_spk_remote(bool (*f)(const void *pcm, size_t bytes));
 bool altheon_bsp_spk_busy(void);
 
 // Audio data path: 16-bit mono PCM at ALTHEON_BSP_AUDIO_SR.

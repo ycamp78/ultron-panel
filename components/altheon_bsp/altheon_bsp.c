@@ -93,7 +93,10 @@ void altheon_bsp_keys(void (*cb)(altheon_key_t k)) {
     esp_io_expander_set_dir(bsp_io_expander_init(), IO_EXPANDER_PIN_NUM_4, IO_EXPANDER_INPUT);
     xTaskCreate(key_task, "keys", 3584, NULL, 3, NULL);
 }
-bool altheon_bsp_spk_busy(void) { return s_last_play && esp_timer_get_time() - s_last_play < 500000; }
+// Another device plays our sound (altheon_speaker): it comes out later there, so "busy" lasts longer.
+static bool (*volatile s_remote)(const void *pcm, size_t bytes); static volatile bool s_away;
+void altheon_bsp_spk_remote(bool (*f)(const void *pcm, size_t bytes)) { s_remote = f; if (!f) s_away = false; }
+bool altheon_bsp_spk_busy(void) { return s_last_play && esp_timer_get_time() - s_last_play < (s_away ? 1300000 : 500000); }
 
 esp_err_t altheon_bsp_init(void) {
     esp_err_t e = bsp_i2c_init();                     // shared bus: touch, codecs, expander, PMIC
@@ -129,6 +132,18 @@ int altheon_bsp_mic_read(void *buf, size_t bytes) {
 }
 int altheon_bsp_spk_write(const void *buf, size_t bytes) {
     if (!s_spk || !s_amp_mx) return -1;
+    bool (*f)(const void *, size_t) = s_remote;
+    s_away = f && f(buf, bytes);
+    if (s_away) {                                     // silence here, at the same pace
+        static const uint8_t none[960];
+        s_last_play = esp_timer_get_time();
+        for (size_t k = 0; k < bytes; ) {
+            size_t n = bytes - k < sizeof none ? bytes - k : sizeof none;
+            if (esp_codec_dev_write(s_spk, (void *)none, (int)n) != ESP_CODEC_DEV_OK) return -1;
+            k += n; s_last_play = esp_timer_get_time();
+        }
+        return (int)bytes;
+    }
     xSemaphoreTake(s_amp_mx, portMAX_DELAY);
     s_last_play = esp_timer_get_time();
     amp_set(true);

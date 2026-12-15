@@ -14,7 +14,8 @@
 #define FONT      (&lv_font_montserrat_16)
 
 static altheon_ui_panel_cbs_t s_cb;
-typedef struct { int v; bool done; char code[16], text[200]; } in_t;
+typedef struct { int v; bool done; char code[72], text[200]; } in_t;
+static lv_obj_t *s_sp, *s_sp_qr, *s_sp_text, *s_sp_url;
 static QueueHandle_t s_in;                         // 1 = control panel, 2 = listening choice, 3 = linking page
 static lv_obj_t *s_link, *s_link_code, *s_link_text; static lv_timer_t *s_link_tm;
 static lv_obj_t *s_scr, *s_bar, *s_agent[ALTHEON_UI_AGENTS], *s_mode[2], *s_barmode[2], *s_vol;
@@ -41,6 +42,7 @@ static void agent_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_d
 static void mode_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); pick(s_mode, 2, i); if (s_cb.always_listen) s_cb.always_listen(i == 1); }
 static void wifi_cb(lv_event_t *e) { close_cb(e); altheon_ui_wifi_show(); }
 static void phone_cb(lv_event_t *e) { close_cb(e); if (s_cb.phone_setup) s_cb.phone_setup(); }
+static void spk_cb(lv_event_t *e) { close_cb(e); if (s_cb.speaker) s_cb.speaker(true); }
 static void vol_cb(lv_event_t *e) { (void)e; if (s_cb.volume) s_cb.volume(lv_slider_get_value(s_vol)); }
 
 static void open_panel(void) {
@@ -66,8 +68,9 @@ static void open_panel(void) {
     lv_obj_set_size(s_vol, 300, 12); lv_obj_set_pos(s_vol, 132, 286); lv_obj_set_ext_click_area(s_vol, 16);
     lv_slider_set_range(s_vol, 0, 100); lv_slider_set_value(s_vol, in.volume, LV_ANIM_OFF);
     lv_obj_add_event_cb(s_vol, vol_cb, LV_EVENT_RELEASED, NULL);
-    button(s_scr, LV_SYMBOL_WIFI "  Wi-Fi", 32, 322, 204, 42, wifi_cb, 0);
-    button(s_scr, "Set up by phone", 244, 322, 204, 42, phone_cb, 0);
+    button(s_scr, LV_SYMBOL_WIFI "  Wi-Fi", 32, 322, 112, 42, wifi_cb, 0);
+    button(s_scr, "Phone setup", 152, 322, 144, 42, phone_cb, 0);
+    button(s_scr, LV_SYMBOL_BLUETOOTH "  Speaker", 304, 322, 144, 42, spk_cb, 0);
     lv_obj_t *l = lv_label_create(s_scr);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 416); lv_obj_set_pos(l, 32, 378);
     lv_label_set_text(l, in.status); lv_obj_set_style_text_color(l, COL_DIM, 0);
@@ -123,6 +126,36 @@ static void link_show(const in_t *m) {
     if (m->done && !s_link_tm) s_link_tm = lv_timer_create(link_tm, 2500, NULL);
 }
 
+static void sp_close(void) { if (s_sp) { lv_obj_del(s_sp); s_sp = s_sp_qr = NULL; } }
+static void sp_x(lv_event_t *e) { (void)e; sp_close(); }
+static void sp_off(lv_event_t *e) { (void)e; sp_close(); if (s_cb.speaker) s_cb.speaker(false); }
+static void sp_show(const in_t *m) {
+    if (!s_sp) {
+        if (!m->done) return;
+        s_sp = lv_obj_create(lv_layer_top());
+        lv_obj_set_size(s_sp, 480, 480); lv_obj_center(s_sp); lv_obj_clear_flag(s_sp, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_color(s_sp, COL_BG, 0); lv_obj_set_style_border_width(s_sp, 0, 0); lv_obj_set_style_radius(s_sp, 0, 0); lv_obj_set_style_pad_all(s_sp, 0, 0);
+        lv_obj_t *t = lv_label_create(s_sp);
+        lv_label_set_text(t, "Bluetooth speaker"); lv_obj_set_pos(t, 32, 34); lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(t, COL_TEXT, 0);
+        button(s_sp, LV_SYMBOL_CLOSE, 404, 26, 44, 38, sp_x, 0);
+        s_sp_text = lv_label_create(s_sp);
+        lv_label_set_long_mode(s_sp_text, LV_LABEL_LONG_WRAP); lv_obj_set_width(s_sp_text, 416); lv_obj_set_pos(s_sp_text, 32, 288);
+        lv_obj_set_style_text_font(s_sp_text, FONT, 0); lv_obj_set_style_text_color(s_sp_text, COL_TEXT, 0);
+        s_sp_url = lv_label_create(s_sp);
+        lv_obj_set_pos(s_sp_url, 32, 372); lv_obj_set_style_text_font(s_sp_url, FONT, 0); lv_obj_set_style_text_color(s_sp_url, COL_BLUE, 0);
+        button(s_sp, "Turn off", 138, 406, 204, 42, sp_off, 0);
+    }
+    if (s_sp_qr) { lv_obj_del(s_sp_qr); s_sp_qr = NULL; }
+    if (m->code[0]) {
+        s_sp_qr = lv_qrcode_create(s_sp, 180, lv_color_black(), lv_color_white());
+        if (s_sp_qr && lv_qrcode_update(s_sp_qr, m->code, strlen(m->code)) == LV_RES_OK) {
+            lv_obj_set_style_border_width(s_sp_qr, 8, 0); lv_obj_set_style_border_color(s_sp_qr, lv_color_white(), 0); lv_obj_align(s_sp_qr, LV_ALIGN_TOP_MID, 0, 80);
+        } else if (s_sp_qr) { lv_obj_del(s_sp_qr); s_sp_qr = NULL; }
+    }
+    lv_label_set_text(s_sp_url, strncmp(m->code, "http://", 7) ? m->code : m->code + 7);
+    lv_label_set_text(s_sp_text, m->text);
+}
+
 void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c) { if (c) s_cb = *c; if (!s_in) s_in = xQueueCreate(5, sizeof(in_t)); }
 static void put(int v) { in_t m = { .v = v }; if (s_in) xQueueSend(s_in, &m, 0); }
 void altheon_ui_panel_toggle(void) { put(1); }
@@ -132,10 +165,17 @@ void altheon_ui_link_page(const char *code, const char *text, bool done) {
     snprintf(m.code, sizeof m.code, "%s", code ? code : ""); snprintf(m.text, sizeof m.text, "%s", text ? text : "");
     if (s_in) xQueueSend(s_in, &m, pdMS_TO_TICKS(200));
 }
+void altheon_ui_speaker_page(const char *url, const char *text, bool open) {
+    in_t m = { .v = 4, .done = open };
+    snprintf(m.code, sizeof m.code, "%s", url ? url : ""); snprintf(m.text, sizeof m.text, "%s", text ? text : "");
+    if (s_in) xQueueSend(s_in, &m, pdMS_TO_TICKS(200));
+}
 void altheon_ui_panel_tick(void) {
     in_t m;
     while (s_in && xQueueReceive(s_in, &m, 0) == pdTRUE) {
-        if (m.v == 3) link_show(&m);
+        if (m.v == 4) sp_show(&m);
+        else if (s_sp && m.v < 3) { if (m.v == 1) sp_close(); }
+        else if (m.v == 3) link_show(&m);
         else if (s_link) { if (m.v == 1) link_close(); }
         else if (m.v == 1) { bar_close(); open_panel(); }
         else if (!s_scr) open_bar();

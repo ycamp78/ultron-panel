@@ -3,6 +3,15 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Bluetooth speaker (v7.5)
+- The S3 has Bluetooth LE only. Control panel > Speaker: the panel serves a page
+  (port 8080, component `altheon_speaker`); the phone or computer that opens it
+  plays the panel's sound on the speaker it is paired with.
+- The page answers a heartbeat every second; 4 s without one and the panel uses its
+  own speaker again. One listener at a time: the newest wins.
+- Phone and panel must be on the same Wi-Fi (guest networks often block this).
+- Checked with the emulator and desktop Chrome; not with a phone or a real speaker.
+
 ## Xiaozhi agent (v7.4)
 - Control panel > `+ xiaozhi`: shows a 6-digit code; at xiaozhi.me add a device to
   the agent and type it. Component `altheon_xiaozhi` (Opus over WebSocket,

@@ -29,6 +29,8 @@
 #include "altheon_audio.h"
 #include "altheon_gemini.h"
 #include "altheon_xiaozhi.h"
+#include "altheon_speaker.h"
+#include "esp_random.h"
 #include "altheon_voices.h"
 #include "altheon_flight.h"
 #include "altheon_home.h"
@@ -295,6 +297,30 @@ static void show_listen_mode(bool always){
 typedef struct { int what, v; } panel_job_t;
 static const char *const PID[ALTHEON_PERSONA_MAX];
 static int s_volume = 70;
+// Bluetooth speaker: a phone or computer opens our page and plays our sound (altheon_speaker).
+static void speaker_page(bool open){
+    char u[72]; const char *t;
+    bool net = altheon_speaker_url(u, sizeof u);
+    if (altheon_speaker_connected()) { u[0] = 0; t = "Connected. My voice plays on your phone or computer, and on the speaker it is paired with."; }
+    else if (!net) t = "No network. Connect the Wi-Fi first.";
+    else t = "1. Pair the speaker with a phone or computer on this Wi-Fi.\n2. Scan the code or type the address. Tap Start.\n3. Keep that page open.";
+    altheon_ui_speaker_page(u, t, open);
+}
+static void speaker_connected(bool yes){ (void)yes; speaker_page(false); }
+static bool speaker_start(void){
+    static const altheon_speaker_cbs_t cb = { .on_connected = speaker_connected, .on_test = altheon_audio_chime };
+    char k[17]; snprintf(k, sizeof k, "%s", altheon_config_get("spk_key", ""));
+    if (strlen(k) != 6) {                                // short: a laptop user has to type it
+        for (int i = 0; i < 6; i++) k[i] = "abcdefghjkmnpqrstuvwxyz23456789"[esp_random() % 31];
+        k[6] = 0; altheon_config_set("spk_key", k);
+    }
+    return altheon_speaker_start(k, &cb) == ESP_OK;
+}
+static void speaker_on(int on){
+    if (!on) { altheon_speaker_stop(); altheon_config_set("speaker", "off"); altheon_ui_show_message("My voice plays on this panel."); return; }
+    if (!speaker_start()) { altheon_ui_speaker_page("", "This could not start. Restart the panel and try again.", true); return; }
+    altheon_config_set("speaker", "on"); speaker_page(true);
+}
 static void panel_job(void *arg){
     panel_job_t j = *(panel_job_t *)arg; free(arg); char b[8];
     if (j.what == 'a' && j.v == ALTHEON_PERSONA_MAX) { altheon_xz_stop(); xz_select(); altheon_config_set("agent", "xiaozhi"); altheon_audio_chime(); }
@@ -302,6 +328,7 @@ static void panel_job(void *arg){
     else if (j.what == 'l') {
         altheon_xz_stop(); for (int i = 0; i < 100 && altheon_xz_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
         altheon_audio_set_always(j.v); altheon_config_set("listen_mode", j.v ? "always" : "tap"); show_listen_mode(j.v); }
+    else if (j.what == 'b') speaker_on(j.v);
     else if (j.what == 'v') { s_volume = j.v; altheon_bsp_set_volume(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("volume", b); altheon_audio_chime(); }
     vTaskDelete(NULL);
 }
@@ -327,6 +354,7 @@ static void panel_agent(int i){
     else altheon_ui_link_page("", "No internet. Connect the Wi-Fi first.", false);
 }
 static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the ring for 2 seconds.", NULL); return; } panel_do('l', on); }
+static void panel_speaker(bool on){ panel_do('b', on); }
 static void panel_volume(int v){ panel_do('v', v); }
 static void open_setup(void *ctx);
 static void panel_phone(void){ open_setup(NULL); }
@@ -339,6 +367,7 @@ static void panel_info(altheon_ui_panel_info_t *o){
     int h, t, v; altheon_audio_timing(&h, &t, &v);
     int n = snprintf(o->status, sizeof o->status, "Gemini key: %s.  ", altheon_config_ready() ? "saved" : "missing");
     if (h) n += snprintf(o->status + n, sizeof o->status - n, "Last answer: hearing %d.%d s, thinking %d.%d s, voice %d.%d s.", h/1000, h%1000/100, t/1000, t%1000/100, v/1000, v%1000/100);
+    if (altheon_speaker_connected() && n < (int)sizeof o->status) n += snprintf(o->status + n, sizeof o->status - n, " Sound: on your phone or computer.");
     if (s_fault[0] && n < (int)sizeof o->status) snprintf(o->status + n, sizeof o->status - n, "\n%s", s_fault);
 }
 // Side buttons: BOOT = next agent, PWR = control panel.
@@ -1812,7 +1841,7 @@ void app_main(void) {
     static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
                                                .share=wifi_ui_share, .setup_page=wifi_ui_page };
     static const altheon_ui_panel_cbs_t pcb = { .info=panel_info, .agent=panel_agent, .always_listen=panel_always,
-                                                .volume=panel_volume, .phone_setup=panel_phone, .link_closed=altheon_xz_link_cancel };
+                                                .volume=panel_volume, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
     altheon_ui_panel_set_cbs(&pcb);
     s_volume = atoi(altheon_config_get("volume", "70")); altheon_bsp_set_volume(s_volume);
     altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));
@@ -1927,6 +1956,7 @@ void app_main(void) {
         altheon_persona_switch_quiet(first < ALTHEON_PERSONA_MAX ? first : ALTHEON_PERSONA_ALTHEON);
         static const altheon_xz_cbs_t xcb = { .on_link=xz_link, .on_state=xz_state, .on_text=xz_text, .on_problem=xz_problem };
         altheon_xz_init(&xcb);
+        if (!strcmp(altheon_config_get("speaker", ""), "on")) speaker_start();
         if (altheon_xz_linked()) { altheon_gemini_extra_name(xz_name()); if (!strcmp(altheon_config_get("agent", ""), "xiaozhi")) xz_select(); }
     }
     altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
