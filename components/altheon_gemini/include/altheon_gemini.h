@@ -27,6 +27,7 @@ extern "C" {
 
 // key must outlive the program. on_problem gets one short sentence for the screen.
 void  altheon_gemini_init(const char *key, void (*on_problem)(const char *msg, void *ctx), void *ctx);
+void  altheon_gemini_extra_name(const char *name);   // one more agent name to listen for
 // Open the connection ahead of time (while the user is still speaking).
 void  altheon_gemini_warm(void);
 // root: {"messages":[...],"tools":[...]}; the model is filled in. Returns the

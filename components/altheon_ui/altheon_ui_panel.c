@@ -14,7 +14,9 @@
 #define FONT      (&lv_font_montserrat_16)
 
 static altheon_ui_panel_cbs_t s_cb;
-static QueueHandle_t s_in;                         // 1 = control panel, 2 = listening choice
+typedef struct { int v; bool done; char code[16], text[200]; } in_t;
+static QueueHandle_t s_in;                         // 1 = control panel, 2 = listening choice, 3 = linking page
+static lv_obj_t *s_link, *s_link_code, *s_link_text; static lv_timer_t *s_link_tm;
 static lv_obj_t *s_scr, *s_bar, *s_agent[ALTHEON_UI_AGENTS], *s_mode[2], *s_barmode[2], *s_vol;
 static lv_timer_t *s_bar_tm;
 
@@ -34,7 +36,8 @@ static void heading(const char *t, int y) {
 static void pick(lv_obj_t **b, int n, int on) { for (int i = 0; i < n; i++) lv_obj_set_style_bg_color(b[i], i == on ? COL_BLUE : COL_CARD, 0); }
 
 static void close_cb(lv_event_t *e) { (void)e; if (s_scr) { lv_obj_del(s_scr); s_scr = NULL; } }
-static void agent_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); pick(s_agent, ALTHEON_UI_AGENTS, i); if (s_cb.agent) s_cb.agent(i); }
+static void agent_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); if (i == ALTHEON_UI_AGENTS - 1) close_cb(e); else pick(s_agent, ALTHEON_UI_AGENTS, i);
+    if (s_cb.agent) s_cb.agent(i); }
 static void mode_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_data(e); pick(s_mode, 2, i); if (s_cb.always_listen) s_cb.always_listen(i == 1); }
 static void wifi_cb(lv_event_t *e) { close_cb(e); altheon_ui_wifi_show(); }
 static void phone_cb(lv_event_t *e) { close_cb(e); if (s_cb.phone_setup) s_cb.phone_setup(); }
@@ -52,7 +55,7 @@ static void open_panel(void) {
     lv_label_set_text(t, "Control panel"); lv_obj_set_pos(t, 32, 34); lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(t, COL_TEXT, 0);
     button(s_scr, LV_SYMBOL_CLOSE, 404, 26, 44, 38, close_cb, 0);
     heading("Agent", 76);
-    for (int i = 0; i < ALTHEON_UI_AGENTS; i++) s_agent[i] = button(s_scr, in.agents[i] ? in.agents[i] : "?", 32 + (i % 3) * 141, 100 + (i / 3) * 46, 134, 40, agent_cb, i);
+    for (int i = 0; i < ALTHEON_UI_AGENTS; i++) s_agent[i] = button(s_scr, in.agents[i] ? in.agents[i] : "?", 32 + (i % 4) * 105, 100 + (i / 4) * 46, 100, 40, agent_cb, i);
     pick(s_agent, ALTHEON_UI_AGENTS, in.agent);
     heading("Listening", 198);
     s_mode[0] = button(s_scr, "Tap to listen", 32, 222, 204, 40, mode_cb, 0);
@@ -92,7 +95,49 @@ static void open_bar(void) {
     pick(s_barmode, 2, in.always_listen ? 1 : 0);
 }
 
-void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c) { if (c) s_cb = *c; if (!s_in) s_in = xQueueCreate(4, sizeof(int)); }
-void altheon_ui_panel_toggle(void) { int v = 1; if (s_in) xQueueSend(s_in, &v, 0); }
-void altheon_ui_listen_choice(void) { int v = 2; if (s_in) xQueueSend(s_in, &v, 0); }
-void altheon_ui_panel_tick(void) { int v; while (s_in && xQueueReceive(s_in, &v, 0) == pdTRUE) { if (v == 1) { bar_close(); open_panel(); } else if (!s_scr) open_bar(); } }
+static void link_close(void) {
+    if (s_link_tm) { lv_timer_del(s_link_tm); s_link_tm = NULL; }
+    if (s_link) { lv_obj_del(s_link); s_link = NULL; if (s_cb.link_closed) s_cb.link_closed(); }
+}
+static void link_x(lv_event_t *e) { (void)e; link_close(); }
+static void link_tm(lv_timer_t *t) { (void)t; link_close(); }
+static lv_obj_t *centred(const lv_font_t *f, lv_color_t c, int y) {
+    lv_obj_t *l = lv_label_create(s_link);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 400); lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_set_style_text_font(l, f, 0); lv_obj_set_style_text_color(l, c, 0);
+    return l;
+}
+static void link_show(const in_t *m) {
+    if (!s_link) {
+        if (m->v != 3) return;
+        s_link = lv_obj_create(lv_layer_top());
+        lv_obj_set_size(s_link, 480, 480); lv_obj_center(s_link); lv_obj_clear_flag(s_link, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_color(s_link, COL_BG, 0); lv_obj_set_style_border_width(s_link, 0, 0); lv_obj_set_style_radius(s_link, 0, 0); lv_obj_set_style_pad_all(s_link, 0, 0);
+        lv_label_set_text(centred(&lv_font_montserrat_20, COL_TEXT, 36), "Add xiaozhi agent");
+        button(s_link, LV_SYMBOL_CLOSE, 404, 26, 44, 38, link_x, 0);
+        s_link_code = centred(&lv_font_montserrat_28, lv_color_hex(0xFF7AB8), 130);
+        lv_obj_set_style_text_align(s_link_code, LV_TEXT_ALIGN_CENTER, 0); lv_obj_set_style_text_letter_space(s_link_code, 10, 0);
+        s_link_text = centred(FONT, COL_TEXT, 210);
+    }
+    lv_label_set_text(s_link_code, m->code); lv_label_set_text(s_link_text, m->text);
+    if (m->done && !s_link_tm) s_link_tm = lv_timer_create(link_tm, 2500, NULL);
+}
+
+void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c) { if (c) s_cb = *c; if (!s_in) s_in = xQueueCreate(5, sizeof(in_t)); }
+static void put(int v) { in_t m = { .v = v }; if (s_in) xQueueSend(s_in, &m, 0); }
+void altheon_ui_panel_toggle(void) { put(1); }
+void altheon_ui_listen_choice(void) { put(2); }
+void altheon_ui_link_page(const char *code, const char *text, bool done) {
+    in_t m = { .v = 3, .done = done };
+    snprintf(m.code, sizeof m.code, "%s", code ? code : ""); snprintf(m.text, sizeof m.text, "%s", text ? text : "");
+    if (s_in) xQueueSend(s_in, &m, pdMS_TO_TICKS(200));
+}
+void altheon_ui_panel_tick(void) {
+    in_t m;
+    while (s_in && xQueueReceive(s_in, &m, 0) == pdTRUE) {
+        if (m.v == 3) link_show(&m);
+        else if (s_link) { if (m.v == 1) link_close(); }
+        else if (m.v == 1) { bar_close(); open_panel(); }
+        else if (!s_scr) open_bar();
+    }
+}

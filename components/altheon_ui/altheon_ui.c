@@ -59,6 +59,7 @@ static lv_color_t skin_color(const char *skin) {
     if (strstr(skin, "amber"))   return lv_color_hex(0xFFB300); // yellow override
     if (strstr(skin, "cyan") || strstr(skin, "buddy")) return lv_color_hex(0x00E5C0);
     if (strstr(skin, "red"))     return lv_color_hex(0xFF3B30);
+    if (strstr(skin, "pink"))    return lv_color_hex(0xFF7AB8);
     if (strstr(skin, "silver"))  return lv_color_hex(0xC9D3E0);
     if (strstr(skin, "green"))   return lv_color_hex(0x57E389);
     if (strstr(skin, "violet"))  return lv_color_hex(0xB58CFF);

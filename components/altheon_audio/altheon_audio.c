@@ -126,6 +126,8 @@ static void speaker_out(void *pcm, size_t len) {          // effect -> mouth lev
     report_level(pcm, len);
     altheon_bsp_spk_write(pcm, len);
 }
+void altheon_audio_play(void *pcm, size_t len) { report_level(pcm, len); altheon_bsp_spk_write(pcm, len); }
+void altheon_audio_play_end(void) { if (s_level_cb) s_level_cb(0.0f, s_level_ctx); }
 void altheon_audio_set_level_cb(void (*cb)(float level, void *ctx), void *ctx) { s_level_cb = cb; s_level_ctx = ctx; }
 static void report_level(const void *pcm, size_t len) {
     if (!s_level_cb || len < 2) return;
@@ -241,6 +243,7 @@ esp_err_t altheon_audio_listen(void) {
     return altheon_audio_start();
 }
 void altheon_audio_set_always(bool on) { AU.always = on; if (on) altheon_audio_start(); }
+bool altheon_audio_listening(void) { return AU.listening; }
 bool altheon_audio_always(void) { return AU.always; }
 void altheon_audio_timing(int *hear, int *think, int *voice) { *hear = AU.ms_hear; *think = AU.ms_think; *voice = AU.ms_voice; }
 

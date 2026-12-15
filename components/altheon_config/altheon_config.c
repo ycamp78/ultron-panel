@@ -19,8 +19,8 @@ static const char *KEYS[] = { "gemini_key","relay_url","device_token","device_id
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
                               "vision_url","vision_token",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
-                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz","listen_mode","agent","volume","glasses", NULL };
-#define NK 46
+                              "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz","listen_mode","agent","volume","glasses","xz_name", NULL };
+#define NK 47
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -102,6 +102,7 @@ int altheon_config_apply_form(const char *body) {
             *w = 0;
             if (strlen(v) < 20) continue;
         }
+        if (!strcmp(k, "xz_name") && strlen(v) > 10) continue;
         if (!strcmp(k, "altheon_style") && strcmp(v, "cold") && strcmp(v, "current")) continue;
         if (!strcmp(k, "altheon_engine") && strcmp(v, "designed") && strcmp(v, "gemini")) continue;
         if (!strcmp(k, "el_voice") || (!strncmp(k, "el_", 3) && strcmp(k, "el_key"))) {

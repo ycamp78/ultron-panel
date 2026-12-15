@@ -20,3 +20,4 @@ esp_err_t esp_websocket_client_stop(esp_websocket_client_handle_t);
 esp_err_t esp_websocket_client_destroy(esp_websocket_client_handle_t);
 int esp_websocket_client_send_text(esp_websocket_client_handle_t, const char *, int, TickType_t);
 bool esp_websocket_client_is_connected(esp_websocket_client_handle_t);
+int esp_websocket_client_send_bin(esp_websocket_client_handle_t, const char *, int, TickType_t);

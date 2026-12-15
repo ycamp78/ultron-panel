@@ -3,6 +3,15 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Xiaozhi agent (v7.4)
+- Control panel > `+ xiaozhi`: shows a 6-digit code; at xiaozhi.me add a device to
+  the agent and type it. Component `altheon_xiaozhi` (Opus over WebSocket,
+  protocol of 78/xiaozhi-esp32). Her name on the panel: setup page, "Xiaozhi agent".
+- Tap the ring to start, tap again to end; a conversation ends after 12 s of silence.
+  Always listening: call her by name (hearing names needs the Gemini key).
+- She can't use Altheon's tools (heaters, alarms...): only what is set up at xiaozhi.
+- Checked in the emulator against a pretend service; never against the real one.
+
 ## Quick version (any OS, ESP-IDF terminal)
 
 ```

@@ -33,6 +33,7 @@ int main(void){
   CHECK(n==1 && !strcmp(altheon_config_get("voice_bob",""),"Charon") && !altheon_config_get("voice_maya","")[0] && altheon_config_ready(),"Gemini voice saved; unknown voices and a broken key refused");
   altheon_config_apply_form("voice_bob=default");
   CHECK(!strcmp(altheon_config_get("voice_bob",""),""),"'character default' clears Bob's override");
+  CHECK(altheon_config_apply_form("xz_name=Emily")==1 && altheon_config_apply_form("xz_name=Maximiliana")==0 && !strcmp(altheon_config_get("xz_name",""),"Emily"),"xiaozhi agent name saved; one that doesn't fit the button refused");
   CHECK(altheon_config_apply_form("altheon_style=current&fx_altheon=on&fx_altheon=loud&altheon_style=evil")==2 && !strcmp(altheon_config_get("altheon_style",""),"current") && !strcmp(altheon_config_get("fx_altheon",""),"on"),"Altheon delivery + chamber effect saved, bad values refused");
   CHECK(altheon_config_apply_form("el_key=sk_0123456789abcdefghijkl&el_voice=Ab12Cd34Ef56Gh78&altheon_engine=designed")==3,"ElevenLabs key, custom voice ID and engine saved");
   CHECK(altheon_config_apply_form("el_voice=..%2F..%2Fadmin&altheon_engine=fish&el_key=short")==0 && !strcmp(altheon_config_get("el_voice",""),"Ab12Cd34Ef56Gh78"),"bad voice ID / engine / key refused, previous kept");

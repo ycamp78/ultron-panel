@@ -623,6 +623,7 @@ static const char *FORM =
   "<label>Flirty mood</label><select name=flirt><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
   "<h2>Home Assistant (optional)</h2><label>URL</label><input name=ha_url placeholder='http://homeassistant.local:8123'>"
   "<label>Long-lived token</label><input name=ha_token type=password>"
+  "<h2>Xiaozhi agent</h2><label>Its name (what you call it)</label><input name=xz_name maxlength=10 placeholder='Emily'><small>Link it on the panel: PWR button, then + xiaozhi.</small>"
   "<h2>Smart glasses</h2><label>Bluetooth glasses</label><select name=glasses><option value=''>keep current</option><option value=off>Off (default, faster Wi-Fi)</option><option value=on>On</option></select>"
   "<h2>This setup page</h2><label>New setup Wi-Fi password (8+ characters)</label><input name=setup_pass type=password>"
   "<button>Save and restart</button></form></main>";

@@ -158,6 +158,8 @@ void altheon_gemini_warm(void) {
     if (!G.key || !G.key[0] || (K.h && esp_timer_get_time() - K.used < KEEP_US / 2)) return;
     char err[128]; post(BASE "/models?pageSize=1", "", NULL, NULL, ignore, NULL, err, sizeof err);
 }
+static char s_extra[40];                     // one more name people may call
+void altheon_gemini_extra_name(const char *n) { size_t k = 0; s_extra[0] = 0; if (n && *n) { memcpy(s_extra, ", ", 2); k = 2; for (; *n && k < sizeof s_extra - 1; n++) if (*n != '"' && *n != '\\' && (unsigned char)*n >= 32) s_extra[k++] = *n; s_extra[k] = 0; } }
 static bool have_key(bool loud) {
     if (G.key && G.key[0]) return true;
     if (loud && G.problem) G.problem("Add your Gemini key: hold the ring for 2 seconds.", G.ctx);
@@ -218,14 +220,14 @@ esp_err_t altheon_gemini_hear(const uint8_t *pcm, size_t len, int rate, const ch
     static const char *const M[] = { ALTHEON_GEMINI_HEAR, ALTHEON_GEMINI_HEAR_2, ALTHEON_GEMINI_SPARE, ALTHEON_GEMINI_HEAR };
     uint8_t hdr[44]; wav_header(hdr, (uint32_t)len, (uint32_t)rate);
     audio_t au = { hdr, pcm, sizeof hdr, len };
-    char pre[900], err[512]; int st = -1;
+    char pre[1000], err[512]; int st = -1;
     for (int i = 0; i < 4; i++) {
         pause_before(i, st);
         snprintf(pre, sizeof pre, "{\"model\":\"%s\",%s\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":"
             "\"Transcribe the speech in this recording word for word, in the language spoken%s%s. Do not answer it or translate it. "
-            "The speaker may call an assistant: Altheon, Buddy, Bob, Faye, Maya or Cassie. Reply only with JSON: "
+            "The speaker may call an assistant: Altheon, Buddy, Bob, Faye, Maya, Cassie%s. Reply only with JSON: "
             "{\\\"language\\\":\\\"two-letter code\\\",\\\"text\\\":\\\"the words\\\"}. If nobody speaks, text is empty.\"},"
-            "{\"type\":\"input_audio\",\"input_audio\":{\"format\":\"wav\",\"data\":\"", M[i], i < 3 ? "\"reasoning_effort\":\"low\"," : "", hint && *hint ? ", probably " : "", hint ? hint : "");
+            "{\"type\":\"input_audio\",\"input_audio\":{\"format\":\"wav\",\"data\":\"", M[i], i < 3 ? "\"reasoning_effort\":\"low\"," : "", hint && *hint ? ", probably " : "", hint ? hint : "", s_extra);
         buf_t b = {0};
         st = post(BASE "/openai/chat/completions", pre, &au, "\"}}]}]}", collect, &b, err, sizeof err);
         bool ok = st == 200 && b.p && !altheon_gemini_parse_heard(b.p, text, tlen, lang, llen);

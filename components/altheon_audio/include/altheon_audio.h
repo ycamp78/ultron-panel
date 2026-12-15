@@ -54,6 +54,11 @@ bool altheon_audio_always(void);
 void altheon_audio_timing(int *hear, int *think, int *voice);
 void altheon_audio_chime(void);     // "I'm listening" beep
 
+bool altheon_audio_listening(void);       // the microphone is in use here
+// Sound from elsewhere (24 kHz 16-bit mono): plays it and moves the ring.
+void altheon_audio_play(void *pcm, size_t len);
+void altheon_audio_play_end(void);
+
 // Speak text through TTS + the I2S speaker. Blocking; call off the audio task.
 // Wire this to the persona/agent/emergency `speak` hooks.
 esp_err_t altheon_audio_speak(const char *text);
