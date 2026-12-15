@@ -1,0 +1,191 @@
+// store.go — settings, what the user asked to remember, reminders. Kept in the
+// user's own Windows folder; the keys are encrypted for this Windows account.
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+type settings struct {
+	Key     string  `json:"key"`
+	Agent   string  `json:"agent"`
+	Always  bool    `json:"always"`
+	Mic     string  `json:"mic"`
+	Speaker string  `json:"speaker"`
+	Sens    int     `json:"sens"` // 0 near, 1 room, 2 far
+	Volume  float64 `json:"volume"`
+	Text    bool    `json:"text"` // show what is said
+	City    string  `json:"city"`
+	Name    string  `json:"name"`
+	Look    string  `json:"look"` // ring or face
+	Flirt   bool    `json:"flirt"`
+	Control bool    `json:"control"` // may open things on this PC
+	XzName  string  `json:"xzName"`
+	XzURL   string  `json:"xzUrl"`
+	XzToken string  `json:"xzToken"`
+	XzID    string  `json:"xzId"`
+	XzMac   string  `json:"xzMac"`
+}
+type reminder struct {
+	ID   int64     `json:"id"`
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+}
+type store struct {
+	Set       settings   `json:"settings"`
+	Notes     []string   `json:"notes"`
+	Reminders []reminder `json:"reminders"`
+}
+
+var (
+	stMu sync.Mutex
+	st   store
+)
+
+func dataFile() string {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		d = os.TempDir()
+	}
+	d = filepath.Join(d, "Altheon")
+	os.MkdirAll(d, 0o700)
+	return filepath.Join(d, "altheon.json")
+}
+func lock(s string) string {
+	if s == "" {
+		return ""
+	}
+	b, err := protect([]byte(s))
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+func unlock(s string) string {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	if b, err = unprotect(b); err != nil {
+		return ""
+	}
+	return string(b)
+}
+func loadStore() {
+	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, XzName: "Emily"}
+	if b, err := os.ReadFile(dataFile()); err == nil {
+		json.Unmarshal(b, &st)
+		st.Set.Key, st.Set.XzToken = unlock(st.Set.Key), unlock(st.Set.XzToken)
+	}
+}
+
+// call with stMu held
+func saveStore() error {
+	c := st
+	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
+	b, _ := json.MarshalIndent(c, "", " ")
+	t := dataFile() + ".new"
+	if err := os.WriteFile(t, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(t, dataFile())
+}
+func current() settings { stMu.Lock(); defer stMu.Unlock(); return st.Set }
+
+// The page never gets the keys back, only whether they are there.
+func publicSettings() map[string]any {
+	s := current()
+	names := []string{}
+	for _, a := range agents {
+		names = append(names, a.Name)
+	}
+	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+}
+func hSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "POST" {
+		var in map[string]json.RawMessage
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			fail(w, errors.New("bad settings"))
+			return
+		}
+		if v, ok := in["autostart"]; ok {
+			setAutostart(string(v) == "true")
+		}
+		stMu.Lock()
+		s := &st.Set
+		get := func(k string, p any) {
+			if v, ok := in[k]; ok {
+				json.Unmarshal(v, p)
+			}
+		}
+		get("agent", &s.Agent)
+		get("always", &s.Always)
+		get("mic", &s.Mic)
+		get("speaker", &s.Speaker)
+		get("sens", &s.Sens)
+		get("volume", &s.Volume)
+		get("text", &s.Text)
+		get("city", &s.City)
+		get("name", &s.Name)
+		get("flirt", &s.Flirt)
+		get("look", &s.Look)
+		get("control", &s.Control)
+		get("xzName", &s.XzName)
+		if v, ok := in["key"]; ok {
+			var k string
+			json.Unmarshal(v, &k)
+			s.Key = strings.Join(strings.Fields(k), "")
+		}
+		if string(in["xzUnlink"]) == "true" {
+			s.XzURL, s.XzToken = "", ""
+			if s.Agent == "xiaozhi" {
+				s.Agent = "Altheon"
+			}
+		}
+		if s.XzName = strings.TrimSpace(s.XzName); s.XzName == "" {
+			s.XzName = "Emily"
+		}
+		err := saveStore()
+		stMu.Unlock()
+		if err != nil {
+			fail(w, errors.New("Windows did not let me save: "+err.Error()))
+			return
+		}
+	}
+	reply(w, publicSettings())
+}
+
+func runReminders() {
+	for {
+		time.Sleep(time.Second)
+		if !windowOpen() {
+			continue
+		}
+		stMu.Lock()
+		keep, due := []reminder{}, []reminder{}
+		for _, r := range st.Reminders {
+			if time.Now().After(r.At) {
+				due = append(due, r)
+			} else {
+				keep = append(keep, r)
+			}
+		}
+		if len(due) > 0 {
+			st.Reminders = keep
+			saveStore()
+		}
+		stMu.Unlock()
+		for _, r := range due {
+			emit("reminder", map[string]any{"text": r.Text, "late": time.Since(r.At) > 2*time.Minute, "at": r.At.Format("Mon 15:04")})
+		}
+	}
+}

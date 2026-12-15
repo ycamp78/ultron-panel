@@ -1,0 +1,172 @@
+// Altheon for Windows. One program: it serves the window's page on this computer
+// only (127.0.0.1), talks to Gemini and xiaozhi, and does things on the PC.
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web/index.html
+var web embed.FS
+
+const port = "47615" // fixed: Windows remembers the microphone permission for this address
+
+var version = "dev"
+var token string
+
+// --- messages to the window -------------------------------------------------
+var (
+	evMu    sync.Mutex
+	evSubs  = map[chan []byte]bool{}
+	evEver  bool
+	evEmpty time.Time
+)
+
+func emit(kind string, v any) {
+	b, _ := json.Marshal(map[string]any{"kind": kind, "data": v})
+	evMu.Lock()
+	defer evMu.Unlock()
+	for c := range evSubs {
+		select {
+		case c <- b:
+		default:
+		}
+	}
+}
+func windowOpen() bool { evMu.Lock(); defer evMu.Unlock(); return len(evSubs) > 0 }
+
+func hEvents(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	f := w.(http.Flusher)
+	c := make(chan []byte, 32)
+	evMu.Lock()
+	evSubs[c], evEver = true, true
+	evMu.Unlock()
+	defer func() {
+		evMu.Lock()
+		delete(evSubs, c)
+		evEmpty = time.Now()
+		evMu.Unlock()
+	}()
+	fmt.Fprint(w, ": hello\n\n")
+	f.Flush()
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case b := <-c:
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		case <-t.C:
+			fmt.Fprint(w, ": \n\n")
+		case <-r.Context().Done():
+			return
+		}
+		f.Flush()
+	}
+}
+
+// The program ends when its window has been closed for a while.
+func watchWindow() {
+	start := time.Now()
+	for {
+		time.Sleep(time.Second)
+		evMu.Lock()
+		gone := len(evSubs) == 0 && ((evEver && time.Since(evEmpty) > 8*time.Second) || (!evEver && time.Since(start) > 3*time.Minute))
+		evMu.Unlock()
+		if gone {
+			os.Exit(0)
+		}
+	}
+}
+
+// --- web server -----------------------------------------------------------------
+// Other web pages must not reach this: right host name, and the secret that only
+// our own page knows.
+func guard(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !hostOK(r) || (r.Header.Get("X-Altheon") != token && r.URL.Query().Get("t") != token) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
+		h(w, r)
+	}
+}
+func hostOK(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	return (r.Host == "localhost:"+port || r.Host == "127.0.0.1:"+port) && (o == "" || o == "http://localhost:"+port || o == "http://127.0.0.1:"+port)
+}
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+func fail(w http.ResponseWriter, err error) { reply(w, map[string]any{"error": err.Error()}) }
+
+func hPage(w http.ResponseWriter, r *http.Request) {
+	if !hostOK(r) || r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	b, _ := web.ReadFile("web/index.html")
+	b = bytes.Replace(b, []byte("%TOKEN%"), []byte(token), 1)
+	b = bytes.Replace(b, []byte("%VERSION%"), []byte(version), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self' ws://localhost:"+port+" ws://127.0.0.1:"+port+"; media-src blob: mediastream:; img-src data: blob:; frame-ancestors 'none'")
+	w.Write(b)
+}
+
+func main() {
+	url := "http://localhost:" + port + "/"
+	// Already running? Then only show its window again.
+	if c := (&http.Client{Timeout: time.Second}); len(os.Args) < 2 || os.Args[1] != "--server" {
+		if r, err := c.Get(url + "ping"); err == nil {
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 32))
+			r.Body.Close()
+			if strings.HasPrefix(string(b), "altheon") {
+				openWindow(url)
+				return
+			}
+		}
+	}
+	b := make([]byte, 16)
+	rand.Read(b)
+	token = hex.EncodeToString(b)
+	loadStore()
+	m := http.NewServeMux()
+	m.HandleFunc("/", hPage)
+	m.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "altheon "+version) })
+	m.HandleFunc("/api/events", guard(hEvents))
+	m.HandleFunc("/api/settings", guard(hSettings))
+	m.HandleFunc("/api/hear", guard(hHear))
+	m.HandleFunc("/api/chat", guard(hChat))
+	m.HandleFunc("/api/speak", guard(hSpeak))
+	m.HandleFunc("/api/new", guard(func(w http.ResponseWriter, r *http.Request) { forgetChat(); reply(w, "ok") }))
+	m.HandleFunc("/api/xz/link", guard(hXzLink))
+	m.HandleFunc("/api/xz/ws", guard(hXzWS))
+	l, err := net.Listen("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		messageBox("Altheon could not start: another program uses port " + port + ". Restart the computer and try again.")
+		return
+	}
+	go runReminders()
+	if len(os.Args) < 2 || os.Args[1] != "--server" {
+		go watchWindow()
+		go openWindow(url)
+	}
+	http.Serve(l, m)
+}

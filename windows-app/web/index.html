@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Altheon</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230a0e14'/><ellipse cx='21' cy='28' rx='9' ry='13' fill='%234f8ff7'/><ellipse cx='43' cy='28' rx='9' ry='13' fill='%234f8ff7'/><path d='M24 49q8 5 16 0' stroke='%234f8ff7' stroke-width='4' fill='none' stroke-linecap='round'/></svg>">
+<style>
+:root{--c:#4f8ff7;--bg:#070a10;--card:#141a25;--line:#222b3a;--t:#e8ecf3;--d:#98a3b6}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--t);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}button{white-space:nowrap;cursor:pointer;border:0;border-radius:12px;background:var(--card);padding:10px 16px}button:hover{background:#1d2534}
+:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+#app{height:100%;display:flex;flex-direction:column}
+#top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;gap:8px}#top button{padding:8px 11px;font-size:15px}
+#face{flex:1;min-height:0;position:relative;cursor:pointer;border:0;background:none;border-radius:0;padding:0;width:100%}#face:hover{background:none}#face canvas{width:100%;height:100%;display:block}
+#who{text-align:center;font-size:24px;font-weight:600;color:var(--c)}#status{text-align:center;color:var(--d);min-height:24px}
+#say{min-height:78px;max-height:132px;overflow:auto;margin:10px auto 0;padding:0 24px;max-width:760px;text-align:center}#say .u{color:var(--d)}
+#say .bad{color:#ffb4a8}
+#agents{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px 16px 4px}#agents button{padding:7px 14px;border:1px solid var(--line)}#agents button.on{border-color:var(--c);color:var(--c)}
+#bar{display:flex;gap:8px;padding:12px 16px 16px;max-width:760px;width:100%;margin:0 auto}#bar input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#talk{background:var(--c);color:#06101f;font-weight:600;min-width:92px}#talk:hover{background:var(--c);filter:brightness(1.1)}
+dialog{border:1px solid var(--line);border-radius:18px;background:#0d121b;color:var(--t);width:min(560px,94vw);max-height:90vh;padding:0}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#000a}
+dialog header{display:flex;justify-content:space-between;align-items:center;padding:18px 22px 6px}dialog h2{margin:0;font-size:20px}dialog .in{padding:0 22px 22px;overflow:auto}
+h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display:block;margin:10px 0 4px}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}.row>button{flex:none}
+.in input:not([type=checkbox]):not([type=range]),select{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}input[type=range]{width:100%;accent-color:var(--c)}
+.ck{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.ck input{margin-top:5px;width:18px;height:18px;accent-color:var(--c)}small{color:var(--d);display:block}a{color:var(--c)}
+#code{font-size:44px;letter-spacing:10px;font-weight:700;text-align:center;color:#ff7ab8;min-height:66px}
+.seg{display:flex;gap:8px}.seg button{flex:1;border:1px solid var(--line)}.seg button.on{border-color:var(--c);color:var(--c)}
+@media(max-height:620px){#say{min-height:52px}#who{font-size:20px}}
+</style></head><body>
+<div id="app">
+ <div id="top"><div class="seg" role="group" aria-label="Listening"><button id="mTap">Tap to listen</button><button id="mAlways">Always listen</button></div>
+  <div class="row" style="flex:none"><button id="full" title="Full screen (F11)">Full screen</button><button id="gear">Settings</button></div></div>
+ <button id="face" aria-label="Talk"><canvas id="cv"></canvas></button>
+ <div id="who"></div><div id="status" role="status"></div><div id="say" aria-live="polite"></div>
+ <div id="agents"></div>
+ <form id="bar"><input id="type" placeholder="Type a message" autocomplete="off" aria-label="Type a message"><button id="send">Send</button><button type="button" id="talk">Talk</button></form>
+</div>
+<dialog id="set"><header><h2>Settings</h2><button data-x>Close</button></header><div class="in">
+ <h3>Gemini</h3><label for="key">Gemini key <span id="haskey"></span></label><div class="row"><input id="key" type="password" autocomplete="off" placeholder="Paste your key"><button id="savekey">Save</button></div>
+ <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays on this computer, encrypted for your Windows account.</small>
+ <h3>Sound</h3><label for="mic">Microphone</label><select id="mic"></select><label for="spk">Speaker</label><select id="spk"></select>
+ <small>Bluetooth speakers and USB microphones show up here once they work in Windows. An Amazon Echo can be used as a Bluetooth speaker.</small>
+ <label for="vol">Altheon's volume</label><input id="vol" type="range" min="0" max="1" step=".05">
+ <label>The microphone hears</label><div class="seg" id="sens"><button>Close by</button><button>In the room</button><button>Far away</button></div>
+ <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
+ <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button></div>
+ <h3>Behaviour</h3>
+ <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
+ <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
+ <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
+ <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
+ <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
+ <small>What you call your agent from xiaozhi.me.</small>
+ <h3>Conversation</h3><button id="fresh">Start a new conversation</button>
+ <p><small>In "Always listen", everything said near the microphone is sent to Google to check for a name. Version %VERSION%</small></p>
+</div></dialog>
+<dialog id="link"><header><h2>Add xiaozhi agent</h2><button data-x>Close</button></header><div class="in"><div id="code"></div><p id="linktext"></p></div></dialog>
+<script>
+"use strict";
+const TOKEN="%TOKEN%",$=i=>document.getElementById(i),now=()=>performance.now();
+const api=(p,body,raw)=>fetch(p,{method:body===undefined?"GET":"POST",headers:{"X-Altheon":TOKEN},body:body===undefined?undefined:raw?body:JSON.stringify(body)});
+const call=async(p,b,raw)=>{let r;try{r=await api(p,b,raw)}catch(e){throw Error("Altheon has stopped. Close this window and open it again.")}const j=await r.json();if(j&&j.error)throw Error(j.error);return j};
+let S={agents:[]},agent="Altheon";
+
+// ---- faces: the same characters as on the panel, drawn sharp at any size ----------------
+const LOOK={Altheon:{c:"#4f8ff7",w:46,h:60,r:.62,gap:82,lid:0,sl:0,sm:.25,m:34,live:.8},Buddy:{c:"#35d4e8",w:56,h:58,r:1,gap:84,lid:0,sl:0,sm:.85,m:44,live:1.4},
+ Bob:{c:"#b9c3d1",w:54,h:42,r:.36,gap:80,lid:.3,sl:0,sm:.05,m:36,live:.5,brow:1},Faye:{c:"#4fe08a",w:56,h:44,r:.92,gap:84,lid:.08,sl:-.22,sm:.5,m:36,live:.9,she:1},
+ Maya:{c:"#ff4438",w:50,h:52,r:.7,gap:80,lid:.16,sl:.26,sm:.35,m:38,live:1,she:1,brow:1},Cassie:{c:"#ab87ff",w:38,h:66,r:1,gap:70,lid:0,sl:0,sm:.45,m:30,live:1.1,she:1},
+ xiaozhi:{c:"#ff7ab8",w:50,h:60,r:1,gap:80,lid:0,sl:0,sm:.7,m:34,live:1.2,she:1,spark:1}};
+const cv=$("cv"),g=cv.getContext("2d"),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=()=>Math.random()*2-1;
+const P={lx:0,ly:0,lid:0,lid2:0,sl:0,hap:0,wide:1,tall:1,tilt:0,sm:.25,op:0,mw:1,sk:0,oo:0},Q={...P};
+const SP={lx:11,ly:11,lid:11,lid2:11,sl:8,hap:9,wide:9,tall:9,tilt:7,sm:8,op:24,mw:9,sk:8,oo:9};
+let mode="idle",feel="",feelEnd=0,lookAt=0,blinkAt=0,blink0=-1,still=now(),lv=0,wink=0,last=now();
+const mixc=(a,b,t)=>{const h=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),x=h(a),y=h(b);return"#"+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,"0")).join("")};
+function setFeel(f,ms=5000){feel=f||"";feelEnd=now()+ms}
+function setMode(m){mode=m;lookAt=0;still=now()}
+function pose(t,dt){const L=LOOK[agent];
+ if(feel&&t>feelEnd&&lv<.04)feel="";
+ const calm=mode=="idle"&&!feel&&lv<.04;if(!calm)still=t;const quiet=t-still;
+ if(t>lookAt){if(mode=="listening"){Q.lx=rnd()*.1;Q.ly=rnd()*.1;Q.tilt=rnd()*.5;lookAt=t+1500+Math.random()*1500}
+  else if(mode=="thinking"){Q.lx=Q.lx>0?-.55:.55;Q.ly=-.7;Q.tilt=Q.lx;lookAt=t+1100+Math.random()*900}
+  else if(mode=="speaking"){Q.lx=rnd()*.3;Q.ly=rnd()*.15;Q.tilt=rnd()*.6;lookAt=t+900+Math.random()*1500}
+  else{const home=Math.random()<.33||quiet>6e4;Q.lx=home?0:rnd()*.9*Math.min(1,L.live);Q.ly=home?0:rnd()*.5;Q.tilt=home?0:rnd()*.4;lookAt=t+(1800+Math.random()*3500)/L.live}}
+ Object.assign(Q,{lid:L.lid,lid2:L.lid,sl:L.sl,hap:0,wide:1,tall:1,sm:L.sm,op:0,mw:1,sk:0,oo:0});
+ if(mode=="listening")Object.assign(Q,{lid:0,lid2:0,tall:1.07,wide:1.03,sm:L.sm*.8});
+ else if(mode=="thinking")Object.assign(Q,{lid2:L.lid+.22,sm:.05,mw:.6,sk:.5});
+ else if(calm&&quiet>24e4)Object.assign(Q,{lid:0,lid2:0,tall:.08,sm:.2,mw:.5,ly:.5});
+ else if(calm&&quiet>6e4)Object.assign(Q,{lid:Math.max(L.lid,.42),lid2:Math.max(L.lid,.42),sm:.1,mw:.7});
+ const F={happy:{sm:1,hap:1,lid:0,lid2:0,sl:0,mw:1.15},laugh:{sm:1,hap:1,lid:0,lid2:0,sl:0,mw:1.3,op:.75,ly:.12*Math.sin(t*.016)},sad:{sm:-1,sl:-.55,lid:.1,lid2:.1,ly:.45,mw:.9},
+  worry:{sm:-.45,sl:-.4,lid:0,lid2:0,mw:.7},smirk:{sm:.35,sk:1,lid:.12,lid2:.42,sl:.1},angry:{sm:-.6,sl:.6,lid:.12,lid2:.12},surprise:{oo:1,tall:1.15,lid:0,lid2:0,sl:0},
+  flirt:{sm:.8,sk:.7,lid:Math.max(L.lid,.34),lid2:Math.max(L.lid,.34)+.04,sl:.08,lx:.38,ly:.08,tilt:-.9}}[feel];
+ if(F)Object.assign(Q,F);
+ if(mode=="speaking"||lv>.04){const o=Math.min(1,lv*1.15);Q.op=feel=="laugh"?Math.max(.35,o):o;Q.oo*=.7+.3*o;Q.mw*=1-.18*o}
+ if(blink0<0&&t>blinkAt)blink0=t;
+ let b=0;if(blink0>=0){const len=L.lid>.25?320:200,k=(t-blink0)*2/len;if(k>=2){blink0=-1;blinkAt=t+(Math.random()<.16?200:2200+Math.random()*4200)}else b=k<1?k:2-k}
+ if(feel=="happy"||feel=="laugh"||feel=="flirt"||calm&&quiet>24e4)b=0;
+ const left=feelEnd-t,w=feel=="flirt"&&left>2600&&left<3500?1:0;wink+=(w-wink)*(1-Math.exp(-dt*18));
+ for(const k in P)P[k]+=(Q[k]-P[k])*(1-Math.exp(-dt*SP[k]));
+ return b}
+function eyePath(cx,cy,hw,hh,r){const rx=hw*r,ry=hh*r,p=new Path2D();p.moveTo(cx-hw+rx,cy-hh);p.lineTo(cx+hw-rx,cy-hh);p.ellipse(cx+hw-rx,cy-hh+ry,rx,ry,0,-Math.PI/2,0);p.lineTo(cx+hw,cy+hh-ry);p.ellipse(cx+hw-rx,cy+hh-ry,rx,ry,0,0,Math.PI/2);p.lineTo(cx-hw+rx,cy+hh);p.ellipse(cx-hw+rx,cy+hh-ry,rx,ry,0,Math.PI/2,Math.PI);p.lineTo(cx-hw,cy-hh+ry);p.ellipse(cx-hw+rx,cy-hh+ry,rx,ry,0,Math.PI,Math.PI*1.5);p.closePath();return p}
+function mouthPath(x,y,w,cur,up,dn,sk,lips){const p=new Path2D(),N=36,top=[],bot=[];for(let i=0;i<=N;i++){const u=-1+2*i/N,k=Math.sqrt(Math.max(0,1-u*u)),mid=y+cur*(.5-u*u)-sk*u,th=Math.min(1,k*2.2)*3.5;let a=mid-th-(up-3.5)*k,b=mid+th+(dn-3.5)*k;if(lips){const bow=Math.max(0,1-u*u*14);a-=3.2*k*k-2.4*bow;b+=4*k*k*k}top.push([x+u*w,a]);bot.push([x+u*w,b])}
+ top.forEach((q,i)=>i?p.lineTo(...q):p.moveTo(...q));bot.reverse().forEach(q=>p.lineTo(...q));p.closePath();return p}
+// The ring: bars of light that follow the voice. Feelings change how it moves and glows.
+const BARS=96,bl=new Float32Array(BARS).fill(6),bg=new Float32Array(BARS).fill(.4);let ringT=0,hue=0;
+function ring(t,dt,L,dpr,k,W,H){const R=92,MAX=40,T=t/1000,talk=mode=="speaking"||lv>.04,F={laugh:[1.5,1.25],happy:[1.15,1.15],sad:[.5,.6],worry:[1.2,.7],smirk:[.9,1],angry:[1.9,1.3],surprise:[1.3,1.4],flirt:[.8,1.1]}[feel]||[1,1];
+ ringT+=dt*F[0];const x=ringT,calm=mode=="idle"&&!feel&&!talk,quiet=calm?t-still:0,dim=quiet>24e4?.35:quiet>6e4?.65:1,up=1-Math.exp(-dt*26),dn=1-Math.exp(-dt*9);
+ for(let i=0;i<BARS;i++){const m=(i<=BARS/2?i:BARS-i)*60/BARS;let w,gl;
+  if(talk){const a=Math.abs(Math.sin(m*1.7+x*9)*Math.sin(m*.63-x*6.1));w=5+lv*MAX*(.25+.95*a);gl=.55+.45*lv}
+  else if(mode=="listening"){w=13+5*Math.sin(x*3.2)+3*Math.sin(m*.8+x*2);gl=.95}
+  else if(mode=="thinking"){let d=(x*.75-i/BARS)%1;if(d<0)d+=1;const q=d<.4?1-d/.4:0;w=6+16*q;gl=.22+.78*q}
+  else{w=(6+1.5*Math.sin(x*1.1+m*.35))*dim;gl=.4*dim}
+  if(feel=="sad")w*=.55+.45*Math.abs(Math.cos(i*Math.PI/BARS+Math.PI/2));if(feel=="laugh")w+=5*Math.abs(Math.sin(x*7+m*.2));if(feel=="surprise")w+=8;w=Math.min(MAX,w*F[1]);
+  bl[i]+=(w-bl[i])*(w>bl[i]?up:dn);bg[i]+=(gl-bg[i])*(1-Math.exp(-dt*10))}
+ const pulse=1+(talk?lv*.035:mode=="listening"?.012*Math.sin(x*3.2):0)+(feel=="laugh"?.02*Math.sin(x*14):0);
+ g.save();g.translate(0,126);g.scale(pulse*.93,pulse*.93);if(feel=="worry"||feel=="angry")g.translate(Math.sin(t*.05)*(feel=="angry"?1.2:.6),0);
+ const core=g.createRadialGradient(0,0,4,0,0,R-10);core.addColorStop(0,L.c+(talk?"66":mode=="idle"?"1e":"3c"));core.addColorStop(.55+.35*lv,L.c+"12");core.addColorStop(1,L.c+"00");g.fillStyle=core;g.beginPath();g.arc(0,0,R-10,0,7);g.fill();
+ g.strokeStyle=L.c;g.globalAlpha=.4*dim;g.lineWidth=2;g.beginPath();g.arc(0,0,R-8,0,7);g.stroke();
+ const sp=mode=="thinking"?2.9:.58,rot=ringT*sp;g.globalAlpha=dim;g.lineWidth=4.5;g.lineCap="round";g.shadowColor=L.c;g.shadowBlur=14*k*dpr;for(const o of[0,Math.PI]){g.beginPath();g.arc(0,0,R-8,rot+o,rot+o+.84);g.stroke()}
+ g.shadowBlur=0;g.globalAlpha=.3*dim;g.lineWidth=1.5;for(const o of[.4,2.5,4.6]){g.beginPath();g.arc(0,0,R-20,-rot*.6+o,-rot*.6+o+1.1);g.stroke()}
+ g.lineWidth=3.1;for(let i=0;i<BARS;i++){const a=i*2*Math.PI/BARS-Math.PI/2,c=Math.cos(a),q=Math.sin(a);g.globalAlpha=Math.min(1,bg[i]);g.strokeStyle=bl[i]>20?mixc(L.c,"#ffffff",Math.min(.75,(bl[i]-20)*.035)):L.c;g.beginPath();g.moveTo(c*R,q*R);g.lineTo(c*(R+bl[i]),q*(R+bl[i]));g.stroke()}
+ g.globalAlpha=1;if(feel=="flirt")for(let n=0;n<3;n++){const q=(t/1900+n/3)%1,z=10*Math.min(1,q*5,(1-q)*4),hx=(n-1)*22+6*Math.sin(q*7+n),hy=34-70*q;g.fillStyle="#ff5c8a";g.beginPath();g.moveTo(hx,hy+z);g.bezierCurveTo(hx-z*1.9,hy-z*.2,hx-z*.9,hy-z*1.5,hx,hy-z*.5);g.bezierCurveTo(hx+z*.9,hy-z*1.5,hx+z*1.9,hy-z*.2,hx,hy+z);g.fill()}
+ g.restore()}
+function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-last)/1000);last=t;
+ const dpr=Math.min(2,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;if(cv.width!=Math.round(W*dpr)||cv.height!=Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+ lv=level(lv,dt);const shut=pose(t,dt),L=LOOK[agent],k=Math.min(W/430,H/262);
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.setTransform(dpr*k,0,0,dpr*k,dpr*W/2,dpr*(H/2-126*k));
+ const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
+ if(feel=="flirt"){g.fillStyle="#8a3350";for(const s of[-1,1]){g.beginPath();g.ellipse(s*(L.gap+36),182,22,8,0,0,7);g.fill()}}
+ for(const s of[-1,1]){const away=s*P.lx,sh=Math.max(shut,s>0?wink:0),op=1-sh;let hw=L.w*P.wide*(away>0?1-.3*away:1-.06*-away)*(1+.1*sh),hh=L.h*P.tall*(away>0?1-.1*away:1)*(1-.35*P.hap);hh=hh*op+4*sh;
+  const cx=s*L.gap*(1-.1*Math.abs(P.lx))+P.lx*62,cy=104+P.ly*26+s*P.tilt*10,r=L.r+(1-L.r)*clamp(P.hap,0,1),lid=(s>0?P.lid2:P.lid)*op,sl=-s*P.sl*op;
+  const ly=x=>{const inn=Math.abs(x)-(hw-hw*r);let y=cy-hh;if(inn>0)y+=hh*r*(1-Math.sqrt(Math.max(0,1-(inn/(hw*r))**2)));return lid>.01||Math.abs(sl)>.01?Math.max(y,cy-hh+(lid+Math.abs(sl)*.5)*2*hh+sl*hh/hw*x):y};
+  const cut=(dx,dy)=>{const b=new Path2D(),l0=cy-hh+(lid+Math.abs(sl)*.5)*2*hh,far=300;if(lid>.01||Math.abs(sl)>.01){b.moveTo(cx-far+dx,l0-sl*hh/hw*far+dy);b.lineTo(cx+far+dx,l0+sl*hh/hw*far+dy);b.lineTo(cx+far,cy+400);b.lineTo(cx-far,cy+400);b.closePath();g.clip(b)}
+   if(P.hap>.02){const c=new Path2D(),ca=hw*.66,cb=hh*1.42*P.hap,y=cy+hh*1.02+dy;c.rect(cx-far,cy-400,far*2,900);c.ellipse(cx+dx,y,ca,Math.max(.1,cb),0,Math.PI,0);c.lineTo(cx+dx+ca,y+200);c.lineTo(cx+dx-ca,y+200);c.closePath();g.clip(c,"evenodd")}};
+  const ox=-P.lx*5;g.save();cut(ox,4);g.fillStyle=rim;g.fill(eyePath(cx+ox,cy+4,hw,hh,r));g.restore();
+  g.save();cut(0,0);const gr=g.createLinearGradient(0,cy-hh,0,cy+hh);gr.addColorStop(0,light);gr.addColorStop(1,L.c);g.fillStyle=gr;g.shadowColor=L.c+"88";g.shadowBlur=(mode=="idle"?10:22)*k*dpr;g.fill(eyePath(cx,cy,hw,hh,r));g.restore();
+  g.strokeStyle=g.fillStyle=L.c;g.lineCap="round";
+  if(L.she){g.beginPath();for(let i=0;i<=30;i++){const u=Math.sin(.05+i*.0443),x=s*hw*u;g.lineWidth=2;const y=ly(x),q=.8+2.6*u;g.moveTo(cx+x+q,y);g.arc(cx+x,y,q,0,7)}g.fill();
+   const closed=hh<12;[[.58,11,23],[.82,20,20],[.98,25,10]].forEach(([at,o,u])=>{const x=cx+s*hw*at,y=closed?cy+2:ly(s*hw*at),f=closed?-.75:1;g.beginPath();const ex=x+s*o,ey=y-u*f,bx=x+s*o*.85,by=y-u*f*.22,nx=2.9;g.moveTo(x-s*nx*.5,y-nx);g.quadraticCurveTo(bx-s*1.6,by-1.2,ex,ey);g.quadraticCurveTo(bx+s*1.6,by+1.6,x+s*nx*.5,y+nx);g.closePath();g.fill()})}
+  if(L.brow){g.strokeStyle=rim;g.lineWidth=7;const y=cy-hh-(L.she?21:14)-(feel=="surprise"?6:0);g.beginPath();g.moveTo(cx-hw*.7,y-sl*14);g.lineTo(cx+hw*.7,y+sl*14);g.stroke()}
+  if(L.spark&&P.hap<.3&&hh>24&&lid<.4){g.fillStyle="#fff";g.beginPath();g.ellipse(cx-hw*.34,Math.max(cy-hh*.4,ly(-hw*.34)+16),9,11,0,0,7);g.fill()}}
+ const mx=P.lx*48,my=200+P.ly*14-P.op*5,mw=L.m*P.mw*(1-.55*P.oo),cu=P.sm*13*(1-P.oo),sk=P.sk*8,up=3.5+P.op*5+P.oo*11,dn=3.5+P.op*20+P.oo*11;
+ if(!L.she){g.fillStyle=mixc(light,L.c,.5);g.fill(mouthPath(mx,my,mw,cu,up,dn,sk))}else{g.fillStyle=mixc(L.c,"#ff4f78",.88);g.fill(mouthPath(mx,my,mw,cu,up,dn,sk,1));g.fillStyle="#4a1224";g.fill(mouthPath(mx,my+cu*.22,mw*.74,cu*.55,1.6+(up-3.5)*.7,1.2+Math.max(0,dn-6),sk*.74))}
+ if(feel=="flirt"){const q=((t/1700)%1),z=15*Math.min(1,q*5,(1-q)*4),x=L.gap+98+7*Math.sin(q*7),y=96-66*q;g.fillStyle="#ff5c8a";g.beginPath();g.moveTo(x,y+z);g.bezierCurveTo(x-z*1.9,y-z*.2,x-z*.9,y-z*1.5,x,y-z*.5);g.bezierCurveTo(x+z*.9,y-z*1.5,x+z*1.9,y-z*.2,x,y+z);g.fill()}}
+
+// ---- sound out -----------------------------------------------------------------------
+let out,gain,ana,buf,t0=0,srcs=new Set(),speakUntil=0;
+async function openOut(){if(!out){out=new AudioContext({sampleRate:24000});gain=out.createGain();ana=out.createAnalyser();ana.fftSize=512;buf=new Float32Array(512);gain.connect(ana);ana.connect(out.destination)}
+ gain.gain.value=S.volume;try{if(out.setSinkId&&out.sinkId!==(S.speaker||""))await out.setSinkId(S.speaker||"")}catch(e){try{await out.setSinkId("")}catch(_){}}if(out.state!="running")await out.resume()}
+function play(f32){const b=out.createBuffer(1,f32.length,24000);b.copyToChannel(f32,0);const s=out.createBufferSource();s.buffer=b;s.connect(gain);if(t0<out.currentTime+.02)t0=out.currentTime+.12;s.start(t0);t0+=b.duration;srcs.add(s);s.onended=()=>srcs.delete(s)}
+function silence(){for(const s of srcs)try{s.stop()}catch(e){}srcs.clear();t0=0}
+const sounding=()=>out&&t0>out.currentTime-.05;
+function level(o,dt){let v=0;if(sounding()){ana.getFloatTimeDomainData(buf);let a=0;for(const x of buf)a+=x*x;v=Math.min(1,Math.sqrt(a/512)*5/Math.max(.2,S.volume||1));speakUntil=now()+450}return o+(v-o)*(1-Math.exp(-dt*(v>o?38:14)))}
+function chime(){for(const[f,d]of[[660,0],[880,.1]]){const o=out.createOscillator(),e=out.createGain(),a=out.currentTime+d;o.frequency.value=f;e.gain.setValueAtTime(0,a);e.gain.linearRampToValueAtTime(.12,a+.01);e.gain.linearRampToValueAtTime(0,a+.1);o.connect(e);e.connect(gain);o.start(a);o.stop(a+.11)}}
+
+// ---- sound in: 20 ms pieces at 16 kHz -------------------------------------------------
+let mic,micCtx,onFrame=null;
+const WORK=`registerProcessor("cap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(320);this.n=0}process(i){const x=i[0][0];if(x)for(const v of x){this.b[this.n++]=v;if(this.n==320){this.port.postMessage(this.b.slice());this.n=0}}return true}})`;
+async function openMic(){if(mic&&mic.getAudioTracks()[0].readyState=="live"){if(micCtx.state!="running")await micCtx.resume();return}
+ closeMic();const want={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:S.mic?{...want,deviceId:{exact:S.mic}}:want})}
+ catch(e){if(S.mic&&(e.name=="OverconstrainedError"||e.name=="NotFoundError"))try{mic=await navigator.mediaDevices.getUserMedia({audio:want})}catch(x){e=x}
+  if(!mic)throw Error(e.name=="NotAllowedError"?"The microphone is blocked. Click the icon at the top of this window and allow it; also check Windows Settings > Privacy > Microphone.":e.name=="NotFoundError"?"No microphone was found. Plug one in, or type instead.":"The microphone can't be used: "+e.message)}
+ micCtx=new AudioContext({sampleRate:16000});await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORK],{type:"text/javascript"})));
+ const n=new AudioWorkletNode(micCtx,"cap",{numberOfOutputs:0});micCtx.createMediaStreamSource(mic).connect(n);n.port.onmessage=e=>{if(onFrame)onFrame(e.data)};if(micCtx.state!="running")await micCtx.resume()}
+function closeMic(){if(mic)mic.getTracks().forEach(t=>t.stop());if(micCtx)micCtx.close().catch(()=>{});mic=micCtx=null}
+// when does someone start and stop speaking (the panel's method)
+const vad={floor:0,peak:0,on:0,off:0,voiced:0,speaking:false};
+function feed(l){const q=[1,.7,.45][S.sens]||1,v=vad;if(v.floor<=0)v.floor=l<.02?l+.0005:.02;v.floor=l<v.floor?v.floor+(l-v.floor)*.25:Math.min(.08,v.floor*1.007);
+ if(!v.speaking){v.on=l>Math.max(v.floor*(1.8+1.2*q),.008*q)?v.on+20:0;if(v.on<60)return 0;v.speaking=true;v.peak=l;v.off=0;v.voiced=v.on;v.on=0;return 1}
+ v.peak=l>v.peak?l:v.peak*.998;let h=Math.max(v.peak*.14,v.floor*1.6);h=Math.max(Math.min(h,v.peak*.5),.005*q);if(l>h){v.off=0;v.voiced+=20}else v.off+=20;if(v.off<650)return 2;v.speaking=false;v.on=0;return 3}
+function record(tapped,stop){return new Promise(done=>{const pre=[],rec=[];let waited=0;vad.speaking=false;vad.on=0;const end=r=>{onFrame=null;done(r)};stop.fn=()=>end(null);
+ onFrame=f=>{if(now()<speakUntil||sounding()){pre.length=0;vad.speaking=false;vad.on=0;rec.length=0;return}let a=0;for(const x of f)a+=x*x;const e=feed(Math.sqrt(a/320));
+  if(!vad.speaking&&e!=3){pre.push(f);if(pre.length>20)pre.shift();waited+=20;if(tapped&&waited>7000)end(null);return}
+  if(e==1)rec.push(...pre.splice(0));rec.push(f);if(e==3||rec.length>=750){const ok=tapped||vad.voiced>=200;vad.speaking=false;if(ok)end(rec);else{rec.length=0}}}})}
+function wav(fr){const n=fr.length*320,b=new ArrayBuffer(44+n*2),d=new DataView(b);let top=0;for(const f of fr){let a=0;for(const x of f)a+=x*x;top=Math.max(top,a)}const up=clamp(.16/Math.max(.0005,Math.sqrt(top/320)),1,8);
+ const s=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");d.setUint32(4,36+n*2,true);s(8,"WAVEfmt ");d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);s(36,"data");d.setUint32(40,n*2,true);
+ let o=44;for(const f of fr)for(const x of f){d.setInt16(o,clamp(x*up,-1,1)*32767,true);o+=2}return b}
+
+// ---- the conversation -------------------------------------------------------------------
+let run=0,busy=false,stopper={},abort=null,xz=null;
+const ST={idle:"",listening:"Listening",thinking:"Thinking",speaking:"Speaking"};
+function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
+function show(t,cls){const d=document.createElement("div");d.textContent=t;if(cls)d.className=cls;if(cls!="a2")$("say").replaceChildren();else for(const x of[...$("say").children])if(x.className!="u")x.remove();$("say").append(d)}
+function caption(t,cls){if(S.text||cls=="bad")show(t,cls)}
+function trouble(e){if(e.name=="AbortError")return;status("idle");setFeel("worry",3000);show(e.message,"bad")}
+function setAgent(a,save){if(a!="xiaozhi"&&!S.agents.includes(a))a="Altheon";if(a=="xiaozhi"&&!S.xzLinked)a="Altheon";const ch=a!=agent;agent=a;S.agent=a;document.documentElement.style.setProperty("--c",LOOK[a].c);$("who").textContent=a=="xiaozhi"?S.xzName:a;
+ if(ch)setFeel("happy",1600);drawAgents();if(save)call("/api/settings",{agent:a}).catch(trouble)}
+function drawAgents(){$("agents").replaceChildren(...S.agents.concat("xiaozhi").map(a=>{const b=document.createElement("button");b.textContent=a=="xiaozhi"?(S.xzLinked?S.xzName:"+ xiaozhi"):a;if(a==agent){b.className="on";b.setAttribute("aria-pressed","true")}b.onclick=()=>{if(a=="xiaozhi"&&!S.xzLinked)return startLink();halt();setAgent(a,true);status("idle");kick()};return b}))}
+function halt(){run++;if(abort)abort.abort();abort=null;if(stopper.fn)stopper.fn();stopper={};silence();if(xz)xz.close();xz=null;busy=false}
+async function speak(text,who){if(abort)abort.abort();abort=new AbortController();const me=run,r=await fetch("/api/speak",{method:"POST",headers:{"X-Altheon":TOKEN},body:JSON.stringify({text,agent:who}),signal:abort.signal});
+ if(!r.ok)throw Error((await r.text()).trim());const rd=r.body.getReader();let odd=null;status("speaking");
+ for(;;){const{done,value}=await rd.read();if(done||me!=run)break;let v=value;if(odd!==null){v=new Uint8Array(value.length+1);v[0]=odd;v.set(value,1);odd=null}const n=v.length>>1;if(v.length&1)odd=v[v.length-1];const d=new DataView(v.buffer,v.byteOffset),f=new Float32Array(n);for(let i=0;i<n;i++)f[i]=d.getInt16(i*2,true)/32768;if(n)play(f)}
+ while(me==run&&sounding())await new Promise(z=>setTimeout(z,60))}
+async function picture(kind){const s=kind=="look_at_screen"?await navigator.mediaDevices.getDisplayMedia({video:true}):await navigator.mediaDevices.getUserMedia({video:{width:1280}});
+ try{const v=document.createElement("video");v.muted=true;v.srcObject=s;await v.play();await new Promise(z=>setTimeout(z,kind=="look_at_screen"?250:900));const k=Math.min(1,1568/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement("canvas");c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.85)}finally{s.getTracks().forEach(t=>t.stop())}}
+async function answer(text){const me=run,who=agent;status("thinking");let r=await call("/api/chat",{text,agent:who});
+ for(let i=0;i<3&&r.need&&me==run;i++){let m={agent:who};status("thinking",r.need=="look_at_screen"?"Choose what to show":"Looking");try{m.image=await picture(r.need)}catch(e){m.failed=e.name=="NotAllowedError"?"the user did not allow it":"it is not available"}r=await call("/api/chat",m)}
+ if(me!=run||!r.text)return;caption(r.text,"a2");setFeel(r.feeling);await openOut();await speak(r.text,who)}
+async function turn(tapped){const me=run;await openMic();await openOut();if(me!=run)return;if(tapped)chime(),status("listening");
+ const st=stopper={},rec=await record(tapped,st);if(me!=run)return;if(!rec){if(tapped)status("idle","I didn't hear anything");return}
+ if(tapped)status("thinking");const h=await call("/api/hear",wav(rec),true);if(me!=run)return;if(!h.text){if(tapped)status("idle","I didn't catch that");return}
+ if(!tapped&&!h.called)return;
+ if(h.called){const a=S.xzLinked&&h.called==S.xzName?"xiaozhi":h.called;if(a!=agent)setAgent(a,true)}
+ caption("You: "+h.text,"u");if(agent=="xiaozhi")return xiaozhi(h.text);await answer(h.text)}
+async function go(f){if(busy)return;busy=true;const me=++run;try{await f()}catch(e){if(me==run)trouble(e);else if(e.name!="AbortError")console.log(e);if(me==run&&S.always)await new Promise(z=>setTimeout(z,6000))}finally{if(me==run){busy=false;if(!$("status").textContent.startsWith("I didn't"))status("idle");kick()}}}
+function kick(){if(S.always&&S.hasKey&&!busy&&!document.querySelector("dialog[open]"))setTimeout(()=>{if(S.always&&!busy)go(()=>turn(false))},50)}
+function talk(){if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi")return go(()=>xiaozhi(null));if(!S.hasKey)return openSettings();go(()=>turn(true))}
+
+// ---- xiaozhi: hearing, thinking and voice happen there -------------------------------------
+function xiaozhi(heard){return new Promise(async(done,bad)=>{const me=run;let sid="",lastT=now(),speaking=false,stopping=false,enc,dec,tick;
+ try{await openMic();await openOut()}catch(e){return bad(e)}if(me!=run)return done();
+ if(!window.AudioEncoder)return bad(Error("Your agent needs a newer Microsoft Edge. Update it and try again."));
+ status("thinking","Connecting");const w=xz=new WebSocket(`ws://${location.host}/api/xz/ws?t=${TOKEN}`);w.binaryType="arraybuffer";let up=false,over=false;
+ const end=e=>{if(over)return;over=true;clearInterval(tick);onFrame=null;try{enc.close();dec.close()}catch(_){}try{w.close()}catch(_){}if(xz==w)xz=null;e?bad(e):done()};
+ const listen=()=>{w.send(JSON.stringify({session_id:sid,type:"listen",state:"start",mode:"auto"}));status("listening");lastT=now()};
+ dec=new AudioDecoder({output:a=>{const f=new Float32Array(a.numberOfFrames),r=a.sampleRate;a.copyTo(f,{planeIndex:0,format:"f32-planar"});a.close();if(over)return;if(r==24000)return play(f);const s=r/24000,o=new Float32Array(Math.floor(f.length/s));for(let i=0;i<o.length;i++)o[i]=s==2?(f[2*i]+f[2*i+1])/2:f[Math.floor(i*s)];play(o)},error:e=>end(Error("The sound from xiaozhi can't be played: "+e.message))});
+ dec.configure({codec:"opus",sampleRate:24000,numberOfChannels:1});let dts=0;
+ enc=new AudioEncoder({output:c=>{const b=new ArrayBuffer(c.byteLength);c.copyTo(b);if(w.readyState==1&&!speaking)w.send(b)},error:e=>end(Error("The microphone sound can't be packed: "+e.message))});
+ enc.configure({codec:"opus",sampleRate:16000,numberOfChannels:1,bitrate:24000,opus:{frameDuration:60000,application:"voip",format:"opus"}});let ts=0;
+ w.onopen=()=>w.send(JSON.stringify({type:"hello",version:1,transport:"websocket",audio_params:{format:"opus",sample_rate:16000,channels:1,frame_duration:60}}));
+ w.onerror=()=>{if(!up)end(S.xzLinked?Error("Can't reach xiaozhi. Please try again."):Error("Your agent is no longer linked. Add it again."))};w.onclose=()=>end(up?null:Error("xiaozhi did not answer. Please try again."));
+ w.onmessage=m=>{if(typeof m.data!="string"){if(speaking){dec.decode(new EncodedAudioChunk({type:"key",timestamp:dts,data:m.data}));dts+=60000}return}
+  let j;try{j=JSON.parse(m.data)}catch(e){return}
+  if(j.type=="hello"){up=true;sid=j.session_id||"";if(heard)w.send(JSON.stringify({session_id:sid,type:"listen",state:"detect",text:heard}));listen();
+   onFrame=f=>{if(speaking||sounding()||now()<speakUntil)return;const d=new AudioData({format:"f32-planar",sampleRate:16000,numberOfFrames:320,numberOfChannels:1,timestamp:ts,data:f});ts+=20000;enc.encode(d);d.close()}}
+  else if(j.type=="stt"){lastT=now();if(j.text)caption("You: "+j.text,"u");status("thinking")}
+  else if(j.type=="llm"&&j.emotion){const E={laughing:"laugh",funny:"laugh",silly:"laugh",happy:"happy",loving:"happy",delicious:"happy",relaxed:"happy",sad:"sad",crying:"sad",embarrassed:"worry",confused:"worry",angry:"angry",surprised:"surprise",shocked:"surprise",winking:"smirk",cool:"smirk",confident:"smirk",kissy:S.flirt?"flirt":"happy"}[j.emotion];if(E)setFeel(E)}
+  else if(j.type=="tts"){lastT=now();if(j.state=="start"){speaking=true;stopping=false;status("speaking")}else if(j.state=="stop")stopping=true;else if(j.state=="sentence_start"&&j.text)caption(j.text,"a2")}};
+ tick=setInterval(()=>{if(me!=run)return end();if(!up){if(now()-lastT>15000)end(Error("xiaozhi did not answer. Please try again."));return}
+  if(speaking){lastT=now();if(stopping&&dec.decodeQueueSize==0&&!sounding()){speaking=stopping=false;listen()}}else if(now()-lastT>12000)end()},100)})}
+function startLink(){halt();$("code").textContent="";$("linktext").textContent="Asking xiaozhi for a code...";$("set").close();$("link").showModal();api("/api/xz/link",{})}
+$("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("idle");kick()});
+
+// ---- settings --------------------------------------------------------------------------------
+async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
+const put=p=>call("/api/settings",p).then(load).catch(trouble);
+async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
+$("set").addEventListener("close",()=>{status("idle");kick()});
+document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+$("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
+for(const k of["control","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});
+$("name").onchange=e=>put({name:e.target.value});$("city").onchange=e=>put({city:e.target.value});$("xzName").onchange=e=>put({xzName:e.target.value});
+$("mic").onchange=async e=>{await put({mic:e.target.value});closeMic();vad.floor=0};$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
+$("vol").onchange=async e=>{await put({volume:+e.target.value});await openOut();chime()};[...$("sens").children].forEach((b,i)=>b.onclick=async()=>{await put({sens:i});vad.floor=0;[...$("sens").children].forEach((c,j)=>c.className=j==i?"on":"")});
+$("xzBtn").onclick=async()=>{if(S.xzLinked){await put({xzUnlink:true});$("xzBtn").textContent="Link"}else startLink()};$("fresh").onclick=()=>{call("/api/new",{});$("say").replaceChildren();$("set").close()};
+$("mTap").onclick=async()=>{halt();await put({always:false});closeMic();status("idle")};$("mAlways").onclick=async()=>{halt();if(!S.hasKey)return openSettings();try{await openMic();await openOut()}catch(e){return trouble(e)}await put({always:true});status("idle");kick()};
+$("face").onclick=$("talk").onclick=talk;$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+$("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;if(!S.hasKey&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
+addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT|SELECT/.test(e.target.tagName))return;if(e.code=="Space"){e.preventDefault();if(!e.repeat)talk()}else if(e.key=="Escape"&&busy){halt();status("idle");kick()}});
+
+// ---- messages from the program ------------------------------------------------------------------
+const ev=new EventSource("/api/events?t="+TOKEN);
+let due=[];async function remind(){if(!due.length||busy&&mode!="idle")return;const r=due.shift();halt();await go(async()=>{await openOut();chime();setFeel("happy");const t=r.late?`${r.text} (${r.at})`:r.text;show(t);try{await speak(r.text,agent=="xiaozhi"?"Altheon":agent)}catch(e){for(let i=0;i<4;i++){chime();await new Promise(z=>setTimeout(z,700))}}})}
+setInterval(remind,1000);
+ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.push(data);
+ else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
+ else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
+load().then(()=>{status("idle");if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
+</script></body></html>
