@@ -19,7 +19,7 @@
 #define COL_BAD   lv_color_hex(0xFF8A80)
 #define FONT      (&lv_font_montserrat_16)
 
-typedef enum { IN_SHOW, IN_LIST, IN_RESULT, IN_QR } in_op_t;
+typedef enum { IN_SHOW, IN_SETUP, IN_LIST, IN_RESULT, IN_QR } in_op_t;
 typedef struct { in_op_t op; int n; bool ok, bad_pw; char ssid[33]; char text[64]; void *data; } in_t;
 
 static altheon_ui_wifi_cbs_t s_cb;
@@ -77,7 +77,7 @@ static void page(const char *title) {
 static void back_cb(lv_event_t *e) {
     (void)e;
     if (s_busy) return;
-    if (s_list) { close_screen(); return; }
+    if (s_list || !s_ap) { close_screen(); return; }
     if (s_cb.share) s_cb.share(false);
     page_list(false);
 }
@@ -225,7 +225,21 @@ static void page_list(bool look) {
     if (look || !s_ap) search(); else fill_list();
 }
 
-static void open_screen(void) {
+static void page_setup(void) {                                    // joining by camera: nothing to type
+    page("Phone setup");
+    char a[70], b[134], q[230];
+    wifi_esc(a, sizeof a, s_ap_ssid); wifi_esc(b, sizeof b, s_ap_pass);
+    snprintf(q, sizeof q, "WIFI:T:WPA;S:%s;P:%s;;", a, b);
+    s_note = label(s_body, "", COL_TEXT, 420);
+    lv_label_set_text_fmt(s_note, "1. Scan this with the phone's camera and join.\n2. In the browser open 192.168.4.1\nBy hand: Wi-Fi %s, password:", s_ap_ssid);
+    lv_obj_align(s_note, LV_ALIGN_TOP_LEFT, 8, 254);
+    lv_obj_t *p = label(s_body, s_ap_pass, COL_BLUE, 420);
+    lv_obj_set_style_text_font(p, strlen(s_ap_pass) > 22 ? FONT : &lv_font_montserrat_28, 0); lv_obj_align(p, LV_ALIGN_TOP_LEFT, 8, 318);
+    show_qr(q, 4);
+}
+
+static void open_screen(bool setup) {
+    if (s_scr && setup) { page_setup(); return; }
     if (s_scr) return;
     s_scr = lv_obj_create(lv_layer_top());                        // above every other overlay
     lv_obj_set_size(s_scr, 480, 480); lv_obj_center(s_scr);
@@ -239,7 +253,7 @@ static void open_screen(void) {
     lv_obj_set_style_text_font(s_title, FONT, 0); lv_obj_set_style_text_color(s_title, COL_TEXT, 0);
     lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 88, 36);
     if (s_cb.open) s_cb.open(true);
-    page_list(true);
+    if (setup) page_setup(); else page_list(true);
 }
 
 // ---- mailbox --------------------------------------------------------------------------
@@ -250,6 +264,7 @@ void altheon_ui_wifi_set_cbs(const altheon_ui_wifi_cbs_t *cbs, const char *ssid,
     if (!s_in) s_in = xQueueCreate(6, sizeof(in_t));
 }
 static void put(in_t *m) { if (!s_in || xQueueSend(s_in, m, 0) != pdTRUE) free(m->data); }
+void altheon_ui_setup_show(void) { in_t m = { .op = IN_SETUP }; put(&m); }
 void altheon_ui_wifi_show(void) { in_t m = { .op = IN_SHOW }; put(&m); }
 void altheon_ui_wifi_list(const altheon_ui_wifi_ap_t *aps, int n) {
     in_t m = { .op = IN_LIST, .n = n };
@@ -266,7 +281,7 @@ void altheon_ui_wifi_qr(const char *text) { in_t m = { .op = IN_QR, .data = text
 void altheon_ui_wifi_tick(void) {
     in_t m;
     while (s_in && xQueueReceive(s_in, &m, 0) == pdTRUE) {
-        if (m.op == IN_SHOW) open_screen();
+        if (m.op == IN_SHOW || m.op == IN_SETUP) open_screen(m.op == IN_SETUP);
         else if (!s_scr) free(m.data);                            // closed meanwhile
         else if (m.op == IN_LIST) {
             if (m.n >= 0) { free(s_ap); s_ap = m.data; s_ap_n = m.n; }

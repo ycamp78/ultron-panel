@@ -3,6 +3,13 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Setup Wi-Fi (v7.7)
+- "Phone setup" / holding the face shows a code that joins Altheon-Setup without
+  typing, and the password in use. Phones said "wrong password" when the panel,
+  offline, kept hopping channels to look for its own Wi-Fi: now it waits while a
+  phone is joining or connected. The "new setup password" field can no longer be
+  filled in by the phone's password manager unnoticed.
+
 ## Faces (v7.6)
 - `altheon_ui/altheon_face.c` replaces the ring: two eyes and a mouth, one look per
   agent (table `LOOKS`), computed, no pictures. Only what moved is drawn again:

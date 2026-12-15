@@ -45,6 +45,7 @@ static struct {
     bool started;
     QueueHandle_t jobs;      // slow Wi-Fi work, done in net_worker (never in the event task)
     SemaphoreHandle_t scan_mx;
+    int64_t setup_at, retry_at;   // setup page opened; next connection attempt while it is open
     volatile bool hold;      // the Wi-Fi screen is open: no automatic reconnecting
     volatile bool joining;   // a network chosen by the user is being tried
     int  join_tries; int64_t join_started_us;
@@ -250,7 +251,23 @@ static void dpp_event(esp_supp_dpp_event_t ev, void *data) {   // supplicant tas
     } else if (ev == ESP_SUPP_DPP_FAIL && N.sharing) post_job(JOB_SHARE_RETRY);   // keep listening
 }
 
+// The panel has one radio. Looking for its own Wi-Fi takes it off the setup Wi-Fi's
+// channel, and a phone that is joining then says "wrong password". So while the setup
+// page is open: leave the radio alone when a phone is on it or was just invited,
+// and otherwise try only now and then.
+static bool setup_quiet(void) {
+    if (!N.ap_httpd || N.ip[0]) return false;
+    wifi_sta_list_t l = { 0 };
+    if (esp_wifi_ap_get_sta_list(&l) == ESP_OK && l.num > 0) return true;
+    return N.setup_at && esp_timer_get_time() - N.setup_at < 90000000LL;
+}
 static void net_job(net_job_t j) {
+    if ((j == JOB_AUTOJOIN || j == JOB_RETRY || j == JOB_RESUME) && N.ap_httpd && !N.ip[0] && !N.hold && !N.joining && net_count() > 0) {
+        int64_t now = esp_timer_get_time();
+        if (!N.retry_at) N.retry_at = j == JOB_RETRY ? now + 15000000LL : now;
+        if (setup_quiet() || now < N.retry_at) return;           // net_worker comes back to it
+        N.retry_at = 0;
+    }
     switch (j) {
     case JOB_AUTOJOIN: {
         altheon_net_ap_t *ap = calloc(ALTHEON_NET_SCAN_MAX, sizeof *ap);
@@ -319,10 +336,15 @@ static void net_job(net_job_t j) {
         break;
     }
 }
+static void retry_tick(void) {                                    // the attempt that was put off above
+    if (!N.retry_at || esp_timer_get_time() < N.retry_at || setup_quiet()) return;
+    if (N.ip[0]) N.retry_at = 0; else net_job(JOB_RETRY);
+}
 static void net_worker(void *arg) {
     (void)arg; net_job_t j;
     for (;;) {
         if (xQueueReceive(N.jobs, &j, pdMS_TO_TICKS(1000)) == pdTRUE) net_job(j);
+        retry_tick();
         if (N.joining && esp_timer_get_time() - N.join_started_us > 25000000LL) {   // no answer, or no address from the router
             join_done(ALTHEON_JOIN_FAILED); esp_wifi_disconnect();
         }
@@ -625,7 +647,7 @@ static const char *FORM =
   "<label>Long-lived token</label><input name=ha_token type=password>"
   "<h2>Xiaozhi agent</h2><label>Its name (what you call it)</label><input name=xz_name maxlength=10 placeholder='Emily'><small>Link it on the panel: PWR button, then + xiaozhi.</small>"
   "<h2>Smart glasses</h2><label>Bluetooth glasses</label><select name=glasses><option value=''>keep current</option><option value=off>Off (default, faster Wi-Fi)</option><option value=on>On</option></select>"
-  "<h2>This setup page</h2><label>New setup Wi-Fi password (8+ characters)</label><input name=setup_pass type=password>"
+  "<h2>This setup page</h2><label>New setup Wi-Fi password (8+ characters)</label><input name=setup_pass maxlength=63 autocomplete=off autocapitalize=off placeholder='empty = keep it'>"
   "<button>Save and restart</button></form></main>";
 
 static esp_err_t h_root(httpd_req_t *r){ httpd_resp_send(r,FORM,HTTPD_RESP_USE_STRLEN); return ESP_OK; }
@@ -693,6 +715,7 @@ static esp_err_t h_save(httpd_req_t *r){
     return ESP_OK;
 }
 
+void altheon_net_setup_invite(void) { N.setup_at = esp_timer_get_time(); altheon_net_start_provisioning(); }
 esp_err_t altheon_net_start_provisioning(void) {
     if (N.ap_httpd) return ESP_OK;                                   // already open
     wifi_config_t ap = {0};

@@ -101,6 +101,7 @@ typedef struct {                              // called from the LVGL task: retu
 } altheon_ui_wifi_cbs_t;
 void altheon_ui_wifi_set_cbs(const altheon_ui_wifi_cbs_t *cbs, const char *setup_ssid, const char *setup_pass);
 // Thread-safe:
+void altheon_ui_setup_show(void);                 // how to join the setup Wi-Fi: a code to scan, and its password
 void altheon_ui_wifi_show(void);
 void altheon_ui_wifi_list(const altheon_ui_wifi_ap_t *aps, int count);   // -1 = search failed
 void altheon_ui_wifi_result(bool ok, bool bad_password, const char *ssid, const char *text);

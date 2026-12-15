@@ -394,11 +394,8 @@ static void on_key(altheon_key_t k){
 // Reopen the setup page later (long-press the face, or "Altheon, open setup").
 static void open_setup(void *ctx){
     (void)ctx;
-    altheon_net_start_provisioning();
-    char m[160];
-    snprintf(m, sizeof m, "Setup open: join Wi-Fi \"Altheon-Setup\" (password %s), then open 192.168.4.1",
-             altheon_config_get("setup_pass", "altheon1234"));
-    altheon_ui_show_message(m);
+    altheon_net_setup_invite();
+    altheon_ui_setup_show();
 }
 // ---- Wi-Fi screen (tap the connection line at the bottom) --------------------
 static void wifi_found(const altheon_net_ap_t *a, int n, void *ctx) {
@@ -426,7 +423,7 @@ static void wifi_ui_join(const char *ssid, const char *pass) {
         altheon_ui_wifi_result(false, false, ssid, "Could not connect. Try again.");
 }
 static void wifi_ui_share(bool on) { if (on) altheon_net_share_start(wifi_qr, wifi_joined, NULL); else altheon_net_share_stop(); }
-static void wifi_ui_page(void) { altheon_net_start_provisioning(); }
+static void wifi_ui_page(void) { altheon_net_setup_invite(); }
 
 // "Volume up" / "volume 80" / "quieter"
 static int tool_set_volume(const char *args,char *out,size_t n,void *u){

@@ -61,6 +61,10 @@ esp_err_t altheon_net_start(void);
 // (also configurable from the touch UI).
 esp_err_t altheon_net_start_provisioning(void);
 
+// The same, when someone is about to join it with a phone: for a while the panel stops
+// looking for its own Wi-Fi, which would disturb the phone.
+void altheon_net_setup_invite(void);
+
 altheon_net_state_t altheon_net_state(void);
 bool altheon_net_is_online(void);
 // No radio naps: quicker answers. Never together with Bluetooth (the radio is shared).

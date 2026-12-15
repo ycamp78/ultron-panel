@@ -57,6 +57,7 @@ int esp_http_client_read(esp_http_client_handle_t h,char*b,int l){(void)h;(void)
 esp_err_t esp_http_client_close(esp_http_client_handle_t h){(void)h;return 0;}
 esp_err_t nvs_flash_erase(void){return 0;}
 bool altheon_freespot_try(void){ return false; }
+static int PHONES; esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *l){ l->num=PHONES; return 0; }
 #include "../../../components/altheon_net/altheon_net.c"
 // helpers to drive events
 static void ev_disconnect(void){ on_wifi(NULL,WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,NULL); }
@@ -144,5 +145,14 @@ int main(void){
   DPP_CB(ESP_SUPP_DPP_CFG_RECVD,&pc); ev_got_ip();
   char fs[33],fp[65]; int fi=net_find_by_ssid("AbcdefghijAbcdefghijAbcdefghij32");
   CHECK(RES==ALTHEON_JOIN_OK && !DPP_ON && fi>=0 && net_get(fi,fs,sizeof fs,fp,sizeof fp) && strlen(fp)==64,"phone's network joined and saved (longest name and key)");
+  // ---- a phone joining the setup Wi-Fi is left in peace ----
+  altheon_net_hold(false); N.ap_httpd=(httpd_handle_t)1; N.setup_at=0; N.retry_at=0; N.joining=false; N.ip[0]=0; N.started=true;
+  cn=CONNECTS; ev_start(); CHECK(CONNECTS==cn+1,"setup page open at power-on: still joins the saved Wi-Fi at once");
+  cn=CONNECTS; ev_disconnect(); CHECK(CONNECTS==cn,"setup page open: no hurried retry");
+  NOW_US+=16000000LL; retry_tick(); CHECK(CONNECTS==cn+1,"...it tries again after 15 s");
+  altheon_net_setup_invite(); cn=CONNECTS; ev_disconnect(); NOW_US+=40000000LL; retry_tick(); CHECK(CONNECTS==cn,"phone invited: radio stays on the setup Wi-Fi");
+  PHONES=1; NOW_US+=300000000LL; retry_tick(); CHECK(CONNECTS==cn,"phone on the setup page: never disturbed");
+  PHONES=0; retry_tick(); CHECK(CONNECTS==cn+1,"phone gone: looks for its Wi-Fi again");
+  ev_got_ip(); CHECK(N.ip[0]!=0,"and connects");
   T_SUMMARY("net");
 }

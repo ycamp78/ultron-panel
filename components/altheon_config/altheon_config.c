@@ -96,7 +96,7 @@ int altheon_config_apply_form(const char *body) {
         urldecode(k); urldecode(v);
         if (idx(k) < 0) continue;              // ssid/pass are handled by altheon_net
         if (!v[0]) continue;                   // empty field = keep current value
-        if (!strcmp(k, "setup_pass") && strlen(v) < 8) continue;
+        if (!strcmp(k, "setup_pass") && (strlen(v) < 8 || strlen(v) > 63)) continue;      // what Wi-Fi allows
         if (!strcmp(k, "gemini_key")) {                 // pasted on a phone: drop stray spaces
             char *w = v; for (const char *q = v; *q; q++) if (!isspace((unsigned char)*q)) *w++ = *q;
             *w = 0;
