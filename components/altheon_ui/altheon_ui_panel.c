@@ -14,7 +14,7 @@
 #define FONT      (&lv_font_montserrat_16)
 
 static altheon_ui_panel_cbs_t s_cb;
-typedef struct { int v; bool done; char code[72], text[200]; } in_t;
+typedef struct { int v; bool done; char code[176], text[240]; } in_t;
 static lv_obj_t *s_sp, *s_sp_qr, *s_sp_text, *s_sp_url;
 static QueueHandle_t s_in;                         // 1 = control panel, 2 = listening choice, 3 = linking page
 static lv_obj_t *s_link, *s_link_code, *s_link_text; static lv_timer_t *s_link_tm;
@@ -142,6 +142,40 @@ static void link_show(const in_t *m) {
     if (m->done && !s_link_tm) s_link_tm = lv_timer_create(link_tm, 2500, NULL);
 }
 
+// ---- task window: weather, shopping ----------------------------------------------------------
+static lv_obj_t *s_tk, *s_tk_qr; static lv_timer_t *s_tk_tm;
+static void tk_close(void) {
+    if (s_tk_tm) { lv_timer_del(s_tk_tm); s_tk_tm = NULL; }
+    if (s_tk) { lv_obj_del(s_tk); s_tk = s_tk_qr = NULL; }
+}
+static void tk_x(lv_event_t *e) { (void)e; tk_close(); }
+static void tk_timeout(lv_timer_t *t) { (void)t; tk_close(); }
+static void tk_show(const in_t *m) {
+    tk_close();
+    s_tk = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_tk, 480, 480); lv_obj_center(s_tk); lv_obj_clear_flag(s_tk, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(s_tk, COL_BG, 0); lv_obj_set_style_border_width(s_tk, 0, 0); lv_obj_set_style_radius(s_tk, 0, 0); lv_obj_set_style_pad_all(s_tk, 0, 0);
+    char title[48]; const char *body = m->text; const char *nl = strchr(m->text, '\n');
+    size_t tn = nl ? (size_t)(nl - m->text) : strlen(m->text); if (tn >= sizeof title) tn = sizeof title - 1;
+    memcpy(title, m->text, tn); title[tn] = 0; if (nl) body = nl + 1; else body = "";
+    lv_obj_t *t = lv_label_create(s_tk);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT); lv_obj_set_size(t, 360, 26);
+    lv_label_set_text(t, title); lv_obj_set_pos(t, 32, 34); lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0); lv_obj_set_style_text_color(t, COL_TEXT, 0);
+    button(s_tk, LV_SYMBOL_CLOSE, 404, 26, 44, 38, tk_x, 0);
+    int y = 84;
+    if (m->code[0]) {
+        s_tk_qr = lv_qrcode_create(s_tk, 220, lv_color_black(), lv_color_white());
+        if (s_tk_qr && lv_qrcode_update(s_tk_qr, m->code, strlen(m->code)) == LV_RES_OK) {
+            lv_obj_set_style_border_width(s_tk_qr, 8, 0); lv_obj_set_style_border_color(s_tk_qr, lv_color_white(), 0); lv_obj_align(s_tk_qr, LV_ALIGN_TOP_MID, 0, 76); y = 330;
+        } else if (s_tk_qr) { lv_obj_del(s_tk_qr); s_tk_qr = NULL; }
+    }
+    lv_obj_t *b = lv_label_create(s_tk);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP); lv_obj_set_width(b, 416); lv_obj_set_pos(b, 32, y);
+    lv_obj_set_style_text_font(b, FONT, 0); lv_obj_set_style_text_color(b, COL_TEXT, 0); lv_obj_set_style_text_line_space(b, 6, 0);
+    lv_label_set_text(b, body);
+    s_tk_tm = lv_timer_create(tk_timeout, 120000, NULL);
+}
+
 static void sp_close(void) { if (s_sp) { lv_obj_del(s_sp); s_sp = s_sp_qr = NULL; } }
 static void sp_x(lv_event_t *e) { (void)e; sp_close(); }
 static void sp_off(lv_event_t *e) { (void)e; sp_close(); if (s_cb.speaker) s_cb.speaker(false); }
@@ -186,10 +220,18 @@ void altheon_ui_speaker_page(const char *url, const char *text, bool open) {
     snprintf(m.code, sizeof m.code, "%s", url ? url : ""); snprintf(m.text, sizeof m.text, "%s", text ? text : "");
     if (s_in) xQueueSend(s_in, &m, pdMS_TO_TICKS(200));
 }
+void altheon_ui_task_page(const char *title, const char *body, const char *qr_url) {
+    in_t m = { .v = 5 };
+    snprintf(m.text, sizeof m.text, "%s\n%s", title ? title : "", body ? body : "");
+    snprintf(m.code, sizeof m.code, "%s", qr_url ? qr_url : "");
+    if (s_in) xQueueSend(s_in, &m, pdMS_TO_TICKS(200));
+}
 void altheon_ui_panel_tick(void) {
     in_t m;
     while (s_in && xQueueReceive(s_in, &m, 0) == pdTRUE) {
-        if (m.v == 4) sp_show(&m);
+        if (m.v == 5) tk_show(&m);
+        else if (s_tk && m.v < 3) { if (m.v == 1) tk_close(); }
+        else if (m.v == 4) sp_show(&m);
         else if (s_sp && m.v < 3) { if (m.v == 1) sp_close(); }
         else if (m.v == 3) link_show(&m);
         else if (s_link) { if (m.v == 1) link_close(); }

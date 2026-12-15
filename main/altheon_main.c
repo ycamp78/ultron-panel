@@ -1139,6 +1139,28 @@ static void url_enc(const char *s, char *o, size_t n) {
     }
     o[k] = 0;
 }
+// What the task window on the screen says, from the forecast that was just fetched.
+static const char *wmo_text(int c) {
+    return c == 0 ? "clear" : c <= 2 ? "partly cloudy" : c == 3 ? "overcast" : c <= 48 ? "fog" : c <= 57 ? "drizzle" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "showers" : c <= 86 ? "snow" : "storm";
+}
+static void weather_window(const char *name, const char *json) {
+    cJSON *f = cJSON_Parse(json); if (!f) return;
+    cJSON *cur = cJSON_GetObjectItem(f, "current"), *d = cJSON_GetObjectItem(f, "daily");
+    char body[200]; int k = 0; body[0] = 0;
+    if (cur) k += snprintf(body + k, sizeof body - k, "Now %.0fC, %s, wind %.0f km/h",
+                           cJSON_GetNumberValue(cJSON_GetObjectItem(cur, "temperature_2m")), wmo_text((int)cJSON_GetNumberValue(cJSON_GetObjectItem(cur, "weather_code"))),
+                           cJSON_GetNumberValue(cJSON_GetObjectItem(cur, "wind_speed_10m")));
+    cJSON *tm = cJSON_GetObjectItem(d, "time"), *mx = cJSON_GetObjectItem(d, "temperature_2m_max"), *mn = cJSON_GetObjectItem(d, "temperature_2m_min"),
+          *wc = cJSON_GetObjectItem(d, "weather_code"), *pr = cJSON_GetObjectItem(d, "precipitation_probability_max");
+    for (int i = 0; i < 4 && i < cJSON_GetArraySize(tm) && k < (int)sizeof body - 44; i++) {
+        const char *day = cJSON_GetStringValue(cJSON_GetArrayItem(tm, i)); if (!day || strlen(day) < 10) continue;
+        k += snprintf(body + k, sizeof body - k, "\n%s: %.0f to %.0fC, %s, rain %.0f%%", day + 5, cJSON_GetNumberValue(cJSON_GetArrayItem(mn, i)), cJSON_GetNumberValue(cJSON_GetArrayItem(mx, i)),
+                      wmo_text((int)cJSON_GetNumberValue(cJSON_GetArrayItem(wc, i))), cJSON_GetNumberValue(cJSON_GetArrayItem(pr, i)));
+    }
+    char title[48]; snprintf(title, sizeof title, "Weather: %s", name);
+    altheon_ui_task_page(title, body, NULL);
+    cJSON_Delete(f);
+}
 static int tool_weather(const char *args,char *out,size_t n,void *u){
     (void)u; cJSON *a=cJSON_Parse(args);
     const char *place=cJSON_GetStringValue(cJSON_GetObjectItem(a,"place")); cJSON *dd=cJSON_GetObjectItem(a,"days");
@@ -1157,8 +1179,32 @@ static int tool_weather(const char *args,char *out,size_t n,void *u){
     snprintf(url, sizeof url, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation"
              "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=%d", lat, lon, days);
     if (https_get(url, buf, sizeof buf) <= 0) { snprintf(out,n,"{\"error\":\"weather service not reachable\"}"); cJSON_Delete(a); return 0; }
+    weather_window(name, buf);
     snprintf(out, n, "{\"place\":\"%s\",\"note\":\"weather_code is WMO (0 clear, 1-3 cloudy, 45 fog, 51-67 rain, 71-77 snow, 80-82 showers, 95-99 storm)\",\"forecast\":%.*s}",
              name, (int)(n > 300 ? n - 300 : 0), buf);
+    cJSON_Delete(a); return 0;
+}
+// Amazon, eBay, Deliveroo: the panel cannot browse, so it shows a code; the phone opens the store's page.
+// Nothing is bought here: the owner chooses and pays on the phone.
+static int tool_shop(const char *args,char *out,size_t n,void *u){
+    (void)u; cJSON *a=cJSON_Parse(args);
+    const char *store=cJSON_GetStringValue(cJSON_GetObjectItem(a,"store")), *query=cJSON_GetStringValue(cJSON_GetObjectItem(a,"query")),
+               *country=cJSON_GetStringValue(cJSON_GetObjectItem(a,"country"));
+    if (!store || !query || !*query) { snprintf(out,n,"{\"error\":\"which store and what to look for?\"}"); cJSON_Delete(a); return 0; }
+    const char *tz = altheon_config_get("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
+    const char *c = (country && *country) ? country : !strncmp(tz, "GMT0", 4) ? "uk" : "it";
+    const char *tld = !strcmp(c,"uk") ? "co.uk" : !strcmp(c,"de") ? "de" : !strcmp(c,"fr") ? "fr" : !strcmp(c,"es") ? "es" : !strcmp(c,"com") ? "com" : "it";
+    char q[128], url[176], q40[41]; snprintf(q40, sizeof q40, "%s", query); url_enc(q40, q, sizeof q);
+    bool searched = true;
+    if (!strcmp(store, "amazon")) snprintf(url, sizeof url, "https://www.amazon.%s/s?k=%s", tld, q);
+    else if (!strcmp(store, "ebay")) snprintf(url, sizeof url, "https://www.ebay.%s/sch/i.html?_nkw=%s", tld, q);
+    else if (!strcmp(store, "deliveroo")) { snprintf(url, sizeof url, "https://deliveroo.%s/", !strcmp(c,"uk") ? "co.uk" : !strcmp(c,"fr") ? "fr" : "it"); searched = false; }
+    else { snprintf(out,n,"{\"error\":\"only amazon, ebay and deliveroo\"}"); cJSON_Delete(a); return 0; }
+    char title[48], body[160];
+    snprintf(title, sizeof title, "%s: %.20s", store, q40);
+    snprintf(body, sizeof body, searched ? "Scan this with your phone camera to open the search. You choose and pay on the phone." : "Scan this with your phone, then type what you want in Deliveroo. You order on the phone.");
+    altheon_ui_task_page(title, body, url);
+    snprintf(out, n, "{\"shown\":true,\"note\":\"A code is on the screen for the owner's phone. You cannot buy or order anything yourself: they must choose and pay on their phone.\"}");
     cJSON_Delete(a); return 0;
 }
 static int tool_music(const char *args,char *out,size_t n,void *u){
@@ -2262,6 +2308,10 @@ void app_main(void) {
         .description="Play internet radio (a station name or a genre like 'jazz', 'RTL 102.5', 'classical') on the home's speakers: the hub's Bluetooth speakers, open screens and Home Assistant speakers. where = 'all' or a speaker name. action stop.",
         .params_schema="{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"play\",\"stop\"]},\"query\":{\"type\":\"string\"},\"where\":{\"type\":\"string\"}}}", .run=tool_music };
     altheon_agent_register_tool(&t_now); altheon_agent_register_tool(&t_tmr); altheon_agent_register_tool(&t_lst);
+    static altheon_tool_t t_shop={ .name="shop",
+        .description="Amazon, eBay or Deliveroo: shows a code on the screen that opens the store's search on the owner's phone. You can never buy or order for them; never ask for passwords or cards.",
+        .params_schema="{\"type\":\"object\",\"properties\":{\"store\":{\"type\":\"string\",\"enum\":[\"amazon\",\"ebay\",\"deliveroo\"]},\"query\":{\"type\":\"string\"},\"country\":{\"type\":\"string\",\"description\":\"it, uk, de, fr, es or com; default it\"}},\"required\":[\"store\",\"query\"]}", .run=tool_shop };
+    altheon_agent_register_tool(&t_shop);
     altheon_agent_register_tool(&t_rtn); altheon_agent_register_tool(&t_hc);  altheon_agent_register_tool(&t_wx); altheon_agent_register_tool(&t_mu);
     s_daily_mx = xSemaphoreCreateMutex();
     daily_load();

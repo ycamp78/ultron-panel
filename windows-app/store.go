@@ -15,25 +15,27 @@ import (
 )
 
 type settings struct {
-	Key     string  `json:"key"`
-	Agent   string  `json:"agent"`
-	Always  bool    `json:"always"`
-	Mic     string  `json:"mic"`
-	Speaker string  `json:"speaker"`
-	Sens    int     `json:"sens"` // 0 near, 1 room, 2 far
-	Volume  float64 `json:"volume"`
-	Text    bool    `json:"text"` // show what is said
-	City    string  `json:"city"`
-	Name    string  `json:"name"`
-	Look    string  `json:"look"` // ring or face
-	Flirt   bool    `json:"flirt"`
-	Control bool    `json:"control"` // may open things on this PC
-	XzName  string  `json:"xzName"`
-	XzURL   string  `json:"xzUrl"`
-	XzToken string  `json:"xzToken"`
-	XzID    string  `json:"xzId"`
-	XzMac   string  `json:"xzMac"`
-	Popups  bool    `json:"popups"` // small window for each task
+	Key          string   `json:"key"`
+	Agent        string   `json:"agent"`
+	Always       bool     `json:"always"`
+	Mic          string   `json:"mic"`
+	Speaker      string   `json:"speaker"`
+	Sens         int      `json:"sens"` // 0 near, 1 room, 2 far
+	Volume       float64  `json:"volume"`
+	Text         bool     `json:"text"` // show what is said
+	City         string   `json:"city"`
+	Name         string   `json:"name"`
+	Look         string   `json:"look"` // ring or face
+	Flirt        bool     `json:"flirt"`
+	Control      bool     `json:"control"` // may open things on this PC
+	XzName       string   `json:"xzName"`
+	XzURL        string   `json:"xzUrl"`
+	XzToken      string   `json:"xzToken"`
+	XzID         string   `json:"xzId"`
+	XzMac        string   `json:"xzMac"`
+	Popups       bool     `json:"popups"` // small window for each task
+	WeatherOrder []string `json:"weatherOrder"`
+	Country      string   `json:"country"` // shop country: it, uk, de, fr, es, com
 }
 type reminder struct {
 	ID   int64     `json:"id"`
@@ -47,6 +49,7 @@ type store struct {
 	Cams      []camera          `json:"cams"`
 	Names     map[string]string `json:"names"`
 	Addons    []addon           `json:"addons"`
+	WKeys     map[string]string `json:"wkeys"`
 }
 
 var (
@@ -84,12 +87,15 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
-	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily"}
+	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
 	if b, err := os.ReadFile(dataFile()); err == nil {
 		json.Unmarshal(b, &st)
 		st.Set.Key, st.Set.XzToken = unlock(st.Set.Key), unlock(st.Set.XzToken)
 		for i := range st.Cams {
 			st.Cams[i].Pass = unlock(st.Cams[i].Pass)
+		}
+		for k, v := range st.WKeys {
+			st.WKeys[k] = unlock(v)
 		}
 	}
 }
@@ -98,6 +104,10 @@ func loadStore() {
 func saveStore() error {
 	c := st
 	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
+	c.WKeys = map[string]string{}
+	for k, v := range st.WKeys {
+		c.WKeys[k] = lock(v)
+	}
 	c.Cams = make([]camera, len(st.Cams))
 	for i, k := range st.Cams {
 		k.Pass = lock(k.Pass)
@@ -120,7 +130,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -152,6 +162,28 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		get("look", &s.Look)
 		get("control", &s.Control)
 		get("popups", &s.Popups)
+		get("country", &s.Country)
+		if v, ok := in["weatherOrder"]; ok {
+			var o []string
+			json.Unmarshal(v, &o)
+			s.WeatherOrder = cleanOrder(o)
+		}
+		if v, ok := in["wkeys"]; ok {
+			var k map[string]string
+			json.Unmarshal(v, &k)
+			if st.WKeys == nil {
+				st.WKeys = map[string]string{}
+			}
+			for id, x := range k {
+				if _, ok := wFuncs[id]; ok {
+					if x = strings.Join(strings.Fields(x), ""); x == "" {
+						delete(st.WKeys, id)
+					} else {
+						st.WKeys[id] = x
+					}
+				}
+			}
+		}
 		get("xzName", &s.XzName)
 		if v, ok := in["key"]; ok {
 			var k string

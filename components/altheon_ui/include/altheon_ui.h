@@ -91,6 +91,9 @@ void altheon_ui_panel_toggle(void);           // any task: open, or close if ope
 void altheon_ui_link_page(const char *code, const char *text, bool done);
 // Bluetooth speaker page: a code to scan (url "" = only text). open=false: only refresh it if it is showing.
 void altheon_ui_speaker_page(const char *url, const char *text, bool open);
+// A task window: a title, a few lines of text and, if qr_url is given, a code to scan with a phone
+// (shopping pages). Closes by itself after two minutes, or with the PWR button or its X.
+void altheon_ui_task_page(const char *title, const char *body, const char *qr_url);
 void altheon_ui_listen_choice(void);          // any task: "Tap to listen | Always listen" for a few seconds
 
 // --- Wi-Fi screen: networks in range, on-screen keyboard, phone QR codes -------

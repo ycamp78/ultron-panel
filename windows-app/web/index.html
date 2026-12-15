@@ -48,6 +48,8 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
+ <h3>Weather sources</h3><div id="wx"></div><small>Altheon asks the first one; if it does not answer, the next. OpenWeatherMap and WeatherAPI need a free key from their websites.</small>
+ <h3>Shopping</h3><label for="country">Shops for which country (it, uk, de, fr, es, com)</label><input id="country" maxlength="3" style="max-width:120px"><small>"Find a phone case on Amazon" opens the store's search. You press Buy yourself: Altheon never buys or orders for you.</small>
  <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
  <h3>Add-ons</h3><div id="addons"></div><small>Ask for new features, for example "make me a timer" or "add a to-do list". Altheon writes a small page; you read what it does and press Allow. Add-ons run in a closed box: no internet, no files, no camera, no microphone.</small>
  <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
@@ -256,7 +258,7 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -289,6 +291,13 @@ async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.
  x.append(r);return x}))}catch(e){dmsg(e.message)}$("scan").disabled=false}
 $("scan").onclick=scan;$("router").onclick=async()=>{try{dmsg(await call("/api/popup",{router:"1"}))}catch(e){dmsg(e.message)}};
 $("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
+
+// ---- weather sources ---------------------------------------------------------------------------
+function drawWx(){const L=S.weather||[];$("wx").replaceChildren(...L.map((w,i)=>{const d=el("div","dv"),r=el("div","row");const c=document.createElement("input");c.type="checkbox";c.checked=w.on;c.setAttribute("aria-label",w.name+" on");c.style.cssText="flex:none;width:18px;height:18px";c.onchange=()=>wxSave(L.map((x,j)=>j==i?{...x,on:c.checked}:x));
+ r.append(c,el("b",0,w.name),btn("Up",()=>{if(i>0){const m=[...L];[m[i-1],m[i]]=[m[i],m[i-1]];wxSave(m)}}),btn("Down",()=>{if(i<L.length-1){const m=[...L];[m[i+1],m[i]]=[m[i],m[i+1]];wxSave(m)}}));d.append(r);
+ if(w.needsKey){const k=document.createElement("input");k.type="password";k.autocomplete="new-password";k.placeholder=w.hasKey?"key saved (paste a new one to change)":"paste your key";k.onchange=async()=>{await put({wkeys:{[w.id]:k.value}});drawWx()};d.append(k)}return d}))}
+const wxSave=async m=>{await put({weatherOrder:m.filter(x=>x.on).map(x=>x.id)});S.weather=S.weather;drawWx()};
+$("country").onchange=e=>put({country:e.target.value});
 
 // ---- add-ons ---------------------------------------------------------------------------------
 async function addons(){const l=await call("/api/addons");$("addons").replaceChildren(...(l.length?l:[{none:1}]).map(a=>{if(a.none)return el("small",0,"No add-ons yet.");const d=el("div","dv");d.append(el("b",0,a.name),el("small",0,a.desc));const r=el("div","row");r.append(btn("Open",()=>call("/api/addons?open="+a.id,{})),btn("Remove",async()=>{await call("/api/addons?del="+a.id,{});addons()}));d.append(r);return d}))}

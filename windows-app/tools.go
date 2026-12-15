@@ -64,6 +64,11 @@ func runTool(name string, a map[string]any) string {
 			popup("https://www.google.com/search?q="+url.QueryEscape(text(a, "query")), 900, 700)
 		}
 		return webSearch(text(a, "query"))
+	case "shop":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		return shop(text(a, "store"), text(a, "query"))
 	case "show_camera":
 		c, msg := camByName(text(a, "name"))
 		if msg != "" || !ctl {
@@ -338,50 +343,4 @@ func sky(c int) string {
 		return "snow showers"
 	}
 	return "thunderstorm"
-}
-func weather(city string) string {
-	var g struct {
-		Results []struct {
-			Name, Country       string
-			Latitude, Longitude float64
-		}
-	}
-	if getJSON(geoURL+"/v1/search?count=1&name="+url.QueryEscape(city), &g) != nil {
-		return "The weather service can't be reached right now."
-	}
-	if len(g.Results) == 0 {
-		return "No place called " + city + " was found."
-	}
-	p := g.Results[0]
-	if popupsOn() {
-		popup(fmt.Sprintf("https://www.windy.com/?%.3f,%.3f,9", p.Latitude, p.Longitude), 900, 640)
-	}
-	var f struct {
-		Current struct {
-			T float64 `json:"temperature_2m"`
-			C int     `json:"weather_code"`
-			W float64 `json:"wind_speed_10m"`
-		}
-		Daily struct {
-			Time []string
-			C    []int     `json:"weather_code"`
-			Max  []float64 `json:"temperature_2m_max"`
-			Min  []float64 `json:"temperature_2m_min"`
-			R    []float64 `json:"precipitation_probability_max"`
-		}
-	}
-	if getJSON(fmt.Sprintf("%s/v1/forecast?latitude=%f&longitude=%f&timezone=auto&forecast_days=4&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max", meteoURL, p.Latitude, p.Longitude), &f) != nil {
-		return "The weather service can't be reached right now."
-	}
-	s := fmt.Sprintf("%s, %s now: %.0f °C, %s, wind %.0f km/h.", p.Name, p.Country, f.Current.T, sky(f.Current.C), f.Current.W)
-	for i, d := range f.Daily.Time {
-		if i < len(f.Daily.C) && i < len(f.Daily.Max) && i < len(f.Daily.Min) {
-			s += fmt.Sprintf(" %s: %.0f to %.0f °C, %s", d, f.Daily.Min[i], f.Daily.Max[i], sky(f.Daily.C[i]))
-			if i < len(f.Daily.R) {
-				s += fmt.Sprintf(", rain %.0f%%", f.Daily.R[i])
-			}
-			s += "."
-		}
-	}
-	return s
 }

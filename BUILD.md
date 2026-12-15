@@ -437,3 +437,11 @@ go2rtc; see `services/vision-service/README.md`).
   locks lock-only); `weather` (Open-Meteo, no key); `music` (internet radio from
   radio-browser.info on hub speakers, screens and Home Assistant speakers).
   Tool limit raised to 64.
+
+
+## 8.1 — task windows: weather and shopping (panel)
+
+- New `altheon_ui_task_page(title, body, qr_url)`: a full-screen card with an optional QR code; closes after two minutes, with its X or the PWR button.
+- `weather` now shows its forecast on that card.
+- New tool `shop` (Amazon, eBay, Deliveroo): shows a QR code that opens the store's search on the owner's phone. The panel never buys or orders; the owner pays on the phone.
+- Checked in the host LVGL simulator (ASAN/UBSAN, 80 open/close) and a real firmware build. Not tried on the real panel.
