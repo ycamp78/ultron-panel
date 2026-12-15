@@ -193,6 +193,8 @@ func camFetch(ctx context.Context, c camera) (*http.Response, error) {
 	return r, nil
 }
 
+var errNoPlayer = errors.New("Live video from this camera needs a free helper. Easiest: install VLC (videolan.org, a normal installer), then press Watch again. Altheon finds VLC by itself.")
+
 func ffmpegPath() string {
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		return p
@@ -213,7 +215,7 @@ func rtspCmd(ctx context.Context, c camera, args ...string) (*exec.Cmd, error) {
 	}
 	f := ffmpegPath()
 	if f == "" {
-		return nil, errors.New("rtsp:// cameras need the free program ffmpeg next to Altheon.exe (ffmpeg.exe)")
+		return nil, errNoPlayer
 	}
 	if c.User != "" {
 		u.User = url.UserPassword(c.User, c.Pass)
@@ -290,6 +292,9 @@ func watchCamera(c camera) string {
 		popup(u.String(), 900, 640)
 		return "The camera's own page is open in a small window; the user may have to sign in there."
 	}
+	if c.Kind == "rtsp" && ffmpegPath() == "" && vlcPath() == "" {
+		return "Not opened: " + errNoPlayer.Error()
+	}
 	if c.Kind == "vlc" || c.Kind == "rtsp" && ffmpegPath() == "" && vlcPath() != "" {
 		return openVLC(c)
 	}
@@ -313,6 +318,10 @@ func hCamFrame(w http.ResponseWriter, r *http.Request) {
 	b, err := grabFrame(r.Context(), c)
 	if err != nil {
 		w.WriteHeader(502)
+		if err == errNoPlayer {
+			fail(w, err)
+			return
+		}
 		fail(w, errors.New("Cannot reach the camera: "+err.Error()))
 		return
 	}
@@ -758,7 +767,12 @@ func hPopup(w http.ResponseWriter, r *http.Request) {
 			fail(w, errors.New("that camera is gone"))
 			return
 		}
-		reply(w, watchCamera(c))
+		m := watchCamera(c)
+		if strings.HasPrefix(m, "Not opened: ") {
+			fail(w, errors.New(strings.TrimPrefix(m, "Not opened: ")))
+			return
+		}
+		reply(w, m)
 	case in.Router != "":
 		reply(w, openRouter())
 	default:
