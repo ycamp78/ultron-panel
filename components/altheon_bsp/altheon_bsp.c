@@ -141,6 +141,7 @@ esp_err_t altheon_bsp_set_brightness(int pct) { return bsp_display_brightness_se
 bool altheon_bsp_lock(uint32_t timeout_ms) { return bsp_display_lock(timeout_ms); }
 void altheon_bsp_unlock(void)              { bsp_display_unlock(); }
 
+void altheon_bsp_set_mic_gain(float db) { if (s_mic) esp_codec_dev_set_in_gain(s_mic, db); }
 int altheon_bsp_mic_read(void *buf, size_t bytes) {
     if (!s_mic) return -1;
     return esp_codec_dev_read(s_mic, buf, (int)bytes) == ESP_CODEC_DEV_OK ? (int)bytes : -1;

@@ -17,6 +17,7 @@
 #include "altheon_fx.h"
 #include "altheon_el.h"
 #include "altheon_vad.h"
+#include "altheon_level.h"
 #include "esp_timer.h"
 
 #define TAG "altheon_audio"
@@ -47,6 +48,7 @@ static float frame_rms(const int16_t *s, int n) {
 // Records until the speaker stops. Returns bytes at 16 kHz, 0 = nobody spoke.
 static int capture(uint8_t *buf, bool tapped) {
     static int16_t frame[FRAME], pre[PRE][FRAME];
+    altheon_hp_t hp = { 0 };
     int np = 0, used = 0, waited = 0;
     int max_ms = AU.cfg.vad_max_ms ? AU.cfg.vad_max_ms : 10000, sil = AU.cfg.vad_silence_ms ? AU.cfg.vad_silence_ms : 600;
     AU.vad.speaking = false; AU.vad.on = 0;
@@ -54,6 +56,7 @@ static int capture(uint8_t *buf, bool tapped) {
     for (;;) {
         if (altheon_bsp_mic_read(frame, sizeof frame) <= 0) { vTaskDelay(pdMS_TO_TICKS(100)); return 0; }
         if (!tapped && (altheon_bsp_spk_busy() || AU.tapped || !AU.always)) return 0;       // our own voice, or plans changed
+        altheon_hp(&hp, frame, FRAME);
         altheon_vad_ev_t ev = altheon_vad_feed(&AU.vad, frame_rms(frame, FRAME), 20, sil);
         if (!AU.vad.speaking && ev != VAD_ENDED) {
             memcpy(pre[np++ % PRE], frame, sizeof frame);
@@ -83,6 +86,8 @@ static void listen_fn(void *arg) {
             char lang[24] = "";
             AU.t_end = esp_timer_get_time(); AU.t_say = 0; AU.ms_hear = AU.ms_think = AU.ms_voice = 0;
             if (tapped && AU.cfg.on_heard) AU.cfg.on_heard(AU.cfg.ctx);    // "Thinking..."
+            float lift = altheon_lift((int16_t *)buf, used / 2);
+            if (lift > 1) ESP_LOGI(TAG, "quiet voice: %.1f times louder", lift);
             esp_err_t e = altheon_gemini_hear(buf, used, 16000, AU.stt_lang, text, TMAX, lang, sizeof lang);
             heap_caps_free(buf); buf = NULL;                               // the reply needs the memory
             AU.t_text = esp_timer_get_time(); AU.ms_hear = (int)((AU.t_text - AU.t_end) / 1000);
@@ -242,6 +247,15 @@ esp_err_t altheon_audio_listen(void) {
     AU.tapped = true;
     return altheon_audio_start();
 }
+// 0 close by, 1 in the room, 2 across the room. Safe before and after init.
+static int s_mic_mode = 1;
+void altheon_audio_set_mic(int mode) {
+    static const float DB[3] = { 30, 34.5f, 37.5f }, SENS[3] = { 1, .7f, .45f };
+    s_mic_mode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
+    AU.vad.sens = SENS[s_mic_mode]; AU.vad.floor = 0;                  // learn the room again
+    altheon_bsp_set_mic_gain(DB[s_mic_mode]);
+}
+int altheon_audio_mic(void) { return s_mic_mode; }
 void altheon_audio_set_always(bool on) { AU.always = on; if (on) altheon_audio_start(); }
 bool altheon_audio_listening(void) { return AU.listening; }
 bool altheon_audio_always(void) { return AU.always; }

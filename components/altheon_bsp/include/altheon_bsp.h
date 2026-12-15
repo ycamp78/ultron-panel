@@ -45,6 +45,7 @@ bool altheon_bsp_spk_busy(void);
 
 // Audio data path: 16-bit mono PCM at ALTHEON_BSP_AUDIO_SR.
 // Return bytes read/written, or -1 on error.
+void altheon_bsp_set_mic_gain(float db);   // 0..37.5
 int altheon_bsp_mic_read(void *buf, size_t bytes);
 int altheon_bsp_spk_write(const void *buf, size_t bytes);
 

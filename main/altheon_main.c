@@ -330,6 +330,7 @@ static void panel_job(void *arg){
         altheon_xz_stop(); for (int i = 0; i < 100 && altheon_xz_busy(); i++) vTaskDelay(pdMS_TO_TICKS(50));
         altheon_audio_set_always(j.v); altheon_config_set("listen_mode", j.v ? "always" : "tap"); show_listen_mode(j.v); }
     else if (j.what == 'b') speaker_on(j.v);
+    else if (j.what == 'm') { altheon_audio_set_mic(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("mic", b); }
     else if (j.what == 'v') { s_volume = j.v; altheon_bsp_set_volume(j.v); snprintf(b, sizeof b, "%d", j.v); altheon_config_set("volume", b); altheon_audio_chime(); }
     vTaskDelete(NULL);
 }
@@ -368,6 +369,7 @@ static void panel_agent(int i){
 }
 static void panel_always(bool on){ if (on && !altheon_config_ready()) { on_ai_problem("Add your Gemini key: hold the face for 2 seconds.", NULL); return; } panel_do('l', on); }
 static void panel_speaker(bool on){ panel_do('b', on); }
+static void panel_mic(int m){ panel_do('m', m); }
 static void panel_volume(int v){ panel_do('v', v); }
 static void open_setup(void *ctx);
 static void panel_phone(void){ open_setup(NULL); }
@@ -376,7 +378,7 @@ static void panel_info(altheon_ui_panel_info_t *o){
     static const char *const NAMES[] = { "Altheon","Buddy","Bob","Faye","Maya","Cassie" };
     for (int i = 0; i < ALTHEON_PERSONA_MAX; i++) o->agents[i] = NAMES[i];
     o->agents[ALTHEON_PERSONA_MAX] = altheon_xz_linked() ? xz_name() : "+ xiaozhi";
-    o->agent = s_xz_on ? ALTHEON_PERSONA_MAX : (int)altheon_persona_active(); o->volume = s_volume; o->always_listen = altheon_audio_always();
+    o->agent = s_xz_on ? ALTHEON_PERSONA_MAX : (int)altheon_persona_active(); o->volume = s_volume; o->always_listen = altheon_audio_always(); o->mic = altheon_audio_mic();
     int h, t, v; altheon_audio_timing(&h, &t, &v);
     int n = snprintf(o->status, sizeof o->status, "Gemini key: %s.  ", altheon_config_ready() ? "saved" : "missing");
     if (h) n += snprintf(o->status + n, sizeof o->status - n, "Last answer: hearing %d.%d s, thinking %d.%d s, voice %d.%d s.", h/1000, h%1000/100, t/1000, t%1000/100, v/1000, v%1000/100);
@@ -1851,7 +1853,7 @@ void app_main(void) {
     static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
                                                .share=wifi_ui_share, .setup_page=wifi_ui_page };
     static const altheon_ui_panel_cbs_t pcb = { .info=panel_info, .agent=panel_agent, .always_listen=panel_always,
-                                                .volume=panel_volume, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
+                                                .volume=panel_volume, .mic=panel_mic, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
     altheon_ui_panel_set_cbs(&pcb);
     s_volume = atoi(altheon_config_get("volume", "70")); altheon_bsp_set_volume(s_volume);
     altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));
@@ -1876,6 +1878,7 @@ void app_main(void) {
         .on_transcript=on_transcript, .on_language=on_stt_language,
         .on_heard=on_heard, .on_overheard=on_overheard, .on_nothing=on_nothing, .on_done=on_turn_done };
     altheon_audio_init(&au);
+    altheon_audio_set_mic(atoi(altheon_config_get("mic", "1")));
     altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the mouth
 
     // Connectivity: portable — joins any Wi-Fi, survives hotel portals, and

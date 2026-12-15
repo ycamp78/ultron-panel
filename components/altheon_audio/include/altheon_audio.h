@@ -54,6 +54,8 @@ bool altheon_audio_always(void);
 void altheon_audio_timing(int *hear, int *think, int *voice);
 void altheon_audio_chime(void);     // "I'm listening" beep
 
+void altheon_audio_set_mic(int mode);      // 0 close by, 1 in the room, 2 across the room
+int  altheon_audio_mic(void);
 bool altheon_audio_listening(void);       // the microphone is in use here
 // Sound from elsewhere (24 kHz 16-bit mono): plays it and moves the mouth.
 void altheon_audio_play(void *pcm, size_t len);

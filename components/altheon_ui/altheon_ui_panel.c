@@ -43,6 +43,9 @@ static void mode_cb(lv_event_t *e) { int i = (int)(intptr_t)lv_event_get_user_da
 static void wifi_cb(lv_event_t *e) { close_cb(e); altheon_ui_wifi_show(); }
 static void phone_cb(lv_event_t *e) { close_cb(e); if (s_cb.phone_setup) s_cb.phone_setup(); }
 static void spk_cb(lv_event_t *e) { close_cb(e); if (s_cb.speaker) s_cb.speaker(true); }
+static lv_obj_t *s_mic; static int s_mic_v;
+static void mic_text(void) { static const char *const T[3] = { "Mic: near", "Mic: room", "Mic: far" }; lv_label_set_text(lv_obj_get_child(s_mic, 0), T[s_mic_v]); }
+static void mic_cb(lv_event_t *e) { (void)e; s_mic_v = (s_mic_v + 1) % 3; mic_text(); if (s_cb.mic) s_cb.mic(s_mic_v); }
 static void vol_cb(lv_event_t *e) { (void)e; if (s_cb.volume) s_cb.volume(lv_slider_get_value(s_vol)); }
 
 static void open_panel(void) {
@@ -65,9 +68,11 @@ static void open_panel(void) {
     pick(s_mode, 2, in.always_listen ? 1 : 0);
     heading("Volume", 282);
     s_vol = lv_slider_create(s_scr);
-    lv_obj_set_size(s_vol, 300, 12); lv_obj_set_pos(s_vol, 132, 286); lv_obj_set_ext_click_area(s_vol, 16);
+    lv_obj_set_size(s_vol, 168, 12); lv_obj_set_pos(s_vol, 112, 286); lv_obj_set_ext_click_area(s_vol, 16);
     lv_slider_set_range(s_vol, 0, 100); lv_slider_set_value(s_vol, in.volume, LV_ANIM_OFF);
     lv_obj_add_event_cb(s_vol, vol_cb, LV_EVENT_RELEASED, NULL);
+    s_mic_v = in.mic < 0 || in.mic > 2 ? 1 : in.mic;
+    s_mic = button(s_scr, "", 304, 272, 144, 40, mic_cb, 0); mic_text();
     button(s_scr, LV_SYMBOL_WIFI "  Wi-Fi", 32, 322, 112, 42, wifi_cb, 0);
     button(s_scr, "Phone setup", 152, 322, 144, 42, phone_cb, 0);
     button(s_scr, LV_SYMBOL_BLUETOOTH "  Speaker", 304, 322, 144, 42, spk_cb, 0);

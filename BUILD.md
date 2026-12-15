@@ -3,6 +3,13 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Microphone (v7.9)
+- Control panel > Mic: near / room (default) / far. Sets the microphone chip's gain
+  (30 / 34.5 / 37.5 dB; it was always 30) and how quiet a voice counts as speech.
+- Rumble below about 100 Hz is removed; quiet recordings are made up to 8 times
+  louder before Gemini hears them (`altheon_level.h`). The xiaozhi agent only gets
+  the higher gain. No USB microphones yet.
+
 ## Picture quality (v7.8)
 - Two full pictures in PSRAM that change places between frames (was one, drawn while
   shown); feed buffer 16 lines (was 10); screen interrupts on core 1, Wi-Fi on core 0;
