@@ -45,7 +45,7 @@ static void save(const char *k, const char *v) {
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) == ESP_OK) { nvs_set_str(h, k, v); nvs_commit(h); nvs_close(h); }
 }
-static const char *key(char *o, const char *k, int slot) { if (slot == ALTHEON_XZ_MAIN) strcpy(o, k); else sprintf(o, "%s%d", k, slot); return o; }
+static const char *key(char *o, const char *k, int slot) { if (slot == ALTHEON_XZ_MAIN) strcpy(o, k); else { strcpy(o, k); size_t n = strlen(o); o[n] = (char)('0' + slot); o[n + 1] = 0; } return o; }
 void altheon_xz_init(const altheon_xz_cbs_t *c) {
     C = *c; char k[12];
     D = heap_caps_calloc(ALTHEON_XZ_SLOTS, sizeof *D, MALLOC_CAP_SPIRAM);
