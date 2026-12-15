@@ -4,10 +4,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +43,20 @@ var (
 )
 
 // Looks for cameras that announce themselves (WS-Discovery), for a few seconds.
+var probeHosts = func() []string {
+	me, nw := localIPv4()
+	if nw == nil {
+		return nil
+	}
+	b, out := nw.IP.To4(), []string{}
+	for h := 1; h < 255; h++ {
+		if ip := net.IPv4(b[0], b[1], b[2], byte(h)); !ip.Equal(me) {
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}
+
 func onvifDiscover(ctx context.Context) []onvifCam {
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{})
 	if err != nil {
@@ -54,7 +71,12 @@ func onvifDiscover(ctx context.Context) []onvifCam {
 		c.WriteTo(msg, dst)
 		time.Sleep(150 * time.Millisecond)
 	}
-	end := time.Now().Add(3 * time.Second)
+	for _, h := range probeHosts() { // multicast is blocked on many routers and Wi-Fi: ask every address directly too
+		if a, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(h, "3702")); err == nil {
+			c.WriteTo(msg, a)
+		}
+	}
+	end := time.Now().Add(3500 * time.Millisecond)
 	seen, out := map[string]bool{}, []onvifCam{}
 	buf := make([]byte, 16<<10)
 	for time.Now().Before(end) && ctx.Err() == nil {
@@ -237,7 +259,7 @@ func onvifCandidates(host string) []string {
 		return []string{"http://" + host + "/onvif/device_service"}
 	}
 	out := []string{}
-	for _, p := range []string{"80", "2020", "8000", "8080", "5000"} {
+	for _, p := range []string{"80", "8899", "8000", "8080", "2020", "5000", "6688", "8001", "8081"} {
 		out = append(out, "http://"+net.JoinHostPort(host, p)+"/onvif/device_service")
 	}
 	return out
@@ -257,23 +279,134 @@ func hOnvif(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("Type the camera's address first (for example 192.168.1.50)."))
 		return
 	}
+	type out struct {
+		res onvifResult
+		err error
+	}
+	cands := onvifCandidates(in.Host)
+	ch := make(chan out, len(cands))
+	for _, x := range cands { // all ports at once: closed ports answer at once, silent ones take a few seconds
+		go func(x string) { r, e := onvifStream(ctx, x, in.User, in.Pass); ch <- out{r, e} }(x)
+	}
 	var last error
-	for _, x := range onvifCandidates(in.Host) {
-		res, err := onvifStream(ctx, x, in.User, in.Pass)
-		if err == nil {
-			reply(w, map[string]any{"rtsp": res.RTSP, "snapshot": res.Snapshot, "name": res.Name, "ffmpeg": ffmpegPath() != "", "vlc": vlcPath() != ""})
+	badLogin := false
+	for range cands {
+		o := <-ch
+		if o.err == nil {
+			reply(w, map[string]any{"rtsp": o.res.RTSP, "snapshot": o.res.Snapshot, "name": o.res.Name, "ffmpeg": ffmpegPath() != "", "vlc": vlcPath() != ""})
 			return
 		}
-		if err == errAuth {
-			fail(w, errors.New("The camera did not accept the user name or password. Many cameras (Tapo, IPC360) have a separate camera account in their app: make one there and use it here."))
-			return
+		if o.err == errAuth {
+			badLogin = true
 		}
-		last = err
+		last = o.err
+	}
+	// ONVIF did not answer: many cheap cameras still have an ordinary video address. Ask for it directly.
+	if ip := net.ParseIP(strings.Split(strings.TrimPrefix(strings.TrimPrefix(in.Host, "http://"), "https://"), ":")[0]); ip != nil {
+		if u, tried := rtspFind(ctx, ip.String(), in.User, in.Pass); u != "" {
+			reply(w, map[string]any{"rtsp": u, "snapshot": "", "name": "", "ffmpeg": ffmpegPath() != "", "vlc": vlcPath() != "", "note": "ONVIF did not answer, but the camera's video address was found directly."})
+			return
+		} else if tried == 401 {
+			badLogin = true
+		}
+	}
+	if badLogin {
+		fail(w, errors.New("The camera did not accept the user name or password. For many cameras (Tapo, IPC360) it is a separate camera account in their app. IPC360: user admin, password 123456 unless you changed the ONVIF password."))
+		return
 	}
 	if last == nil {
 		last = errors.New("not found")
 	}
-	fail(w, errors.New("This camera did not answer as an ONVIF camera ("+last.Error()+"). Turn ONVIF on in the camera's own app, then try again."))
+	fail(w, errors.New("This camera did not answer as an ONVIF camera ("+last.Error()+") and no ordinary video address was found. Check the address, and that this computer is on the same Wi-Fi as the camera."))
+}
+
+// ---- asking for the video address directly (RTSP) --------------------------------------------
+var rtspPaths = []string{"/live/ch0", "/live/ch00_0", "/live/ch1", "/live/ch01_0", "/stream1", "/stream0", "/11", "/12", "/onvif1", "/h264", "/ch0_0.h264", "/av0_0", "/live/main",
+	"/cam/realmonitor?channel=1&subtype=0", "/Streaming/Channels/101", "/h264Preview_01_main", "/"}
+
+// Asks port 554 (and 8554) whether it serves a video at each usual path, with the user's login.
+// Returns the first address that answers "200 OK", and the last status seen.
+func rtspFind(ctx context.Context, host, user, pass string) (string, int) {
+	status := 0
+	for _, port := range []string{"554", "8554"} {
+		if ctx.Err() != nil {
+			break
+		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 2*time.Second)
+		if err != nil {
+			continue
+		}
+		c.Close()
+		for _, p := range rtspPaths {
+			u := "rtsp://" + net.JoinHostPort(host, port) + p
+			if st := rtspDescribe(u, user, pass); st == 200 {
+				return u, 200
+			} else if st != 0 && status != 401 { // "wrong login" is the answer that matters
+				status = st
+			}
+		}
+	}
+	return "", status
+}
+
+func rtspDescribe(raw, user, pass string) int {
+	if _, err := lanURL(raw); err != nil {
+		return 0
+	}
+	u, _ := url.Parse(raw)
+	c, err := net.DialTimeout("tcp", u.Host, 3*time.Second)
+	if err != nil {
+		return 0
+	}
+	defer c.Close()
+	rd := bufio.NewReader(c)
+	ask := func(cseq int, auth string) (int, string) {
+		c.SetDeadline(time.Now().Add(4 * time.Second))
+		fmt.Fprintf(c, "DESCRIBE %s RTSP/1.0\r\nCSeq: %d\r\nAccept: application/sdp\r\nUser-Agent: Altheon\r\n%s\r\n", raw, cseq, auth)
+		line, err := rd.ReadString('\n')
+		if err != nil {
+			return 0, ""
+		}
+		var code int
+		fmt.Sscanf(line, "RTSP/1.0 %d", &code)
+		wa, n := "", 0
+		for {
+			l, err := rd.ReadString('\n')
+			if err != nil || strings.TrimSpace(l) == "" {
+				break
+			}
+			if k, v, ok := strings.Cut(l, ":"); ok {
+				switch strings.ToLower(k) {
+				case "www-authenticate":
+					if wa == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(v)), "digest") {
+						wa = strings.TrimSpace(v)
+					}
+				case "content-length":
+					fmt.Sscan(strings.TrimSpace(v), &n)
+				}
+			}
+		}
+		io.CopyN(io.Discard, rd, int64(n))
+		return code, wa
+	}
+	code, wa := ask(1, "")
+	if code != 401 || user == "" {
+		return code
+	}
+	var auth string
+	if strings.HasPrefix(strings.ToLower(wa), "digest") {
+		p := map[string]string{}
+		for _, m := range dparam.FindAllStringSubmatch(wa, -1) {
+			p[strings.ToLower(m[1])] = m[2] + m[3]
+		}
+		md := func(s string) string { x := md5.Sum([]byte(s)); return hex.EncodeToString(x[:]) }
+		resp := md(md(user+":"+p["realm"]+":"+pass) + ":" + p["nonce"] + ":" + md("DESCRIBE:"+raw))
+		auth = fmt.Sprintf("Authorization: Digest username=%q, realm=%q, nonce=%q, uri=%q, response=%q\r\n", user, p["realm"], p["nonce"], raw, resp)
+	} else {
+		auth = "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass)) + "\r\n"
+	}
+	code, _ = ask(2, auth)
+	return code
 }
 
 // ---- VLC ----------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
@@ -63,7 +64,7 @@ func TestOnvif(t *testing.T) {
 	if _, err := onvifStream(ctx, srv.URL+"/onvif/device_service", "admin", "wrong"); err != errAuth {
 		t.Fatal("wrong password must say so:", err)
 	}
-	if got := onvifCandidates("192.168.1.5"); len(got) < 3 || got[1] != "http://192.168.1.5:2020/onvif/device_service" {
+	if got := onvifCandidates("192.168.1.5"); len(got) < 3 || got[1] != "http://192.168.1.5:8899/onvif/device_service" || got[4] != "http://192.168.1.5:2020/onvif/device_service" {
 		t.Fatal(got)
 	}
 	// discovery: a camera answering the probe
@@ -95,5 +96,62 @@ func TestVLC(t *testing.T) {
 	isLAN = func(ip net.IP) bool { return true }
 	if m := openVLC(camera{Name: "x", URL: "file:///etc/passwd"}); strings.Contains(m, "is open") {
 		t.Fatal(m)
+	}
+}
+
+func TestRTSPFind(t *testing.T) {
+	isLAN = func(ip net.IP) bool { return true }
+	l, err := net.Listen("tcp", "127.0.0.1:554")
+	if err != nil {
+		t.Skip("port 554 not available here:", err)
+	}
+	defer l.Close()
+	md := func(s string) string { return md5s(s) }
+	go func() {
+		for {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				rd := bufio.NewReader(c)
+				for {
+					line, err := rd.ReadString('\n')
+					if err != nil {
+						return
+					}
+					var m, uri string
+					fmt.Sscanf(line, "%s %s", &m, &uri)
+					auth := ""
+					for {
+						h, _ := rd.ReadString('\n')
+						if strings.TrimSpace(h) == "" {
+							break
+						}
+						if strings.HasPrefix(strings.ToLower(h), "authorization:") {
+							auth = h
+						}
+					}
+					ok := strings.HasSuffix(uri, "/live/ch0")
+					want := md(md("admin:cam:123456") + ":N0NC3:" + md("DESCRIBE:"+uri))
+					switch {
+					case !ok:
+						fmt.Fprint(c, "RTSP/1.0 404 Not Found\r\nCSeq: 1\r\n\r\n")
+					case !strings.Contains(auth, want):
+						fmt.Fprint(c, "RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\nWWW-Authenticate: Digest realm=\"cam\", nonce=\"N0NC3\"\r\n\r\n")
+					default:
+						fmt.Fprint(c, "RTSP/1.0 200 OK\r\nCSeq: 2\r\nContent-Length: 0\r\n\r\n")
+					}
+				}
+			}()
+		}
+	}()
+	ctx := context.Background()
+	if u, _ := rtspFind(ctx, "127.0.0.1", "admin", "123456"); u != "rtsp://127.0.0.1:554/live/ch0" {
+		t.Fatal("found:", u)
+	}
+	if u, st := rtspFind(ctx, "127.0.0.1", "admin", "wrong"); u != "" || st != 401 {
+		t.Fatal("wrong password:", u, st)
 	}
 }

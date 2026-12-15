@@ -307,7 +307,7 @@ $("oFind").onclick=async()=>{$("oFind").disabled=true;$("oMsg").textContent="Loo
  $("oList").replaceChildren(...r.cameras.map(c=>btn((c.name||"Camera")+" · "+c.ip,()=>{$("oHost").value=c.ip;if(!$("cName").value)$("cName").value=c.name||"Camera"})))}catch(e){$("oMsg").textContent=e.message}$("oFind").disabled=false};
 $("oGet").onclick=async()=>{$("oGet").disabled=true;$("oMsg").textContent="Asking the camera...";try{const r=await call("/api/onvif",{host:$("oHost").value,user:$("cUser").value,pass:$("cPass").value});
  let k,u,how;if(r.ffmpeg){k="rtsp";u=r.rtsp;how="Live video, shown in a small window."}else if(r.vlc){k="vlc";u=r.rtsp;how="Live video, opened in VLC."}else if(r.snapshot){k="snapshot";u=r.snapshot;how="Pictures that refresh about twice a second (no ffmpeg or VLC found; install VLC from videolan.org for live video)."}
- if(!u){$("oMsg").textContent="The camera answered ("+r.rtsp+") but neither VLC nor ffmpeg.exe is installed. Install VLC (free, videolan.org) and press the button again.";$("oGet").disabled=false;return}
+ if(r.note)how=r.note+" "+how;if(!u){$("oMsg").textContent="The camera answered ("+r.rtsp+") but neither VLC nor ffmpeg.exe is installed. Install VLC (free, videolan.org) and press the button again.";$("oGet").disabled=false;return}
  $("cKind").value=k;$("cUrl").value=u;if(!$("cName").value)$("cName").value=(r.name||"Camera").trim();$("oMsg").textContent=(r.name?r.name+": ":"")+how+" Check the name below and press Save camera."}catch(e){$("oMsg").textContent=e.message}$("oGet").disabled=false};
 
 // ---- add-ons ---------------------------------------------------------------------------------
