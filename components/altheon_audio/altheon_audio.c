@@ -47,6 +47,7 @@ static void listen_fn(void *arg) {
     int sil_ms = AU.cfg.vad_silence_ms?AU.cfg.vad_silence_ms:800;
     float thr = AU.cfg.vad_threshold>0?AU.cfg.vad_threshold:0.02f;
 
+    for (int i = 0; i < 8; i++) if (altheon_bsp_mic_read(frame, sizeof(frame)) <= 0) break;   // 160 ms: the beep dies away
     while (used < MAX_UTTER_BYTES - (int)sizeof(frame)) {
         got = altheon_bsp_mic_read(frame, sizeof(frame));
         if (got <= 0) break;
@@ -79,9 +80,9 @@ static void listen_fn(void *arg) {
     vTaskDelete(NULL);
 }
 
-static void report_level(const void *pcm, size_t len);   // below: speaker loudness -> avatar
+static void report_level(const void *pcm, size_t len);   // below: speaker loudness -> ring
 static void speaker_out(void *pcm, size_t len);
-// --- speaker loudness -> avatar mouth -------------------------------------------
+// --- speaker loudness -> the ring on screen -------------------------------------------
 static void (*s_level_cb)(float, void *); static void *s_level_ctx;
 static altheon_fx_t *s_fx;                // character voice effect (PSRAM), NULL until first use
 static bool s_fx_on;
@@ -181,6 +182,21 @@ void altheon_audio_set_voice(const char *v){ if(v){ strncpy(AU.voice,v,sizeof(AU
 void altheon_audio_set_voice_style(const char *v, const char *style){
     altheon_audio_set_voice(v);
     snprintf(AU.style, sizeof AU.style, "%s", style ? style : "");
+}
+
+// Two soft rising notes, made here: no network, so it answers the tap at once.
+void altheon_audio_chime(void) {
+    int16_t *b = malloc(FRAME * sizeof *b);
+    if (!b) return;
+    for (int f = 0; f < 10; f++) {                            // 200 ms
+        for (int i = 0; i < FRAME; i++) {
+            int n = f * FRAME + i, k = n % (5 * FRAME); float hz = n < 5 * FRAME ? 660.0f : 880.0f;
+            float env = k < 240 ? k / 240.0f : 1.0f - (float)(k - 240) / (5 * FRAME - 240);
+            b[i] = (int16_t)(5000.0f * env * sinf(6.2831853f * hz * n / ALTHEON_BSP_AUDIO_SR));
+        }
+        altheon_bsp_spk_write(b, FRAME * sizeof *b);
+    }
+    free(b);
 }
 
 esp_err_t altheon_audio_listen(void) {

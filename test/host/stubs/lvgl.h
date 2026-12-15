@@ -70,3 +70,14 @@ lv_res_t lv_qrcode_update(lv_obj_t *qr, const void *data, uint32_t len);
 #define LV_SYMBOL_REFRESH "\xEF\x80\xA1"
 #define LV_SYMBOL_LEFT "\xEF\x81\x93"
 #define LV_SYMBOL_OK "\xEF\x80\x8C"
+// Ring display (altheon_ring.c)
+typedef struct { lv_coord_t x1, y1, x2, y2; } lv_area_t; typedef struct { lv_coord_t x, y; } lv_point_t;
+typedef struct _lv_draw_ctx_t lv_draw_ctx_t;
+typedef struct { lv_color_t color; lv_coord_t width; lv_opa_t opa; } lv_draw_line_dsc_t; typedef lv_draw_line_dsc_t lv_draw_arc_dsc_t;
+#define LV_OPA_40 102
+#define LV_EVENT_DRAW_MAIN 40
+lv_draw_ctx_t *lv_event_get_draw_ctx(lv_event_t *e); void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *a);
+void lv_draw_arc_dsc_init(lv_draw_arc_dsc_t *d); void lv_draw_line_dsc_init(lv_draw_line_dsc_t *d);
+void lv_draw_arc(lv_draw_ctx_t *c, const lv_draw_arc_dsc_t *d, const lv_point_t *p, uint16_t r, uint16_t a, uint16_t b);
+void lv_draw_line(lv_draw_ctx_t *c, const lv_draw_line_dsc_t *d, const lv_point_t *p, const lv_point_t *q);
+lv_color_t lv_color_mix(lv_color_t a, lv_color_t b, uint8_t m);

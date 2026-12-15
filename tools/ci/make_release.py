@@ -9,7 +9,7 @@ dist/windows/  Install Altheon.bat + flash_args + firmware parts (+ esptool.exe,
 Settings (Wi-Fi, keys, people) live in the nvs partition, which is never written,
 so reinstalling or updating keeps them.
 """
-import csv, json, shutil, sys
+import json, shutil, sys
 from pathlib import Path
 
 build, dist, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
@@ -17,17 +17,6 @@ root = Path(__file__).resolve().parents[2]
 
 fa = json.loads((build / "flasher_args.json").read_text())
 parts = {int(off, 16): rel for off, rel in fa["flash_files"].items()}
-
-# The avatar art partition is flashed by `idf.py flash`; make sure it is included.
-avatars = root / "components/altheon_avatar/assets/avatars.bin"
-table = build / "partition-table.csv"
-if table.exists() and avatars.exists() and not any("avatars" in r for r in parts.values()):
-    for row in csv.reader(l for l in table.read_text().splitlines() if l.strip() and not l.startswith("#")):
-        if row and row[0].strip() == "avatars":
-            off = int(row[3].strip(), 0)
-            (build / "avatars").mkdir(exist_ok=True)
-            shutil.copy(avatars, build / "avatars/avatars.bin")
-            parts[off] = "avatars/avatars.bin"
 
 # Never touch settings: refuse anything that overlaps the nvs partition (0x9000-0xF000).
 for off in parts:

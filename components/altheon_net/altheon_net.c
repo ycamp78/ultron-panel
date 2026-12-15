@@ -502,7 +502,6 @@ esp_err_t altheon_net_on_beacon(const char *ssid, const char *pass, int priority
 }
 
 // --- SoftAP provisioning page ------------------------------------------------
-#define SKIN_OPTS "<option value=''>keep current</option><option value=live>Living video (default)</option><option value=real>Real face (photo)</option><option value=sentinel>Sentinel</option><option value=companion>Companion</option><option value=portrait>Portrait</option><option value=lumen>Lumen</option><option value=vector>Vector</option><option value=oracle>Oracle</option><option value=orb>Orb</option><option value=wireframe>Wireframe</option><option value=holo>Holo grid</option></select>"
 // ElevenLabs voices: one hidden list, copied into each character's menu by a line of script.
 #define EL_G(label) "</optgroup><optgroup label='" label "'>"
 #define EL_V(lang, g, name, id) "<option value=" id ">" name "</option>"
@@ -590,12 +589,9 @@ static const char *FORM =
   "<label>Altheon (ElevenLabs)</label><select class=el name=el_voice></select>"
   "<script>var t=document.getElementById('elsrc').innerHTML;document.querySelectorAll('select.el').forEach(function(s){s.innerHTML=t;"
   "if(s.name=='el_voice'){s.options[1].text='Native voice for each language';s.options[2].remove()}})</script>"
-  "<h2>Home cameras</h2><small>Your own camera service (services/vision-service). When it is connected, a blurred picture of your home, "
-  "taken only when nobody is in view, appears behind the avatar. It stays on your home network.</small>"
+  "<h2>Home cameras</h2><small>Your own camera service (services/vision-service). It stays on your home network.</small>"
   "<label>Camera service address</label><input name=vision_url placeholder='http://192.168.1.10:8099'>"
   "<label>Camera service token</label><input name=vision_token type=password autocomplete=off>"
-  "<label>Home behind the avatar</label><select name=backdrop><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
-  "<label>Take it from camera (id, optional)</label><input name=backdrop_cam placeholder='cam_living'>"
   "<h2>Heating</h2><small>The heaters follow the people your cameras see: comfort when someone is in the room, "
   "eco when the room is empty, away when nobody is home. A temperature you set by hand is kept for 2 hours.</small>"
   "<label>Heating follows people</label><select name=heat_auto><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
@@ -625,13 +621,6 @@ static const char *FORM =
   "<h2>Flirty mood</h2><small>The characters may tease you with a playful, charming compliment and a matching face. "
   "Only with the household's recognised adults (you and your partner), never with children, guests or unknown voices.</small>"
   "<label>Flirty mood</label><select name=flirt><option value=''>keep current</option><option value=on>On (default)</option><option value=off>Off</option></select>"
-  "<h2>Avatars</h2><small>Each character's living face. Any character can wear any skin.</small>"
-  "<label>Altheon</label><select name=skin_altheon>" SKIN_OPTS
-  "<label>Buddy</label><select name=skin_buddy>" SKIN_OPTS
-  "<label>Bob</label><select name=skin_bob>" SKIN_OPTS
-  "<label>Faye</label><select name=skin_faye>" SKIN_OPTS
-  "<label>Maya</label><select name=skin_maya>" SKIN_OPTS
-  "<label>Cassie</label><select name=skin_cassie>" SKIN_OPTS
   "<h2>Home Assistant (optional)</h2><label>URL</label><input name=ha_url placeholder='http://homeassistant.local:8123'>"
   "<label>Long-lived token</label><input name=ha_token type=password>"
   "<h2>This setup page</h2><label>New setup Wi-Fi password (8+ characters)</label><input name=setup_pass type=password>"

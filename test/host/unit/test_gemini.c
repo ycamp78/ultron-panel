@@ -5,11 +5,17 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 void *heap_caps_realloc(void *p,size_t n,uint32_t c){(void)c;return realloc(p,n);}
+static int64_t CLOCK; int64_t esp_timer_get_time(void){return CLOCK;}
+SemaphoreHandle_t xSemaphoreCreateMutex(void){return (void*)1;} BaseType_t xSemaphoreTake(SemaphoreHandle_t s,TickType_t t){(void)s;(void)t;return 1;} BaseType_t xSemaphoreGive(SemaphoreHandle_t s){(void)s;return 1;}
 static int WAITED; void vTaskDelay(TickType_t t){WAITED+=t;}
-static struct { int st; const char *body; } R[8]; static int RN, RI, PIECE=7; static char URL[8][200], HDR[200]; static char *SENT[8]; static size_t SN; static int DECL; static size_t OFF;
+static struct { int st; const char *body; } R[8]; static int RN, RI, OPENED, PIECE=7; static char URL[8][200], HDR[200]; static char *SENT[8]; static size_t SN; static int DECL; static size_t OFF;
 static void reset(void){ for(int i=0;i<8;i++){free(SENT[i]);SENT[i]=NULL;URL[i][0]=0;} RN=0; RI=-1; HDR[0]=0; }
 static void reply(int st,const char*b){ R[RN].st=st; R[RN++].body=b; }
-esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t*c){ RI++; strcpy(URL[RI],c->url); SENT[RI]=calloc(1,400000); SN=0; OFF=0; return (void*)1; }
+esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t*c){ (void)c; OPENED++; return (void*)1; }
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t h,const char*u){ (void)h; RI++; strcpy(URL[RI],u); SENT[RI]=calloc(1,400000); SN=0; OFF=0; return 0; }
+esp_err_t esp_http_client_set_method(esp_http_client_handle_t h,esp_http_client_method_t m){(void)h;(void)m;return 0;}
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t h,const char*k){(void)h;(void)k;return 0;}
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t h){(void)h;return RI<RN&&OFF==strlen(R[RI].body);}
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t h,const char*a,const char*b){(void)h; if(strcmp(a,"Content-Type")) snprintf(HDR,sizeof HDR,"%s: %s",a,b); return 0;}
 esp_err_t esp_http_client_open(esp_http_client_handle_t h,int l){(void)h;DECL=l;return RI<RN&&R[RI].st<0?-1:0;}
 int esp_http_client_write(esp_http_client_handle_t h,const char*b,int l){(void)h; if(l>1000) l=1000; memcpy(SENT[RI]+SN,b,l); SN+=l; return l;}   // short writes
@@ -58,8 +64,15 @@ int main(void){
   reset(); PN=0; reply(400,"{\"error\":{\"message\":\"Unknown field\"}}"); reply(400,"{}"); reply(200,"data: {\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/L16;rate=24000\",\"data\":\"AQIDBA==\"}}]}}]}\n\n");
   CHECK(altheon_gemini_speak("x","cedar","",sink,NULL)==ESP_OK && PN==4 && strstr(URL[2],":streamGenerateContent?alt=sse") && strstr(SENT[2],"\"voiceName\":\"Charon\""),"older speech method as backup; unknown voice -> Charon");
   reset(); for(int i=0;i<4;i++) reply(429,"{}"); altheon_gemini_speak("x","Kore","",sink,NULL); CHECK(strstr(SAID,"usage limit"),"limit reached: says so");
-  reset(); reply(-1,""); altheon_gemini_speak("x","Kore","",sink,NULL); CHECK(strstr(SAID,"can't reach Gemini") && RI==0,"no connection: says so at once");
+  reset(); CLOCK+=100000000; reply(-1,""); altheon_gemini_speak("x","Kore","",sink,NULL); CHECK(strstr(SAID,"can't reach Gemini") && RI==0,"no connection: says so at once");
   int longest=0; int sts[]={-1,400,401,404,429,503}; for(int i=0;i<6;i++){int n=strlen(altheon_gemini_problem(sts[i],"")); if(n>longest)longest=n;} CHECK(longest<=95,"messages fit the screen");
+  // one connection for a whole conversation
+  reset(); CLOCK+=100000000; OPENED=0; for(int i=0;i<4;i++) reply(200,"data: {\"delta\":{\"type\":\"audio\",\"data\":\"AQIDBA==\"},\"event_type\":\"step.delta\"}\n\n");
+  altheon_gemini_warm(); altheon_gemini_speak("a","Kore","",sink,NULL); altheon_gemini_speak("b","Kore","",sink,NULL);
+  CHECK(OPENED==1 && strstr(URL[0],"/models?pageSize=1"),"connected ahead of time, then the same connection is used again");
+  reset(); reply(-1,""); reply(200,"data: {\"delta\":{\"type\":\"audio\",\"data\":\"AQIDBA==\"},\"event_type\":\"step.delta\"}\n\n"); PN=0;
+  CHECK(altheon_gemini_speak("c","Kore","",sink,NULL)==ESP_OK && PN==4 && OPENED==2,"a connection Google has closed is reopened without bothering the user");
+  CLOCK+=60000000; reset(); reply(200,"{}"); altheon_gemini_warm(); CHECK(OPENED==3,"too old: a new one");
   // a whole turn with a tool
   altheon_agent_config_t ac={.system_prompt=sys,.speak=speak}; altheon_agent_init(&ac);
   altheon_tool_t tl={.name="set_volume",.description="v",.params_schema="{\"type\":\"object\",\"properties\":{\"level\":{\"type\":\"integer\"}}}",.run=tool}; altheon_agent_register_tool(&tl);

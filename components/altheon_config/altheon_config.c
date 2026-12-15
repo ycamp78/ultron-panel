@@ -14,13 +14,13 @@
 static const char *KEYS[] = { "gemini_key","relay_url","device_token","device_id",
                               "home_name","address","region","home_lang","ha_url","ha_token","setup_pass",
                               "voice_altheon","voice_buddy","voice_bob","voice_faye","voice_maya","voice_cassie",
-                              "skin_altheon","skin_buddy","skin_bob","skin_faye","skin_maya","skin_cassie","altheon_style","fx_altheon",
+                              "altheon_style","fx_altheon",
                               "el_key","el_voice","altheon_engine",
                               "el_buddy","el_bob","el_faye","el_maya","el_cassie",
-                              "vision_url","vision_token","backdrop","backdrop_cam",
+                              "vision_url","vision_token",
                               "heat_auto","heat_comfort","heat_eco","heat_away",
                               "door_mode","owner_phone","security_phone","voice_out","flirt","growth","stage","projector_voice","tz", NULL };
-#define NK 50
+#define NK 42
 static char VAL[NK][192];
 static bool HAVE[NK];
 
@@ -42,8 +42,9 @@ esp_err_t altheon_config_init(void) {
     // Panels used with OpenAI before: erase that key and its settings, and
     // forget character voices that only OpenAI had.
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        static const char *const OLD[] = { "openai_key","ai_base","ai_model","voice_engine","stt_model" };
-        for (int i = 0; i < 5; i++) nvs_erase_key(h, OLD[i]);
+        static const char *const OLD[] = { "openai_key","ai_base","ai_model","voice_engine","stt_model",
+            "skin_altheon","skin_buddy","skin_bob","skin_faye","skin_maya","skin_cassie","backdrop","backdrop_cam" };   // avatars are gone too
+        for (size_t i = 0; i < sizeof OLD / sizeof OLD[0]; i++) nvs_erase_key(h, OLD[i]);
         for (int i = 0; i < NK; i++)
             if (HAVE[i] && !strncmp(KEYS[i], "voice_", 6) && strcmp(KEYS[i], "voice_out") && !voice_ok(VAL[i])) { nvs_erase_key(h, KEYS[i]); VAL[i][0] = 0; HAVE[i] = false; }
         nvs_commit(h); nvs_close(h);
@@ -101,11 +102,6 @@ int altheon_config_apply_form(const char *body) {
             *w = 0;
             if (strlen(v) < 20) continue;
         }
-        if (!strncmp(k, "skin_", 5)) {                // living-avatar skin keys (altheon_avatar.h)
-            static const char *const SK[] = { "live","real","sentinel","companion","portrait","lumen","vector","oracle","orb","wireframe","holo", NULL };
-            bool ok = false; for (int i = 0; SK[i]; i++) if (!strcmp(SK[i], v)) ok = true;
-            if (!ok) continue;
-        }
         if (!strcmp(k, "altheon_style") && strcmp(v, "cold") && strcmp(v, "current")) continue;
         if (!strcmp(k, "altheon_engine") && strcmp(v, "designed") && strcmp(v, "gemini")) continue;
         if (!strcmp(k, "el_voice") || (!strncmp(k, "el_", 3) && strcmp(k, "el_key"))) {
@@ -119,7 +115,6 @@ int altheon_config_apply_form(const char *body) {
         if (!strcmp(k, "fx_altheon") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if ((!strcmp(k, "flirt") || !strcmp(k, "growth") || !strcmp(k, "stage")) && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strcmp(k, "projector_voice") && strcmp(v, "panel") && strcmp(v, "projector") && strcmp(v, "both")) continue;
-        if (!strcmp(k, "backdrop") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strcmp(k, "heat_auto") && strcmp(v, "on") && strcmp(v, "off")) continue;
         if (!strncmp(k, "heat_", 5) && strcmp(k, "heat_auto")) {   // temperatures: 7..30 °C
             char *e; double d = strtod(v, &e);
@@ -143,10 +138,6 @@ int altheon_config_apply_form(const char *body) {
             }
             *w = 0;
             if (!ok || digits < 6 || digits > 15) continue;
-        }
-        if (!strcmp(k, "backdrop_cam")) {
-            bool ok = strlen(v) < 24; for (const char *q = v; *q && ok; q++) ok = isalnum((unsigned char)*q) || *q == '_' || *q == '-';
-            if (!ok) continue;
         }
         if (!strncmp(k, "voice_", 6) && strcmp(k, "voice_out")) {
             if (!voice_ok(v)) continue;

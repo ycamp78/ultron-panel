@@ -45,6 +45,7 @@ esp_err_t altheon_audio_init(const altheon_audio_config_t *cfg);
 // Begin capturing one utterance (call from the wake-word handler). Non-blocking;
 // when the utterance ends it is transcribed and on_transcript() fires.
 esp_err_t altheon_audio_listen(void);
+void altheon_audio_chime(void);     // "I'm listening" beep
 
 // Speak text through TTS + the I2S speaker. Blocking; call off the audio task.
 // Wire this to the persona/agent/emergency `speak` hooks.
@@ -55,7 +56,7 @@ void altheon_audio_set_voice(const char *tts_voice);
 // Voice + speaking style ("refined British butler, warm, dry wit...") together.
 // The style steers delivery only; it never changes what is said.
 void altheon_audio_set_voice_style(const char *tts_voice, const char *style);
-// Loudness of what the speaker is playing (0..1), e.g. to move an avatar's mouth.
+// Loudness of what the speaker is playing (0..1), e.g. to move the ring.
 // Voice effect for the current character (Altheon's "chamber"); off by default.
 void altheon_audio_set_fx(bool on);
 // Speak with Altheon's custom ElevenLabs voice (NULL/"" = off). Falls back

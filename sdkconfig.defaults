@@ -41,8 +41,8 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
-# LVGL memory: the glow behind the avatar needs a 51 KB work buffer, more than
-# LVGL's own 32 KB pool. Without this LVGL stops forever on the first picture.
+# LVGL memory: LVGL's own pool is only 32 KB, and LVGL stops forever when a
+# drawing needs more (this is what blanked the screen). Use the normal heap.
 CONFIG_LV_MEM_CUSTOM=y
 CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
@@ -70,3 +70,9 @@ CONFIG_ESP_WIFI_DPP_SUPPORT=y
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+
+# Name in the middle of the ring
+CONFIG_LV_FONT_MONTSERRAT_28=y
+
+# Faster code (there is plenty of room in flash)
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

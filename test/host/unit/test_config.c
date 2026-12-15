@@ -33,14 +33,13 @@ int main(void){
   CHECK(n==1 && !strcmp(altheon_config_get("voice_bob",""),"Charon") && !altheon_config_get("voice_maya","")[0] && altheon_config_ready(),"Gemini voice saved; unknown voices and a broken key refused");
   altheon_config_apply_form("voice_bob=default");
   CHECK(!strcmp(altheon_config_get("voice_bob",""),""),"'character default' clears Bob's override");
-  CHECK(altheon_config_apply_form("skin_bob=wireframe&skin_maya=banana")==1 && !strcmp(altheon_config_get("skin_bob",""),"wireframe") && !strcmp(altheon_config_get("skin_maya",""),""),"avatar skin saved, unknown skin refused");
   CHECK(altheon_config_apply_form("altheon_style=current&fx_altheon=on&fx_altheon=loud&altheon_style=evil")==2 && !strcmp(altheon_config_get("altheon_style",""),"current") && !strcmp(altheon_config_get("fx_altheon",""),"on"),"Altheon delivery + chamber effect saved, bad values refused");
   CHECK(altheon_config_apply_form("el_key=sk_0123456789abcdefghijkl&el_voice=Ab12Cd34Ef56Gh78&altheon_engine=designed")==3,"ElevenLabs key, custom voice ID and engine saved");
   CHECK(altheon_config_apply_form("el_voice=..%2F..%2Fadmin&altheon_engine=fish&el_key=short")==0 && !strcmp(altheon_config_get("el_voice",""),"Ab12Cd34Ef56Gh78"),"bad voice ID / engine / key refused, previous kept");
   CHECK(altheon_config_apply_form("el_buddy=auto&el_bob=gemini&el_cassie=Dzlw1nIlAqiOOW6J7qo1&el_voice=auto")==4 && !strcmp(altheon_config_get("el_cassie",""),"Dzlw1nIlAqiOOW6J7qo1"),"per-character ElevenLabs voice: native, Gemini or a fixed voice");
   CHECK(altheon_config_apply_form("el_faye=..%2Fx&el_maya=hello&el_voice=gemini")==0 && !strcmp(altheon_config_get("el_voice",""),"auto"),"bad character voices refused");
-  CHECK(altheon_config_apply_form("vision_url=http%3A%2F%2F192.168.1.10%3A8099%2F&backdrop=off&backdrop_cam=cam_living")==3 && !strcmp(altheon_config_get("vision_url",""),"http://192.168.1.10:8099"),"camera service address, backdrop on/off and camera saved");
-  CHECK(altheon_config_apply_form("vision_url=ftp%3A%2F%2Fx&backdrop=maybe&backdrop_cam=..%2Fx")==0 && altheon_config_apply_form("vision_url=http%3A%2F%2Fh%2Fevil%2Fpath")==0,"bad camera settings refused");
+  CHECK(altheon_config_apply_form("vision_url=http%3A%2F%2F192.168.1.10%3A8099%2F&backdrop=off&skin_bob=orb")==1 && !strcmp(altheon_config_get("vision_url",""),"http://192.168.1.10:8099"),"camera service address saved; retired avatar settings ignored");
+  CHECK(altheon_config_apply_form("vision_url=ftp%3A%2F%2Fx")==0 && altheon_config_apply_form("vision_url=http%3A%2F%2Fh%2Fevil%2Fpath")==0,"bad camera settings refused");
   CHECK(altheon_config_apply_form("door_mode=guard&owner_phone=%2B39+333-123+4567&security_phone=%2B39+02+1234567")==3 && !strcmp(altheon_config_get("owner_phone",""),"+393331234567"),"front door mode, owner and security numbers saved");
   CHECK(altheon_config_apply_form("voice_out=everywhere")==1 && altheon_config_apply_form("voice_out=moon")==0 && !strcmp(altheon_config_get("voice_out",""),"everywhere"),"voice output setting");
   CHECK(altheon_config_apply_form("door_mode=shoot&owner_phone=112&security_phone=911&owner_phone=abc123456")==0 && !strcmp(altheon_config_get("door_mode",""),"guard"),"emergency numbers / bad values refused as contacts");

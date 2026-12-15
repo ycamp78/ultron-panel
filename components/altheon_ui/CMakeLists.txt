@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "altheon_ui.c" "altheon_ui_wifi.c"
+    SRCS "altheon_ui.c" "altheon_ui_wifi.c" "altheon_ring.c"
     INCLUDE_DIRS "include"
-    REQUIRES altheon_home altheon_avatar altheon_emergency altheon_bsp lvgl__lvgl
+    REQUIRES altheon_home altheon_emergency altheon_bsp lvgl__lvgl
 )

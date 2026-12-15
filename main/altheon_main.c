@@ -31,8 +31,7 @@
 #include "altheon_voices.h"
 #include "altheon_flight.h"
 #include "altheon_home.h"
-#define ALTHEON_AVATAR_NO_LVGL
-#include "altheon_avatar.h"
+#include "altheon_emotion.h"
 #include "altheon_persona.h"
 #include "altheon_netguard.h"
 #include "altheon_router_backends.h"
@@ -90,7 +89,6 @@ static void my_tts_speak(const char *text, void *ctx) {
         if (emo && last_face && t - last_face < 12000 && emo != ALTHEON_EMO_WORRY) emo = ALTHEON_EMO_NONE;
         if (emo) last_face = t;
     }
-    if (emo) altheon_avatar_react(emo);                           // the living face shows it
     if (!text || !*text) return;
     ESP_LOGI(TAG, "[TTS] %s", text);
     voice_mirror(text);
@@ -140,7 +138,7 @@ static void on_transcript(const char *text, void *ctx){
 // What the panel is doing, and what went wrong, always visible on screen.
 static void on_ai_problem(const char *msg, void *ctx){ (void)ctx; ESP_LOGW(TAG, "%s", msg); altheon_ui_show_message(msg); altheon_ui_set_status(ALTHEON_UI_IDLE); }
 static void on_heard(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_THINKING); }
-static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap my face, wait for \"Listening\", then speak."); }
+static void on_nothing(void *ctx){ (void)ctx; altheon_ui_show_message("I didn't hear anything. Tap the ring, wait for \"Listening\", then speak."); }
 static void on_turn_done(void *ctx){ (void)ctx; altheon_ui_set_status(ALTHEON_UI_IDLE); }
 // Connectivity status -> on-screen line (works on home Wi-Fi, hotspot, hotel).
 static void clock_start(void);
@@ -228,27 +226,27 @@ static void on_bt_state(altheon_bt_state_t s, const altheon_bt_device_t *d, void
 static void on_bt_found(const altheon_bt_device_t *d, void *ctx){
     (void)ctx; ESP_LOGI(TAG, "[BT] found %s (%s)", d->name, d->addr);
 }
-// Tap the orb on the screen: greet in the current character, then listen.
+// Tap the ring on the screen: a beep, then listen.
 // (The "Altheon"/"Buddy" voice wake word needs the optional esp-sr models.)
 static void talk_task(void *arg){
     (void)arg;
     if (!altheon_config_ready()) {
-        on_ai_problem("Add your Gemini key: hold my face for 2 seconds.", NULL); vTaskDelete(NULL); return;
+        on_ai_problem("Add your Gemini key: hold the ring for 2 seconds.", NULL); vTaskDelete(NULL); return;
     }
     if (!altheon_net_is_online()) {
         on_ai_problem("No internet. Tap Wi-Fi below to connect.", NULL); vTaskDelete(NULL); return;
     }
-    altheon_ui_set_status(ALTHEON_UI_SPEAKING);
-    altheon_persona_on_wake(altheon_persona_active());     // greeting = network TTS, so not in the LVGL task
+    altheon_audio_chime();                               // a beep instead of a spoken greeting: no waiting
+    if (altheon_audio_listen() != ESP_OK) { ESP_LOGW(TAG, "already listening"); vTaskDelete(NULL); return; }
     altheon_ui_set_status(ALTHEON_UI_LISTENING);
-    if (altheon_audio_listen() != ESP_OK) ESP_LOGW(TAG, "already listening");
+    altheon_gemini_warm();                               // connect while the user is still speaking
     vTaskDelete(NULL);
 }
 static void on_tap_to_talk(void *ctx){
     (void)ctx;                                           // runs in the LVGL task: hand off at once
     xTaskCreate(talk_task, "tap_talk", 12288, NULL, 5, NULL);
 }
-// Reopen the setup page later (long-press the orb, or "Altheon, open setup").
+// Reopen the setup page later (long-press the ring, or "Altheon, open setup").
 static void open_setup(void *ctx){
     (void)ctx;
     altheon_net_start_provisioning();
@@ -298,53 +296,12 @@ static int tool_set_volume(const char *args,char *out,size_t n,void *u){
     snprintf(out,n,"{\"ok\":%s,\"volume\":%d}", e==ESP_OK?"true":"false", s_volume);
     cJSON_Delete(a); return 0;
 }
-// ---- Living avatars: which skin each character wears ------------------------
 static const char *const PID[ALTHEON_PERSONA_MAX] = { "altheon","buddy","bob","faye","maya","cassie" };
 static bool ci_has(const char *h, const char *n);
-static void show_avatar_for(altheon_persona_id_t p){
-    if (p >= ALTHEON_PERSONA_MAX) return;
-    char key[24]; snprintf(key, sizeof key, "skin_%s", PID[p]);
-    const char *sk = altheon_config_get(key, "");
-    altheon_ui_set_avatar(sk[0] ? sk : "live", PID[p]);   // real video; else photo; else drawn face
-}
-static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_mouth_level(lv); }
-// "Bob, wear the wireframe skin" / "give Cassie the holo grid" / "back to your own face"
+static void on_speaker_level(float lv, void *ctx){ (void)ctx; altheon_ui_set_level(lv); }
 // "Where is flight AZ610?" — live position from open ADS-B data (adsb.lol).
-// Home backdrop: as soon as the camera (vision) service answers, show a blurred,
-// people-free picture of the home behind the avatar; refresh every 30 minutes
-// so it follows daylight. Setting "backdrop" = off turns it off.
 static altheon_server_detector_cfg_t s_vision;   // defined with its defaults further down
 static char s_door_base[160];                   // home hub address (vision service); defined again below
-static volatile bool s_backdrop_now;
-static void backdrop_task(void *arg) {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(15000));                     // let Wi-Fi come up
-    bool shown = false;
-    for (;;) {
-        bool on = strcmp(altheon_config_get("backdrop", "on"), "off") != 0;
-        char base[160];
-        if (!on) { if (shown) { altheon_ui_set_backdrop(NULL, 0); shown = false; } }
-        else if (!altheon_vision_base_url(s_vision.events_url, base, sizeof base)) {
-            size_t n = 0;
-            uint8_t *j = altheon_vision_fetch_backdrop(base, s_vision.token, altheon_config_get("backdrop_cam", ""), &n);
-            if (j) { altheon_ui_set_backdrop(j, n); shown = true; ESP_LOGI(TAG, "home backdrop updated (%u bytes)", (unsigned)n); }
-        }
-        for (int i = 0; i < (shown ? 1800 : 120) && !s_backdrop_now; i++) vTaskDelay(pdMS_TO_TICKS(1000));
-        s_backdrop_now = false;
-    }
-}
-// "Use my living room behind you" / "plain background"
-static int tool_set_backdrop(const char *args,char *out,size_t n,void *u){
-    (void)u; cJSON *a=cJSON_Parse(args);
-    const cJSON *on=cJSON_GetObjectItem(a,"on");
-    const char *cam=cJSON_GetStringValue(cJSON_GetObjectItem(a,"camera"));
-    if (cJSON_IsBool(on)) altheon_config_set("backdrop", cJSON_IsTrue(on)?"on":"off");
-    if (cam) { bool ok=strlen(cam)<24; for(const char *q=cam;*q&&ok;q++) ok=isalnum((unsigned char)*q)||*q=='_'||*q=='-';
-               if (ok) altheon_config_set("backdrop_cam", cam); }
-    s_backdrop_now = true;
-    snprintf(out,n,"{\"ok\":true,\"backdrop\":\"%s\",\"camera\":\"%s\"}",altheon_config_get("backdrop","on"),altheon_config_get("backdrop_cam","any"));
-    cJSON_Delete(a); return 0;
-}
 // Home page devices: heaters + every connected wireless device, from Home
 // Assistant (refresh every 30 s; new devices appear by themselves) plus the
 // panel's own Bluetooth connection.
@@ -601,7 +558,6 @@ static volatile int s_duet_host = -1, s_duet_guest = -1;     // two characters o
 static void duet_end(void) {
     if (s_duet_host < 0) return;
     s_duet_host = s_duet_guest = -1;
-    altheon_avatar_duet(NULL);
     cJSON *e = cJSON_CreateObject(); cJSON_AddStringToObject(e, "type", "duet_end"); stage_push(e);
 }
 static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, const char *ask, char *said, size_t n) {
@@ -614,10 +570,8 @@ static int guest_line(altheon_persona_id_t guest, altheon_persona_id_t host, con
     if (altheon_agent_complete(sys, ctx, said, n) != ESP_OK) return -1;
     if (s_duet_host < 0 || (s_duet_host != (int)host && s_duet_guest != (int)host)) { s_duet_host = host; s_duet_guest = guest; }
     altheon_persona_switch_quiet(guest);          // its voice and its face on the panel
-    altheon_avatar_duet(PID[host]);               // ...turned toward the host's bubble
     my_tts_speak(said, NULL);
     altheon_persona_switch_quiet(host);
-    altheon_avatar_duet(PID[guest]);              // the host now turns to the guest to react
     return 0;
 }
 static int tool_ask_character(const char *args,char *out,size_t n,void *u){
@@ -1116,28 +1070,6 @@ static int tool_track_flight(const char *args,char *out,size_t n,void *u){
     else altheon_flight_track(f,out,n);
     cJSON_Delete(a); return 0;
 }
-static int tool_set_skin(const char *args,char *out,size_t n,void *u){
-    (void)u; cJSON *a=cJSON_Parse(args);
-    const char *want=cJSON_GetStringValue(cJSON_GetObjectItem(a,"skin"));
-    const char *who =cJSON_GetStringValue(cJSON_GetObjectItem(a,"character"));
-    altheon_persona_id_t p=altheon_persona_active();
-    if (who) for (int i=0;i<ALTHEON_PERSONA_MAX;i++) if (!strcasecmp(who,PID[i])) p=(altheon_persona_id_t)i;
-    const char *sk = (want && (!strcasecmp(want,"default")||!strcasecmp(want,"own")||ci_has(want,"video")||ci_has(want,"live"))) ? "live"
-                   : (want && ci_has(want,"photo")) ? "real"
-                   : (want && (ci_has(want,"drawn")||ci_has(want,"cartoon")||ci_has(want,"illustrat"))) ? altheon_avatar_default_skin(PID[p])
-                   : altheon_avatar_skin_lookup(want);
-    if (!sk) {
-        int k=snprintf(out,n,"{\"ok\":false,\"skins\":[");
-        for (int i=0;ALTHEON_SKINS[i].key && k<(int)n-24;i++) k+=snprintf(out+k,n-k,"%s\"%s\"",i?",":"",ALTHEON_SKINS[i].name);
-        snprintf(out+k,n-k,"]}");
-    } else {
-        char key[24]; snprintf(key,sizeof key,"skin_%s",PID[p]);
-        altheon_config_set(key, sk);
-        if (p==altheon_persona_active()) show_avatar_for(p);
-        snprintf(out,n,"{\"ok\":true,\"character\":\"%s\",\"skin\":\"%s\"}",PID[p],sk);
-    }
-    cJSON_Delete(a); return 0;
-}
 // The owner's own cloned voice in ElevenLabs ("Altheon"). A voice ID is not a
 // secret; the ElevenLabs key is still entered only on the setup page (NVS).
 // Another ID typed on the setup page overrides this.
@@ -1275,7 +1207,6 @@ static void ui_apply_style(const altheon_persona_style_t *s,void *ctx){
     (void)ctx; altheon_ui_set_skin(s->skin_key); altheon_ui_set_persona_name(s->display_name);
     s_style = s;
     apply_voice(s);                              // setup-page / voice-command choices win
-    show_avatar_for(altheon_persona_active());    // the character's living avatar
 }
 static void ui_agent_state(const char *state,void *ctx){
     (void)ctx;
@@ -1768,7 +1699,7 @@ void app_main(void) {
     // Board bring-up: display + touch + LVGL + audio codecs (Waveshare BSP).
     altheon_bsp_init();
 
-    // UI (draws on the LVGL screen the BSP set up). Tap the orb to talk.
+    // UI (draws on the LVGL screen the BSP set up). Tap the ring to talk.
     altheon_ui_init();
     altheon_ui_set_talk_cb(on_tap_to_talk, NULL);
     altheon_ui_set_setup_cb(open_setup, NULL);
@@ -1785,11 +1716,11 @@ void app_main(void) {
     // Audio: mic -> STT -> agent, and TTS -> speaker. (Codec bring-up is BSP.)
     altheon_audio_config_t au = {
         // audio pins/codecs come from the Waveshare BSP (altheon_bsp)
-        .vad_silence_ms=800,.vad_max_ms=10000,.vad_threshold=0.02f,
+        .vad_silence_ms=600,.vad_max_ms=10000,.vad_threshold=0.02f,
         .on_transcript=on_transcript, .on_language=on_stt_language,
         .on_heard=on_heard, .on_nothing=on_nothing, .on_done=on_turn_done };
     altheon_audio_init(&au);
-    altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the avatar's mouth
+    altheon_audio_set_level_cb(on_speaker_level, NULL);   // speaker loudness moves the ring
 
     // Connectivity: portable — joins any Wi-Fi, survives hotel portals, and
     // stays reachable from anywhere via an outbound relay link.
@@ -1873,6 +1804,7 @@ void app_main(void) {
                    .on_language_change=on_lang_change },
     };
     altheon_persona_init(&per);
+    altheon_persona_switch_quiet(ALTHEON_PERSONA_ALTHEON);      // name, colour and voice from the start
     altheon_persona_set_flirt(strcmp(altheon_config_get("flirt", "on"), "off") != 0);   // setup page
     altheon_persona_set_growth_enabled(strcmp(altheon_config_get("growth", "on"), "off") != 0);
 
@@ -1908,7 +1840,6 @@ void app_main(void) {
                      altheon_persona_set_default_role(ALTHEON_ROLE_GUEST); }
         const char *vt = altheon_config_get("vision_token", ""); if (vt[0]) s_vision.token = vt;
     }
-    xTaskCreate(backdrop_task, "backdrop", 6144, NULL, 3, NULL);   // home picture behind the avatar
     altheon_detector_t vdet = altheon_detector_server(&s_vision);
     altheon_face_enroller_t venr = altheon_enroller_server(&s_vision);
     altheon_vision_set_detector(&vdet);
@@ -2076,16 +2007,6 @@ void app_main(void) {
         .params_schema="{\"type\":\"object\",\"properties\":{\"level\":{\"type\":\"integer\"},\"step\":{\"type\":\"integer\"}}}",
         .run=tool_set_volume };
     altheon_agent_register_tool(&t_vol);
-    static altheon_tool_t t_skin={ .name="set_skin",
-        .description="Change how a character looks on screen (its living avatar). Skins: Living video (real video of the character, the default), Real face (a still photo), Sentinel, Companion, Portrait, Lumen, Vector, Oracle (drawn faces; 'drawn' = the character's own drawn one), Orb, Wireframe, Holo grid. 'default' = the living video.",
-        .params_schema="{\"type\":\"object\",\"properties\":{\"skin\":{\"type\":\"string\"},\"character\":{\"type\":\"string\",\"enum\":[\"altheon\",\"buddy\",\"bob\",\"faye\",\"maya\",\"cassie\"]}},\"required\":[\"skin\"]}",
-        .run=tool_set_skin };
-    altheon_agent_register_tool(&t_skin);
-    static altheon_tool_t t_bd={ .name="set_backdrop",
-        .description="The home backdrop: a blurred picture of the user's own home, from one of their cameras, shown behind the avatar so the character feels at home. on: true/false. camera: which camera id to take it from (e.g. cam_living). It refreshes every 30 minutes and is only taken when nobody is in view; it never leaves the home network.",
-        .params_schema="{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"},\"camera\":{\"type\":\"string\"}}}",
-        .run=tool_set_backdrop };
-    altheon_agent_register_tool(&t_bd);
     static altheon_tool_t t_heat={ .name="control_heater",
         .description="Control the home heating (thermostats via Home Assistant). By default heating follows people: comfort temperature when the cameras see someone in the room, eco when it is empty, away when nobody is home; a temperature set here is kept for 2 hours. room: words naming the room (e.g. 'living room', 'salotto'); omit for the main one. action: on/off, or auto_on/auto_off to switch following people. temperature: target in °C (5-30).",
         .params_schema="{\"type\":\"object\",\"properties\":{\"room\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"on\",\"off\",\"auto_on\",\"auto_off\"]},\"temperature\":{\"type\":\"number\"}}}",

@@ -11,13 +11,22 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
 
 #define TAG  "altheon_gemini"
 #define BASE "https://generativelanguage.googleapis.com/v1beta"
 
 static struct { const char *key; void (*problem)(const char *, void *); void *ctx; } G;
+// One connection kept open between requests: opening a secure connection takes
+// this chip a second or more, and a spoken answer needs three requests.
+static struct { esp_http_client_handle_t h; SemaphoreHandle_t mx; int64_t used; } K;
+#define KEEP_US 50000000LL
 
-void altheon_gemini_init(const char *key, void (*p)(const char *, void *), void *ctx) { G.key = key; G.problem = p; G.ctx = ctx; }
+void altheon_gemini_init(const char *key, void (*p)(const char *, void *), void *ctx) {
+    G.key = key; G.problem = p; G.ctx = ctx;
+    if (!K.mx) K.mx = xSemaphoreCreateMutex();
+}
 
 const char *const ALTHEON_GEMINI_VOICES[] = {
     "Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe","Autonoe","Enceladus","Iapetus",
@@ -32,7 +41,7 @@ const char *altheon_gemini_voice_find(const char *n) {
 const char *altheon_gemini_problem(int st, const char *body) {
     if (!body) body = "";
     if (st == 401 || st == 403 || strstr(body, "API key") || strstr(body, "API_KEY"))
-        return "Gemini did not accept the key. Hold my face for 2 seconds to enter it again.";
+        return "Gemini did not accept the key. Hold the ring for 2 seconds to enter it again.";
     if (strstr(body, "location is not supported")) return "Gemini is not available in this country.";
     if (st == 429) return "Gemini's usage limit is reached. Wait a little, or check your plan at Google AI Studio.";
     if (st == 404) return "This Gemini model is no longer available. The panel needs an update.";
@@ -98,38 +107,60 @@ static bool put_audio(esp_http_client_handle_t h, const audio_t *a) {
 }
 // POST pre [+ base64 audio + post]. A 200 reply goes to on_data in pieces, any
 // other reply into err. Returns the HTTP status, or -1 (no connection).
+static esp_http_client_handle_t client_new(const char *url) {
+    esp_http_client_config_t c = { .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 30000, .keep_alive_enable = true,
+                                   .crt_bundle_attach = esp_crt_bundle_attach, .buffer_size = 4096, .buffer_size_tx = 2048 };
+    return esp_http_client_init(&c);
+}
 static int post(const char *url, const char *pre, const audio_t *a, const char *tail,
                 bool (*on_data)(const char *, size_t, void *), void *ctx, char *err, size_t elen) {
     err[0] = 0;
-    esp_http_client_config_t c = { .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 30000,
-                                   .crt_bundle_attach = esp_crt_bundle_attach, .buffer_size = 4096, .buffer_size_tx = 2048 };
-    esp_http_client_handle_t h = esp_http_client_init(&c);
     char *auth = malloc(strlen(G.key) + 8), *chunk = malloc(2048);
+    if (!auth || !chunk) { free(auth); free(chunk); return -1; }
+    sprintf(auth, "Bearer %s", G.key);
+    bool kept = K.mx && xSemaphoreTake(K.mx, pdMS_TO_TICKS(4000)) == pdTRUE;       // busy (another answer playing): use a second one
+    esp_http_client_handle_t h = kept ? K.h : NULL;
+    if (h && esp_timer_get_time() - K.used > KEEP_US) { esp_http_client_cleanup(h); h = NULL; }
+    bool reused = h != NULL, whole = false;
+    size_t total = strlen(pre) + (a ? (a->hlen + a->plen + 2) / 3 * 4 + strlen(tail) : 0);
     int st = -1;
-    if (h && auth && chunk) {
-        sprintf(auth, "Bearer %s", G.key);
-        if (strstr(url, "/openai/")) esp_http_client_set_header(h, "Authorization", auth);
-        else                         esp_http_client_set_header(h, "x-goog-api-key", G.key);
+    for (int go = 0; go < 2; go++) {
+        if (!h) h = client_new(url);
+        if (!h) break;
+        esp_http_client_set_url(h, url);
+        esp_http_client_set_method(h, *pre ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+        bool compat = strstr(url, "/openai/") != NULL;                               // one kind of key header, never both
+        esp_http_client_delete_header(h, compat ? "x-goog-api-key" : "Authorization");
+        esp_http_client_set_header(h, compat ? "Authorization" : "x-goog-api-key", compat ? auth : G.key);
         esp_http_client_set_header(h, "Content-Type", "application/json");
-        size_t total = strlen(pre) + (a ? (a->hlen + a->plen + 2) / 3 * 4 + strlen(tail) : 0);
         if (esp_http_client_open(h, (int)total) == ESP_OK && put(h, pre, strlen(pre)) &&
             (!a || (put_audio(h, a) && put(h, tail, strlen(tail)))) && esp_http_client_fetch_headers(h) >= 0) {
             st = esp_http_client_get_status_code(h);
-            int r; size_t e = 0;
-            while ((r = esp_http_client_read(h, chunk, 2048)) > 0) {
-                if (st == 200) { if (!on_data(chunk, (size_t)r, ctx)) break; }
-                else { size_t m = e + r < elen - 1 ? (size_t)r : elen - 1 - e; memcpy(err + e, chunk, m); e += m; err[e] = 0; }
+            int n; size_t e = 0; bool stop = false;
+            while (!stop && (n = esp_http_client_read(h, chunk, 2048)) > 0) {
+                if (st == 200) stop = !on_data(chunk, (size_t)n, ctx);
+                else { size_t m = e + n < elen - 1 ? (size_t)n : elen - 1 - e; memcpy(err + e, chunk, m); e += m; err[e] = 0; }
             }
+            whole = !stop && esp_http_client_is_complete_data_received(h);
         }
+        if (st > 0 || !reused) break;
+        esp_http_client_cleanup(h); h = NULL; reused = false;                         // Google had closed it: once more, fresh
     }
-    if (h) { esp_http_client_close(h); esp_http_client_cleanup(h); }
+    bool keep = kept && h && whole;
+    if (h && !keep) esp_http_client_cleanup(h);
+    if (kept) { K.h = keep ? h : NULL; K.used = esp_timer_get_time(); xSemaphoreGive(K.mx); }
     free(auth); free(chunk);
     if (st != 200) ESP_LOGW(TAG, "HTTP %d %.300s", st, err);
     return st;
 }
+static bool ignore(const char *d, size_t n, void *ctx) { (void)d; (void)n; (void)ctx; return true; }
+void altheon_gemini_warm(void) {
+    if (!G.key || !G.key[0] || (K.h && esp_timer_get_time() - K.used < KEEP_US / 2)) return;
+    char err[128]; post(BASE "/models?pageSize=1", "", NULL, NULL, ignore, NULL, err, sizeof err);
+}
 static bool have_key(bool loud) {
     if (G.key && G.key[0]) return true;
-    if (loud && G.problem) G.problem("Add your Gemini key: hold my face for 2 seconds.", G.ctx);
+    if (loud && G.problem) G.problem("Add your Gemini key: hold the ring for 2 seconds.", G.ctx);
     return false;
 }
 static bool collect(const char *d, size_t n, void *ctx) { return buf_add(ctx, d, n); }
@@ -202,7 +233,7 @@ esp_err_t altheon_gemini_hear(const uint8_t *pcm, size_t len, int rate, const ch
         if (ok) return ESP_OK;
         if (st != 200 && !try_other_model(st)) break;
     }
-    if (st == 200) { if (G.problem) G.problem("I didn't catch that. Tap my face and try again.", G.ctx); }
+    if (st == 200) { if (G.problem) G.problem("I didn't catch that. Tap the ring and try again.", G.ctx); }
     else complain("hear", st, err);
     return ESP_FAIL;
 }

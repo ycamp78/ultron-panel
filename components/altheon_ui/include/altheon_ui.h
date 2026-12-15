@@ -28,10 +28,10 @@ typedef enum {
 // Build the UI on the current LVGL display. Call after lv_init + driver setup.
 esp_err_t altheon_ui_init(void);
 
-// Tap-to-talk: called (from the LVGL task) when someone taps the orb.
+// Tap-to-talk: called (from the LVGL task) when someone taps the ring.
 // Works without a wake-word model; keep the callback short (start listening).
 void altheon_ui_set_talk_cb(void (*cb)(void *ctx), void *ctx);
-// Long-press the orb (about 2 s): reopen the "Altheon-Setup" page.
+// Long-press the ring (about 2 s): reopen the "Altheon-Setup" page.
 void altheon_ui_set_setup_cb(void (*cb)(void *ctx), void *ctx);
 
 // Apply any queued updates. Call from the LVGL task loop (e.g. each frame).
@@ -41,19 +41,14 @@ void altheon_ui_tick(void);
 void altheon_ui_set_status(altheon_ui_status_t s);
 void altheon_ui_set_skin(const char *skin_key);     // persona skin / color theme
 void altheon_ui_set_persona_name(const char *name);
-// Living avatar: show `skin` (see ALTHEON_SKINS) for `character` ("bob"...).
-void altheon_ui_set_avatar(const char *skin, const char *character);
-// Home backdrop: a 480x480 JPEG of your home (blurred, people-free) behind the
-// avatar. Takes ownership of jpg (malloc'd); NULL = plain background.
-void altheon_ui_set_backdrop(uint8_t *jpg, size_t len);
 // Home page devices strip: heaters (tap = on/off, -/+ = temperature) and every
 // wireless device that is connected. Replaces the whole list; any task.
 #include "altheon_home.h"
 void altheon_ui_set_devices(const altheon_home_item_t *items, int count);
 // Tap on a device tile: action "toggle", or "set" with the new temperature.
 void altheon_ui_set_device_cb(void (*cb)(const char *entity, const char *action, float value, void *ctx), void *ctx);
-// Speaker loudness 0..1 while talking: moves the avatar's mouth.
-void altheon_ui_set_mouth_level(float level);
+// Speaker loudness 0..1 while talking: moves the bars of the ring.
+void altheon_ui_set_level(float level);
 // Show the active language; rtl=true for Arabic (mirrored layout).
 void altheon_ui_set_language(const char *lang_name, bool rtl);
 void altheon_ui_show_message(const char *text);     // conversation line

@@ -16,16 +16,19 @@
 extern "C" {
 #endif
 
-#define ALTHEON_GEMINI_CHAT       "gemini-3.8-flash"
-#define ALTHEON_GEMINI_CHAT_2     "gemini-3.5-flash-lite"
+// The light models come first: they answer soonest.
+#define ALTHEON_GEMINI_CHAT       "gemini-3.5-flash-lite"
+#define ALTHEON_GEMINI_CHAT_2     "gemini-3.8-flash"
 #define ALTHEON_GEMINI_HEAR       "gemini-3.5-flash-lite"
 #define ALTHEON_GEMINI_HEAR_2     "gemini-3.8-flash"
 #define ALTHEON_GEMINI_SPARE      "gemini-3.6-flash"          // third choice for both
-#define ALTHEON_GEMINI_SPEAK      "gemini-3.8-flash-tts"
-#define ALTHEON_GEMINI_SPEAK_2    "gemini-3.8-flash-lite-tts"
+#define ALTHEON_GEMINI_SPEAK      "gemini-3.8-flash-lite-tts"
+#define ALTHEON_GEMINI_SPEAK_2    "gemini-3.8-flash-tts"
 
 // key must outlive the program. on_problem gets one short sentence for the screen.
 void  altheon_gemini_init(const char *key, void (*on_problem)(const char *msg, void *ctx), void *ctx);
+// Open the connection ahead of time (while the user is still speaking).
+void  altheon_gemini_warm(void);
 // root: {"messages":[...],"tools":[...]}; the model is filled in. Returns the
 // malloc'd reply JSON, or NULL. loud: tell the user when it fails.
 char *altheon_gemini_chat(cJSON *root, bool loud);

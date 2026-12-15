@@ -26,3 +26,5 @@ int64_t esp_http_client_get_content_length(esp_http_client_handle_t);
 esp_err_t esp_http_client_get_url(esp_http_client_handle_t,char*,const int);
 esp_err_t esp_http_client_get_header(esp_http_client_handle_t,const char*,char**);
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t);
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t,const char*);
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t);
