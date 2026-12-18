@@ -171,6 +171,7 @@ func main() {
 	m.HandleFunc("/api/fire", guard(hFire))
 	m.HandleFunc("/api/projector", guard(hProj))
 	m.HandleFunc("/api/tv", guard(hTV))
+	m.HandleFunc("/api/bt", guard(hBT))
 	m.HandleFunc("/api/local/status", guard(hLocalStatus))
 	m.HandleFunc("/api/local/pull", guard(hLocalPull))
 	m.HandleFunc("/api/cals", guard(hCals))
