@@ -58,7 +58,8 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
  <label for="loc">Where I am, for the weather</label><select id="loc"><option value="">Automatic (my city if set, else internet location)</option><option value="ip">Internet location (about the town)</option><option value="gps">GPS of this computer</option><option value="city">My city above</option></select>
  <small>Internet location asks a free lookup site which town your connection is in. GPS needs Windows Location turned on and your OK when Edge asks.</small>
- <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button><button data-l="live">Living</button></div>
+ <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button><button data-l="live">Living</button><button data-l="photo">Photo</button></div>
+ <div id="phBox"><small>Photo avatar: choose a picture for each agent. Use a photo of yourself, or of someone who has agreed, or a made-up person you made yourself. Never use a real person without their permission. Altheon moves it slightly and opens the jaw while it speaks; it does not make a real video of the person.</small><div class="row"><select id="phAgent" aria-label="Agent"></select><button id="phPick">Choose photo</button><button id="phDel">Remove</button><input type="file" id="phFile" accept="image/jpeg,image/png" hidden></div><label>Where the mouth is: <input type="range" id="phJaw" min="45" max="90" aria-label="Mouth line"></label><small id="phMsg" role="status"></small></div>
  <h3>Behaviour</h3>
  <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
  <label class="ck"><input type="checkbox" id="popups"><span>Open a small window for each task<small>The forecast for the weather, the results for a search, the live picture of a camera.</small></span></label>
@@ -193,7 +194,7 @@ function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-l
  const dpr=Math.min(2,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;if(cv.width!=Math.round(W*dpr)||cv.height!=Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
  lv=level(lv,dt);const shut=pose(t,dt),L=LOOK[agent],k=Math.min(W/430,H/262);
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.setTransform(dpr*k,0,0,dpr*k,dpr*W/2,dpr*(H/2-126*k));
- const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look=="live")return living(t,dt,dpr,W,H,shut);if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
+ const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look=="photo"&&photoOK(agent))return photo(t,dt,dpr,W,H,shut);if(S.look=="live"||S.look=="photo")return living(t,dt,dpr,W,H,shut);if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
  if(feel=="flirt"){g.fillStyle="#8a3350";for(const s of[-1,1]){g.beginPath();g.ellipse(s*(L.gap+36),182,22,8,0,0,7);g.fill()}}
  for(const s of[-1,1]){const away=s*P.lx,sh=Math.max(shut,s>0?wink:0),op=1-sh;let hw=L.w*P.wide*(away>0?1-.3*away:1-.06*-away)*(1+.1*sh),hh=L.h*P.tall*(away>0?1-.1*away:1)*(1-.35*P.hap);hh=hh*op+4*sh;
   const cx=s*L.gap*(1-.1*Math.abs(P.lx))+P.lx*62,cy=104+P.ly*26+s*P.tilt*10,r=L.r+(1-L.r)*clamp(P.hap,0,1),lid=(s>0?P.lid2:P.lid)*op,sl=-s*P.sl*op;
@@ -275,6 +276,25 @@ function mouth(V,mx,cy){const hw=17*P.mw*(1-.45*P.oo),open=P.op*15+P.oo*10,yc=cy
   g.save();g.clip(o);g.fillStyle="#f7f2ee";g.fillRect(xl,ym-6-open*.1,hw*2,Math.min(open*.55+1.5,6.5));g.fillStyle="#c45a63";g.beginPath();g.ellipse(mx,ym+open*.95+3,hw*.55,Math.max(1,open*.42),0,0,7);g.fill();g.restore();
   g.strokeStyle=lipC;g.lineWidth=V.she?4.2:2.6;g.stroke(o)}
 }
+// ---- photo avatars: the picture the user chose, moved a little, with the jaw opening while it speaks
+const PH={};let phV=0;
+function loadPhotos(){for(const n of S.photos||[]){if(PH[n]&&PH[n].v==phV)continue;const im=new Image();im.v=phV;im.src="/api/photo?agent="+encodeURIComponent(n)+"&t="+TOKEN+"&v="+phV;PH[n]=im}for(const n in PH)if(!(S.photos||[]).includes(n))delete PH[n]}
+const photoOK=n=>{const i=PH[n];return !!(i&&i.complete&&i.naturalWidth>0)};
+function photo(t,dt,dpr,W,H,shut){const im=PH[agent],L=LOOK[agent],T=t/1000,talk=mode=="speaking"||lv>.04,v=clamp(lv,0,1);
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);const sc=Math.min(W/300,H/310)*dpr;g.setTransform(sc,0,0,sc,W*dpr/2,H*dpr*.42);
+ const gl=g.createRadialGradient(0,0,90,0,0,150);gl.addColorStop(0,L.c+(talk?"55":"28"));gl.addColorStop(1,L.c+"00");g.fillStyle=gl;g.fillRect(-160,-160,320,320);
+ const rx=100,ry=125,iw=im.naturalWidth,ih=im.naturalHeight,s=Math.max(rx*2/iw,ry*2/ih)*(1.02+.008*Math.sin(T*1.3)+(feel=="happy"?.02:0)),w=iw*s,hh=ih*s;
+ g.save();g.rotate(.012*Math.sin(T*.7)+(talk?.016*Math.sin(T*3.1)*(.3+v):0));g.translate(0,-2*Math.sin(T*1.3)+(talk?2.2*Math.sin(T*5.3)*v:0));
+ g.beginPath();g.ellipse(0,0,rx,ry,0,0,7);g.clip();const x0=-w/2,y0=-hh/2;g.drawImage(im,x0,y0,w,hh);
+ const jy=clamp((S.photoJaw||68)/100,.45,.9),sy=Math.floor(ih*jy),jawY=y0+sy*s,d=talk?Math.min(11,v*16+1.5*Math.abs(Math.sin(T*9))*v):0;
+ if(d>.4){g.drawImage(im,0,sy-1,iw,1,x0,jawY-1,w,d+2);g.drawImage(im,0,sy,iw,ih-sy,x0,jawY+d,w,(ih-sy)*s);g.fillStyle="rgba(45,10,18,"+Math.min(.75,d/9)+")";g.beginPath();g.ellipse(0,jawY+d*.45,22+d*.6,d*.5,0,0,7);g.fill()}
+ g.restore();g.lineWidth=2.5+v*7;g.strokeStyle=L.c;g.globalAlpha=talk?.9:.55;g.beginPath();g.ellipse(0,0,rx+4,ry+4,0,0,7);g.stroke();g.globalAlpha=1}
+function drawPhoto(){const a=$("phAgent"),keep=a.value;a.replaceChildren(...S.agents.concat(S.xzLinked?["xiaozhi"]:[]).map(n=>{const o=document.createElement("option");o.value=n;o.textContent=(n=="xiaozhi"?S.xzName:n)+((S.photos||[]).includes(n)?" (has photo)":"");return o}));if(keep)a.value=keep;$("phJaw").value=S.photoJaw||68;$("phBox").hidden=S.look!="photo"}
+$("phPick").onclick=()=>$("phFile").click();
+$("phFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const m=$("phMsg");m.textContent="Saving…";try{const b=await createImageBitmap(f),k=Math.min(1,720/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=Math.max(64,Math.round(b.width*k));c.height=Math.max(64,Math.round(b.height*k));c.getContext("2d").drawImage(b,0,0,c.width,c.height);
+ const blob=await new Promise(z=>c.toBlob(z,"image/jpeg",.9)),r=await fetch("/api/photo?agent="+encodeURIComponent($("phAgent").value),{method:"POST",headers:{"X-Altheon":TOKEN},body:blob});if(!r.ok)throw Error((await r.text()).trim());phV++;await load();drawPhoto();m.textContent="Saved. Press Photo above to use it."}catch(x){m.textContent="Could not use that picture: "+x.message}};
+$("phDel").onclick=async()=>{const r=await fetch("/api/photo?agent="+encodeURIComponent($("phAgent").value),{method:"DELETE",headers:{"X-Altheon":TOKEN}});phV++;await load();drawPhoto();$("phMsg").textContent=r.ok?"Removed.":"Could not remove it."};
+$("phJaw").onchange=e=>put({photoJaw:+e.target.value});
 function living(t,dt,dpr,W,H,shut){const L=LOOK[agent],V=LIVE[agent]||LIVE.Altheon,T=t/1000,talk=mode=="speaking"||lv>.04;
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
  const sc=Math.min(W/300,H/310)*dpr;g.setTransform(sc,0,0,sc,W*dpr/2,H*dpr*.42);
@@ -356,7 +376,7 @@ function wav(fr){const n=fr.length*320,b=new ArrayBuffer(44+n*2),d=new DataView(
 // ---- the conversation -------------------------------------------------------------------
 let run=0,busy=false,stopper={},abort=null,xz=null;
 const ST={idle:"",listening:"Listening",thinking:"Thinking",speaking:"Speaking"};
-function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="live"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
+function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="live"||S.look=="photo"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
 function show(t,cls){const d=document.createElement("div");d.textContent=t;if(cls)d.className=cls;if(cls!="a2")$("say").replaceChildren();else for(const x of[...$("say").children])if(x.className!="u")x.remove();$("say").append(d)}
 function caption(t,cls){if(S.text||cls=="bad")show(t,cls)}
 function heard(t){const d=document.createElement("div");d.className="u fix";d.textContent="You: "+t;d.title="Not what you said? Tap to fix it";d.tabIndex=0;
@@ -412,11 +432,11 @@ function startLink(){halt();$("code").textContent="";$("linktext").textContent="
 $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("idle");kick()});
 
 // ---- settings --------------------------------------------------------------------------------
-async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
+async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();loadPhotos();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
 function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("guard").checked=S.guard;$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
-const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"?S.look:"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
+const drawLook=()=>{drawPhoto();[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"||S.look=="photo"?S.look:"ring")?"on":"")};[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};

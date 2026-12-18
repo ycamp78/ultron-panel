@@ -126,7 +126,7 @@ func hPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self' ws://localhost:"+port+" ws://127.0.0.1:"+port+"; media-src blob: mediastream:; img-src data: blob:; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self' ws://localhost:"+port+" ws://127.0.0.1:"+port+"; media-src blob: mediastream:; img-src 'self' data: blob:; frame-ancestors 'none'")
 	w.Write(b)
 }
 
@@ -152,6 +152,7 @@ func main() {
 	m.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "altheon "+version) })
 	m.HandleFunc("/api/events", guard(hEvents))
 	m.HandleFunc("/api/settings", guard(hSettings))
+	m.HandleFunc("/api/photo", guard(hPhoto))
 	m.HandleFunc("/api/hear", guard(hHear))
 	m.HandleFunc("/api/chat", guard(hChat))
 	m.HandleFunc("/api/speak", guard(hSpeak))

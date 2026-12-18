@@ -26,7 +26,8 @@ type settings struct {
 	NoGuard      bool     `json:"noGuard"` // true = the noise guard is switched off
 	City         string   `json:"city"`
 	Name         string   `json:"name"`
-	Look         string   `json:"look"` // ring or face
+	Look         string   `json:"look"`     // ring, face, live or photo
+	PhotoJaw     int      `json:"photoJaw"` // where the mouth line sits in a photo avatar, percent from the top
 	Flirt        bool     `json:"flirt"`
 	Control      bool     `json:"control"` // may open things on this PC
 	XzName       string   `json:"xzName"`
@@ -182,7 +183,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "photos": photoAgents(), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -213,6 +214,13 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		get("name", &s.Name)
 		get("flirt", &s.Flirt)
 		get("look", &s.Look)
+		get("photoJaw", &s.PhotoJaw)
+		if s.PhotoJaw < 45 || s.PhotoJaw > 90 {
+			s.PhotoJaw = 68
+		}
+		if s.Look != "ring" && s.Look != "face" && s.Look != "live" && s.Look != "photo" {
+			s.Look = "live"
+		}
 		get("control", &s.Control)
 		get("popups", &s.Popups)
 		get("country", &s.Country)
@@ -301,4 +309,11 @@ func runReminders() {
 			emit("reminder", map[string]any{"text": r.Text, "late": time.Since(r.At) > 2*time.Minute, "at": r.At.Format("Mon 15:04")})
 		}
 	}
+}
+
+func jawPct(v int) int {
+	if v < 45 || v > 90 {
+		return 68
+	}
+	return v
 }
