@@ -40,6 +40,7 @@ type settings struct {
 	LocalModel   string   `json:"localModel"` // Ollama model name
 	Samsung      string   `json:"samsung"`    // address of the user's Samsung TV
 	LG           string   `json:"lg"`         // address of the user's LG TV
+	Frigate      string   `json:"frigate"`    // address of the user's Frigate camera system
 	Proj         string   `json:"proj"`       // address of the user's Android projector
 	Fire         string   `json:"fire"`       // address of the user's Fire TV on the home network
 	Roku         string   `json:"roku"`       // address of the user's Roku on the home network
@@ -173,7 +174,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
