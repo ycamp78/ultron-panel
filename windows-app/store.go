@@ -111,8 +111,9 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
-	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
+	st.Set = settings{Agent: "Altheon", Look: "live", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
 	if b, err := os.ReadFile(dataFile()); err == nil {
+		st.Mig = 0
 		json.Unmarshal(b, &st)
 		if st.Mig < 1 { // 1.9: Meteo.it is the first choice, as asked
 			has := false
@@ -123,6 +124,10 @@ func loadStore() {
 				st.Set.WeatherOrder = append([]string{"meteoit"}, st.Set.WeatherOrder...)
 			}
 			st.Mig = 1
+		}
+		if st.Mig < 2 { // 1.18: the living avatars are the look from the start (changeable in Settings)
+			st.Set.Look = "live"
+			st.Mig = 2
 		}
 		st.Set.Key, st.Set.XzToken, st.Set.RemotePIN = unlock(st.Set.Key), unlock(st.Set.XzToken), unlock(st.Set.RemotePIN)
 		for i := range st.Cams {
@@ -137,7 +142,7 @@ func loadStore() {
 			st.Cals[i].URL = unlock(st.Cals[i].URL)
 		}
 	} else {
-		st.Mig = 1 // a new install already starts with Meteo.it first
+		st.Mig = 2 // a new install already has every upgrade
 	}
 }
 
