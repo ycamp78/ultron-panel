@@ -56,7 +56,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
  <label for="loc">Where I am, for the weather</label><select id="loc"><option value="">Automatic (my city if set, else internet location)</option><option value="ip">Internet location (about the town)</option><option value="gps">GPS of this computer</option><option value="city">My city above</option></select>
  <small>Internet location asks a free lookup site which town your connection is in. GPS needs Windows Location turned on and your OK when Edge asks.</small>
- <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button></div>
+ <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button><button data-l="live">Living</button></div>
  <h3>Behaviour</h3>
  <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
  <label class="ck"><input type="checkbox" id="popups"><span>Open a small window for each task<small>The forecast for the weather, the results for a search, the live picture of a camera.</small></span></label>
@@ -173,7 +173,7 @@ function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-l
  const dpr=Math.min(2,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;if(cv.width!=Math.round(W*dpr)||cv.height!=Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
  lv=level(lv,dt);const shut=pose(t,dt),L=LOOK[agent],k=Math.min(W/430,H/262);
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.setTransform(dpr*k,0,0,dpr*k,dpr*W/2,dpr*(H/2-126*k));
- const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
+ const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look=="live")return living(t,dt,dpr,W,H,shut);if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
  if(feel=="flirt"){g.fillStyle="#8a3350";for(const s of[-1,1]){g.beginPath();g.ellipse(s*(L.gap+36),182,22,8,0,0,7);g.fill()}}
  for(const s of[-1,1]){const away=s*P.lx,sh=Math.max(shut,s>0?wink:0),op=1-sh;let hw=L.w*P.wide*(away>0?1-.3*away:1-.06*-away)*(1+.1*sh),hh=L.h*P.tall*(away>0?1-.1*away:1)*(1-.35*P.hap);hh=hh*op+4*sh;
   const cx=s*L.gap*(1-.1*Math.abs(P.lx))+P.lx*62,cy=104+P.ly*26+s*P.tilt*10,r=L.r+(1-L.r)*clamp(P.hap,0,1),lid=(s>0?P.lid2:P.lid)*op,sl=-s*P.sl*op;
@@ -190,6 +190,94 @@ function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-l
  const mx=P.lx*48,my=200+P.ly*14-P.op*5,mw=L.m*P.mw*(1-.55*P.oo),cu=P.sm*13*(1-P.oo),sk=P.sk*8,up=3.5+P.op*5+P.oo*11,dn=3.5+P.op*20+P.oo*11;
  if(!L.she){g.fillStyle=mixc(light,L.c,.5);g.fill(mouthPath(mx,my,mw,cu,up,dn,sk))}else{g.fillStyle=mixc(L.c,"#ff4f78",.88);g.fill(mouthPath(mx,my,mw,cu,up,dn,sk,1));g.fillStyle="#4a1224";g.fill(mouthPath(mx,my+cu*.22,mw*.74,cu*.55,1.6+(up-3.5)*.7,1.2+Math.max(0,dn-6),sk*.74))}
  if(feel=="flirt"){const q=((t/1700)%1),z=15*Math.min(1,q*5,(1-q)*4),x=L.gap+98+7*Math.sin(q*7),y=96-66*q;g.fillStyle="#ff5c8a";g.beginPath();g.moveTo(x,y+z);g.bezierCurveTo(x-z*1.9,y-z*.2,x-z*.9,y-z*1.5,x,y-z*.5);g.bezierCurveTo(x+z*.9,y-z*1.5,x+z*1.9,y-z*.2,x,y+z);g.fill()}}
+
+// ---- living avatars: a bust that breathes, blinks, looks around and follows the cursor ----
+const LIVE={
+ Altheon:{skin:"#e8c6ab",sh:"#c79c80",hair:"#7a98e0",hair2:"#4c67b0",style:"short",out:"#1d2a45",out2:"#4f8ff7",iris:"#4f8ff7",lip:"#b9776c",brow:"#4c67b0",tech:1},
+ Buddy:{skin:"#f1cfae",sh:"#d3a98a",hair:"#8a5a34",hair2:"#5f3b20",style:"messy",out:"#17707f",out2:"#35d4e8",iris:"#3f8fc4",lip:"#c47c6e",brow:"#5f3b20"},
+ Bob:{skin:"#d9a784",sh:"#b98763",hair:"#b4bcc7",hair2:"#7e8794",style:"side",out:"#343b47",out2:"#b9c3d1",iris:"#5d6c7e",lip:"#a8665c",brow:"#808996",stubble:1,glasses:1},
+ Faye:{skin:"#f3d2b8",sh:"#d6ab90",hair:"#2f8a58",hair2:"#1f5e3c",style:"long",out:"#24503b",out2:"#4fe08a",iris:"#2fae68",lip:"#d6667c",brow:"#1f5e3c",she:1},
+ Maya:{skin:"#c98f6b",sh:"#a67050",hair:"#7a1c18",hair2:"#4d100e",style:"bob",out:"#5a1410",out2:"#ff4438",iris:"#6e3418",lip:"#c92b3a",brow:"#3a0f0d",she:1},
+ Cassie:{skin:"#f6dccb",sh:"#d9b19b",hair:"#8e6cf0",hair2:"#5f43b5",style:"pony",out:"#352a68",out2:"#ab87ff",iris:"#7b5bd6",lip:"#d67aa8",brow:"#5f43b5",she:1},
+ xiaozhi:{skin:"#f7dccb",sh:"#dbb3a0",hair:"#ff7ab8",hair2:"#c9508a",style:"buns",out:"#6e2850",out2:"#ff7ab8",iris:"#d95d9e",lip:"#e0608a",brow:"#c9508a",she:1}};
+const ptr={x:0,y:0,at:-1e9},LG={x:0,y:0},dust=Array.from({length:34},(_,i)=>({x:Math.random()*2-1,y:Math.random()*2-1,r:.6+Math.random()*1.8,s:.02+Math.random()*.06,p:Math.random()*6.28}));
+addEventListener("pointermove",e=>{const r=cv.getBoundingClientRect();ptr.x=clamp((e.clientX-r.left)/r.width*2-1,-1.3,1.3);ptr.y=clamp((e.clientY-r.top)/r.height*2-1,-1.3,1.3);ptr.at=now()});
+function almond(w,hh,low,ci,co){const p=new Path2D();p.moveTo(-w,ci);p.bezierCurveTo(-w*.45,-hh*1.45,w*.45,-hh*1.45,w,co);p.bezierCurveTo(w*.45,hh*low,-w*.45,hh*low,-w,ci);p.closePath();return p}
+function heart(x,y,z,c){g.fillStyle=c;g.beginPath();g.moveTo(x,y+z);g.bezierCurveTo(x-z*1.9,y-z*.2,x-z*.9,y-z*1.5,x,y-z*.5);g.bezierCurveTo(x+z*.9,y-z*1.5,x+z*1.9,y-z*.2,x,y+z);g.fill()}
+function hairBack(V,sw){g.fillStyle=V.hair2;const P0=new Path2D();
+ if(V.style=="long"){P0.moveTo(-72,-20);P0.bezierCurveTo(-92,40,-96,110,-80+sw,150);P0.bezierCurveTo(-70+sw,176,-40+sw,172,-30+sw,150);P0.lineTo(30+sw,150);P0.bezierCurveTo(40+sw,172,70+sw,176,80+sw,150);P0.bezierCurveTo(96,110,92,40,72,-20);P0.bezierCurveTo(70,-110,-70,-110,-72,-20);g.fill(P0)}
+ else if(V.style=="bob"){P0.moveTo(-74,-18);P0.bezierCurveTo(-92,30,-90,78,-70+sw*.5,96);P0.quadraticCurveTo(0,108,70+sw*.5,96);P0.bezierCurveTo(90,78,92,30,74,-18);P0.bezierCurveTo(70,-110,-70,-110,-74,-18);g.fill(P0)}
+ else if(V.style=="pony"){P0.moveTo(52,-70);P0.bezierCurveTo(100,-60,130,-10,120+sw,70);P0.bezierCurveTo(112+sw,120,96+sw,150,94+sw,170);P0.bezierCurveTo(82+sw,140,90,90,84,40);P0.bezierCurveTo(78,0,64,-30,40,-60);g.fill(P0);g.fillStyle=V.hair2;g.beginPath();g.ellipse(0,-30,72,70,0,0,7);g.fill()}
+ else if(V.style=="buns"){g.fillStyle=V.hair2;for(const s of[-1,1]){g.beginPath();g.arc(s*58,-80,26,0,7);g.fill()}g.fillStyle=V.hair2;g.beginPath();g.ellipse(0,-30,72,70,0,0,7);g.fill()}
+ else{g.fillStyle=V.hair2;g.beginPath();g.ellipse(0,-30,72,68,0,0,7);g.fill()}}
+function hairFront(V,sw,sh){g.fillStyle=V.hair;const p=new Path2D();
+ if(V.style=="short"||V.style=="side"||V.style=="messy"){p.moveTo(-68,-14);p.bezierCurveTo(-84,-128,84,-132,68,-14);p.bezierCurveTo(64,-40,52,-58,30,-60);p.bezierCurveTo(8,-46,-30,-52,-52,-30);p.bezierCurveTo(-60,-24,-64,-18,-68,-14);g.fill(p);
+  if(V.style=="messy"){for(const[x,y,a]of[[-40,-86,-.5],[-12,-94,-.15],[18,-94,.2],[46,-84,.55]]){g.beginPath();g.moveTo(x-12,y+14);g.lineTo(x+(a*18),y-16);g.lineTo(x+12,y+14);g.fill()}}
+  if(V.style=="side"){g.fillStyle=V.hair2;g.beginPath();g.moveTo(-6,-84);g.bezierCurveTo(8,-60,30,-52,56,-44);g.lineTo(58,-56);g.bezierCurveTo(30,-70,10,-80,-6,-84);g.fill()}}
+ else{p.moveTo(-71,-6);p.bezierCurveTo(-88,-130,88,-134,71,-6);p.bezierCurveTo(68,-34,44,-66,10,-68);p.bezierCurveTo(-12,-40,-46,-36,-71,-6);g.fill(p);
+  g.fillStyle=V.hair2;g.beginPath();g.moveTo(-70,-8);g.bezierCurveTo(-72,10,-70,30,-66+sw*.3,46);g.lineTo(-56,46);g.bezierCurveTo(-60,20,-62,4,-62,-10);g.fill();g.beginPath();g.moveTo(70,-8);g.bezierCurveTo(72,10,70,30,66+sw*.3,46);g.lineTo(56,46);g.bezierCurveTo(60,20,62,4,62,-10);g.fill();
+  if(V.style=="buns"||V.style=="pony"){g.fillStyle=V.out2;g.beginPath();g.arc(V.style=="pony"?70:0,V.style=="pony"?-52:-90,5,0,7);if(V.style=="pony")g.fill()}}
+ g.strokeStyle=V.hair2;g.globalAlpha=.35;g.lineWidth=1.4;for(let i=-3;i<=3;i++){g.beginPath();g.moveTo(i*14,-88+Math.abs(i)*3);g.quadraticCurveTo(i*16+6,-64,i*10+10,-46);g.stroke()}g.globalAlpha=1}
+function eye(V,s,L,open,gx,gy,pupil,k){const w=17,hh=10.5*open,lowK=1.25-clamp(P.hap,0,1)*.95,ci=s*-.2+1.5,co=-2-(V.she?2:0)+P.sl*s*-1.5;
+ const path=almond(w,Math.max(.6,hh),lowK,0,co);g.save();g.translate(s*27,-4);if(s<0)g.scale(-1,1),g.translate(0,0);
+ // the almond is drawn for the right-hand eye; the left one is its mirror, so the outer corner is always on the outside
+ g.save();g.clip(path);const sc=g.createLinearGradient(0,-hh*1.3,0,hh);sc.addColorStop(0,"#cdbfb8");sc.addColorStop(.35,"#f4f0ee");sc.addColorStop(1,"#ffffff");g.fillStyle=sc;g.fillRect(-w-2,-20,w*2+4,40);
+ const ix=clamp(gx*6.5,-8,8)*(s<0?-1:1),iy=clamp(gy*5,-5,5),ir=8.4;
+ const gr=g.createRadialGradient(ix-1,iy-2,1,ix,iy,ir);gr.addColorStop(0,mixc(V.iris,"#ffffff",.38));gr.addColorStop(.55,V.iris);gr.addColorStop(1,mixc(V.iris,"#05070c",.62));g.fillStyle=gr;g.beginPath();g.arc(ix,iy,ir,0,7);g.fill();
+ g.strokeStyle=mixc(V.iris,"#05070c",.7);g.lineWidth=1.3;g.stroke();g.fillStyle="#06080d";g.beginPath();g.arc(ix,iy,pupil,0,7);g.fill();
+ g.fillStyle="#fff";g.globalAlpha=.95;g.beginPath();g.arc(ix-3.2,iy-3.4,2.7,0,7);g.fill();g.globalAlpha=.6;g.beginPath();g.arc(ix+3,iy+3,1.4,0,7);g.fill();g.globalAlpha=1;
+ const sh=g.createLinearGradient(0,-hh*1.3,0,-hh*.1);sh.addColorStop(0,"#00000066");sh.addColorStop(1,"#00000000");g.fillStyle=sh;g.fillRect(-w-2,-20,w*2+4,hh*1.4);g.restore();
+ g.strokeStyle=V.she?"#2a1620":mixc(V.skin,"#1a0f0c",.78);g.lineCap="round";g.lineWidth=V.she?3:2.2;g.beginPath();g.moveTo(-w,ci);g.bezierCurveTo(-w*.45,-hh*1.45,w*.45,-hh*1.45,w,co);g.stroke();
+ if(open>.35){g.strokeStyle=mixc(V.skin,V.sh,.7);g.globalAlpha=.55;g.lineWidth=1.4;g.beginPath();g.moveTo(-w+2,ci-3);g.bezierCurveTo(-w*.4,-hh*1.45-6,w*.4,-hh*1.45-6,w-2,co-3);g.stroke();g.globalAlpha=1}
+ g.strokeStyle=mixc(V.skin,V.sh,.6);g.lineWidth=1.2;g.globalAlpha=.7;g.beginPath();g.moveTo(-w+3,ci+1);g.bezierCurveTo(-w*.45,hh*lowK+2,w*.45,hh*lowK+2,w-3,co+1);g.stroke();g.globalAlpha=1;
+ if(V.she){g.strokeStyle="#241218";g.lineWidth=2;g.lineCap="round";const dn=open<.3?-.6:1;for(const[u,l]of[[.6,6],[.76,8],[.9,9.5],[1,9]]){const v=1-u,x=v*v*v*-w+3*v*v*u*-.45*w+3*v*u*u*.45*w+u*u*u*w,y=-hh*1.45*3*u*v+u*u*u*co;g.beginPath();g.moveTo(x,y);g.lineTo(x+l*.75,y-l*.75*dn);g.stroke()}}
+ g.restore()}
+function brow(V,s,raise){const by=-35-raise,inY=by+P.sl*11,ouY=by-P.sl*5-(feel=="sad"?-2:0);g.save();g.translate(s*27,0);g.strokeStyle=V.brow;g.lineCap="round";g.lineWidth=V.she?3.2:(V.stubble?6.2:4.6);
+ g.beginPath();g.moveTo(-s*18,inY);g.quadraticCurveTo(s*2,by-5+P.sl*2,s*21,ouY+3);g.stroke();g.restore()}
+function mouth(V,mx,cy){const hw=17*P.mw*(1-.45*P.oo),open=P.op*15+P.oo*10,yc=cy-P.sm*5.5,ym=cy+P.sm*1.8,yR=yc-P.sk*4.5,yL=yc+P.sk*2.2,xl=mx-hw,xr=mx+hw;
+ const lipC=V.lip,dark="#3a1118";g.lineJoin="round";g.lineCap="round";
+ if(open<1.6){g.strokeStyle=lipC;g.lineWidth=V.she?5:3.2;g.beginPath();g.moveTo(xl,yL);g.quadraticCurveTo(mx,ym+(V.she?1.5:0),xr,yR);g.stroke();
+  if(V.she){g.strokeStyle=mixc(lipC,"#ffffff",.35);g.lineWidth=1.4;g.beginPath();g.moveTo(xl+6,yL-1.5);g.quadraticCurveTo(mx,ym-2.2,xr-6,yR-1.5);g.stroke()}}
+ else{const o=new Path2D();o.moveTo(xl,yL);o.quadraticCurveTo(mx,ym-3-open*.12,xr,yR);o.quadraticCurveTo(mx,ym+open*1.1+5,xl,yL);o.closePath();g.fillStyle=dark;g.fill(o);
+  g.save();g.clip(o);g.fillStyle="#f7f2ee";g.fillRect(xl,ym-6-open*.1,hw*2,Math.min(open*.55+1.5,6.5));g.fillStyle="#c45a63";g.beginPath();g.ellipse(mx,ym+open*.95+3,hw*.55,Math.max(1,open*.42),0,0,7);g.fill();g.restore();
+  g.strokeStyle=lipC;g.lineWidth=V.she?4.2:2.6;g.stroke(o)}
+}
+function living(t,dt,dpr,W,H,shut){const L=LOOK[agent],V=LIVE[agent]||LIVE.Altheon,T=t/1000,talk=mode=="speaking"||lv>.04;
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
+ const sc=Math.min(W/300,H/310)*dpr;g.setTransform(sc,0,0,sc,W*dpr/2,H*dpr*.42);
+ // gaze: the cursor when it moved lately and nobody is talking, else what the character itself is doing
+ const follow=t-ptr.at<7000&&!talk&&mode!="thinking",tx=follow?ptr.x*1.1:P.lx,ty=follow?ptr.y*.8:P.ly;LG.x+=(tx-LG.x)*(1-Math.exp(-dt*(follow?9:6)));LG.y+=(ty-LG.y)*(1-Math.exp(-dt*(follow?9:6)));
+ const breath=Math.sin(T*1.5),sway=Math.sin(T*.7)*3+Math.sin(T*1.9)*1.2,nod=talk?Math.sin(T*7.5)*lv*2.2:0;
+ // the halo and dust
+ const hl=g.createRadialGradient(0,-10,20,0,-10,260);hl.addColorStop(0,L.c+(mode=="idle"?"30":"4a"));hl.addColorStop(1,L.c+"00");g.fillStyle=hl;g.fillRect(-330,-230,660,640);
+ g.fillStyle=L.c;for(const d of dust){d.y-=dt*d.s*(1+lv*3);d.x+=Math.sin(T*.5+d.p)*dt*.02;if(d.y<-1.1)d.y=1.1;g.globalAlpha=(.1+.25*Math.abs(Math.sin(T*.8+d.p)))*(talk?1.4:1);g.beginPath();g.arc(d.x*160,d.y*190,d.r,0,7);g.fill()}g.globalAlpha=1;
+ g.save();g.translate(0,breath*1.4+nod);
+ // shoulders and clothes
+ g.save();g.scale(1+breath*.006,1+breath*.01);const nk0=g.createLinearGradient(0,60,0,170);nk0.addColorStop(0,V.sh);nk0.addColorStop(1,mixc(V.sh,"#000000",.22));g.fillStyle=nk0;g.fillRect(-25,54,50,70);const tg=g.createLinearGradient(0,120,0,280);tg.addColorStop(0,mixc(V.out,"#ffffff",.1));tg.addColorStop(1,V.out);g.fillStyle=tg;g.beginPath();g.moveTo(-176,300);g.bezierCurveTo(-176,190,-124,128,-48,114);g.lineTo(48,114);g.bezierCurveTo(124,128,176,190,176,300);g.closePath();g.fill();
+ g.fillStyle=nk0;g.beginPath();g.moveTo(-34,113);g.lineTo(0,160);g.lineTo(34,113);g.closePath();g.fill();g.strokeStyle=V.out2;g.lineWidth=5;g.lineJoin="round";g.beginPath();g.moveTo(-40,112);g.lineTo(0,166);g.lineTo(40,112);g.stroke();
+ if(V.tech){g.strokeStyle=V.out2;g.lineWidth=2;g.globalAlpha=.7;g.beginPath();g.moveTo(-130,180);g.lineTo(-70,150);g.moveTo(130,180);g.lineTo(70,150);g.stroke();g.globalAlpha=1}g.restore();
+ // head: moves a little with the gaze and the mood
+ g.save();g.translate(LG.x*6+sway*.4,LG.y*3);g.rotate(P.tilt*.045+Math.sin(T*.6)*.012+(talk?Math.sin(T*3.1)*lv*.03:0)+(mode=="listening"?.03:0));
+ const cs=g.createLinearGradient(0,60,0,100);cs.addColorStop(0,"#00000066");cs.addColorStop(1,"#00000000");g.fillStyle=cs;g.fillRect(-25,60,50,40);
+ hairBack(V,sway*1.6);
+ g.fillStyle=V.sh;for(const s of[-1,1]){g.beginPath();g.ellipse(s*62,6,7,13,s*.1,0,7);g.fill()}
+ const head=new Path2D("M 0 -80 C 48 -80 66 -42 64 -4 C 62 38 46 80 0 86 C -46 80 -62 38 -64 -4 C -66 -42 -48 -80 0 -80 Z");
+ const hg=g.createLinearGradient(-60,-80,60,90);hg.addColorStop(0,mixc(V.skin,"#ffffff",.14));hg.addColorStop(.55,V.skin);hg.addColorStop(1,V.sh);g.fillStyle=hg;g.fill(head);
+ g.save();g.clip(head);const sd=g.createRadialGradient(LG.x*-14-24,-26,20,0,10,110);sd.addColorStop(0,"#ffffff00");sd.addColorStop(1,V.sh+"88");g.fillStyle=sd;g.fillRect(-70,-90,140,190);if(V.stubble){const sb=g.createLinearGradient(0,20,0,86);sb.addColorStop(0,"#1b1410"+"00");sb.addColorStop(1,"#1b141040");g.fillStyle=sb;g.fillRect(-70,20,140,70)}
+ const bl=clamp(.1+(feel=="flirt"?.5:0)+clamp(P.hap,0,1)*.22+(feel=="sad"?0:0),0,.7);g.fillStyle="#ff5c8a";for(const s of[-1,1]){const bg=g.createRadialGradient(s*38,30,2,s*38,30,22);bg.addColorStop(0,"#ff5c8a"+Math.round(bl*255).toString(16).padStart(2,"0"));bg.addColorStop(1,"#ff5c8a00");g.fillStyle=bg;g.fillRect(s*38-24,6,48,48)}g.restore();
+ // features shift a little more than the head: that is what makes it look round
+ g.save();g.translate(LG.x*3.2,LG.y*1.6);
+ const wink2=wink,pu=3.9+(feel=="flirt"?.9:0)+(feel=="surprise"?1.3:0)-(mode=="thinking"?.4:0)+lv*.8;
+ const oL=clamp(1-Math.max(P.lid*1.7,shut)+(feel=="surprise"?.18:0),.04,1.15)*P.tall**.5,oR=clamp(1-Math.max(P.lid2*1.7,shut,wink2)+(feel=="surprise"?.18:0),.04,1.15)*P.tall**.5;
+ eye(V,-1,L,oL,LG.x,LG.y,pu,1);eye(V,1,L,oR,LG.x,LG.y,pu,1);
+ const rz=(P.tall-1)*34+(feel=="surprise"?8:0)+(feel=="sad"?3:0)-(feel=="angry"?3:0);brow(V,-1,rz);brow(V,1,rz-wink2*4);
+ g.strokeStyle=V.sh;g.lineWidth=2;g.globalAlpha=.8;g.lineCap="round";g.beginPath();g.moveTo(-3,8);g.quadraticCurveTo(-7,20,-2,24);g.moveTo(3,24);g.quadraticCurveTo(0,26,-2,24);g.stroke();g.beginPath();g.arc(-6,25,1.2,0,7);g.arc(6,25,1.2,0,7);g.fillStyle=V.sh;g.fill();g.globalAlpha=1;
+ mouth(V,LG.x*2.4,52+LG.y*1);
+ if(V.glasses){g.strokeStyle="#1b1f27";g.lineWidth=2.4;g.beginPath();g.roundRect(-52,-24,44,34,10);g.roundRect(8,-24,44,34,10);g.moveTo(-8,-10);g.quadraticCurveTo(0,-14,8,-10);g.stroke();g.fillStyle="#9fd0ff";g.globalAlpha=.1;g.beginPath();g.roundRect(-52,-24,44,34,10);g.roundRect(8,-24,44,34,10);g.fill();g.globalAlpha=1}
+ g.restore();
+ hairFront(V,sway*1.6,0);g.restore();g.restore();
+ if(feel=="flirt")for(let n=0;n<3;n++){const q=(t/1900+n/3)%1,z=9*Math.min(1,q*5,(1-q)*4);heart(70+n*14+6*Math.sin(q*7+n),-40-90*q,z,"#ff5c8a")}
+ if(L.spark&&talk){g.fillStyle="#fff";g.globalAlpha=.7;for(let n=0;n<3;n++){const q=(t/1400+n/3)%1;g.beginPath();g.arc(-90+n*10,-70-50*q,2.4*(1-q),0,7);g.fill()}g.globalAlpha=1}}
 
 // ---- sound out -----------------------------------------------------------------------
 let out,gain,ana,buf,t0=0,srcs=new Set(),speakUntil=0;
@@ -228,7 +316,7 @@ function wav(fr){const n=fr.length*320,b=new ArrayBuffer(44+n*2),d=new DataView(
 // ---- the conversation -------------------------------------------------------------------
 let run=0,busy=false,stopper={},abort=null,xz=null;
 const ST={idle:"",listening:"Listening",thinking:"Thinking",speaking:"Speaking"};
-function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
+function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="live"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
 function show(t,cls){const d=document.createElement("div");d.textContent=t;if(cls)d.className=cls;if(cls!="a2")$("say").replaceChildren();else for(const x of[...$("say").children])if(x.className!="u")x.remove();$("say").append(d)}
 function caption(t,cls){if(S.text||cls=="bad")show(t,cls)}
 function trouble(e){if(e.name=="AbortError")return;status("idle");setFeel("worry",3000);show(e.message,"bad")}
@@ -285,7 +373,7 @@ async function load(p){S=p||await call("/api/settings");$("mTap").className=S.al
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
 function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
-const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
+const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"?S.look:"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
