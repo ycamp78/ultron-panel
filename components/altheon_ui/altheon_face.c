@@ -4,6 +4,7 @@
 // again; a face at rest costs nothing.
 // LVGL v8; everything except altheon_face_level runs in the LVGL task.
 #include "altheon_face.h"
+#include "altheon_photo.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -224,10 +225,52 @@ static void lashes(const out_t *o, const eye_t *e, float side) {
         curl(o, x, y, x + side * OUT[k] * .85f, y - UP[k] * f * .22f, x + side * OUT[k], y - UP[k] * f, 3.1f, .7f, s_col);
     }
 }
+
+// --- photo avatar: the agent's own picture (from Altheon for Windows) instead of eyes and mouth ----
+#define PHX ((W - ALTHEON_PHOTO_W) / 2)
+#define PHY 0
+static altheon_photo_t s_ph;
+static bool s_ph_on;
+static atomic_bool s_ph_dirty = true;
+static int s_ph_q[4] = { -1, -1, -1, -1 };
+static altheon_photo_pose_t s_ph_pose;
+static void photo_reload(void) {
+    altheon_photo_free(&s_ph);
+    s_ph_on = altheon_photo_load(L->key, &s_ph);
+    for (int i = 0; i < 4; i++) s_ph_q[i] = -1;
+    memset(&s_ph_pose, 0, sizeof s_ph_pose);
+    if (s_obj) lv_obj_invalidate(s_obj);
+}
+static void photo_area(int i, lv_area_t *a) {                      // box i of altheon_photo_boxes, in screen coordinates
+    int b[3][4]; altheon_photo_boxes(&s_ph, b);
+    a->x1 = s_obj->coords.x1 + PHX + b[i][0]; a->y1 = s_obj->coords.y1 + PHY + b[i][1];
+    a->x2 = s_obj->coords.x1 + PHX + b[i][2]; a->y2 = s_obj->coords.y1 + PHY + b[i][3];
+}
+static void photo_tick(void) {
+    float rd = C[OO] * .7f + (1 - C[MWIDE]) * .4f; rd = rd < -.3f ? -.3f : rd > .6f ? .6f : rd;
+    altheon_photo_pose_t p = { .open = C[OPEN], .round = rd, .blink = { s_blink, s_wink > s_blink ? s_wink : s_blink } };
+    int q[4] = { (int)(p.open * 24), (int)(p.round * 12), (int)(p.blink[0] * 12), (int)(p.blink[1] * 12) };
+    if (!s_ph.face) { if (s_ph_q[0] < 0) { s_ph_q[0] = 0; lv_obj_invalidate(s_obj); } return; }
+    if (q[0] == s_ph_q[0] && q[1] == s_ph_q[1] && q[2] == s_ph_q[2] && q[3] == s_ph_q[3]) return;
+    lv_area_t a;
+    if (q[0] != s_ph_q[0] || q[1] != s_ph_q[1]) { photo_area(0, &a); lv_obj_invalidate_area(s_obj, &a); }
+    for (int i = 0; i < 2; i++) if (q[2 + i] != s_ph_q[2 + i]) { photo_area(1 + i, &a); lv_obj_invalidate_area(s_obj, &a); }
+    memcpy(s_ph_q, q, sizeof q);
+    s_ph_pose = p;
+}
+static void draw_photo(const out_t *o, lv_draw_ctx_t *ctx) {
+    lv_area_t ph = { o->ox + PHX, o->oy + PHY, o->ox + PHX + ALTHEON_PHOTO_W - 1, o->oy + PHY + ALTHEON_PHOTO_H - 1 }, t;
+    if (!_lv_area_intersect(&t, &o->clip, &ph)) return;
+    lv_draw_wait_for_finish(ctx);
+    lv_color_t *dst = o->buf + (lv_coord_t)(t.y1 - o->area.y1) * (int32_t)o->stride + (t.x1 - o->area.x1);
+    altheon_photo_render(&s_ph, &s_ph_pose, t.x1 - ph.x1, t.y1 - ph.y1, t.x2 - ph.x1 + 1, t.y2 - ph.y1 + 1, (uint16_t *)dst, (int)o->stride, 26, LV_COLOR_16_SWAP);
+}
+void altheon_face_photo_changed(void) { atomic_store(&s_ph_dirty, true); }       // from any task
 static void draw(lv_event_t *ev) {
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(ev);
     out_t o = { .buf = ctx->buf, .stride = lv_area_get_width(ctx->buf_area), .area = *ctx->buf_area, .ox = s_obj->coords.x1, .oy = s_obj->coords.y1 };
     if (!_lv_area_intersect(&o.clip, ctx->clip_area, &s_obj->coords)) return;
+    if (s_ph_on) { draw_photo(&o, ctx); return; }
     lv_area_t t;
     if (s_blush) {
         lv_color_t c = lv_color_hex(0x8A3350);
@@ -333,6 +376,7 @@ void altheon_face_skin(const char *skin, lv_color_t c) {
     const look_t *n = &LOOKS[0];
     for (unsigned i = 0; skin && i < sizeof LOOKS / sizeof LOOKS[0]; i++) if (strstr(skin, LOOKS[i].key)) n = &LOOKS[i];
     if (n != L) { s_feel = ALTHEON_FEEL_HAPPY; s_feel_end = lv_tick_get() + 1600; }      // the new one says hello
+    if (n != L) { s_ph_on = false; atomic_store(&s_ph_dirty, true); }
     L = n; s_col = c; s_light = lv_color_mix(lv_color_white(), c, 165); s_rim = lv_color_darken(c, 110);
     s_still = lv_tick_get(); s_next = 0;
     if (s_obj) lv_obj_invalidate(s_obj);
@@ -342,12 +386,15 @@ void altheon_face_mode(int m) { if (m != s_mode) { s_mode = m; s_look_at = 0; } 
 void altheon_face_feel(int f) { s_feel = f; s_feel_end = lv_tick_get() + (f == ALTHEON_FEEL_WINK ? 1500 : 5000); s_next = 0; }
 void altheon_face_level(float lv) { atomic_store(&s_in, (int)((lv < 0 ? 0 : lv > 1 ? 1 : lv) * 1000)); }
 void altheon_face_tick(uint32_t now) {
-    if (!s_obj || (int32_t)(now - s_next) < 0) return;
+    if (!s_obj) return;
+    if (atomic_exchange(&s_ph_dirty, false)) photo_reload();
+    if ((int32_t)(now - s_next) < 0) return;
     s_next = s_next && now - s_next < STEP_MS ? s_next + STEP_MS : now + STEP_MS;
     float in = atomic_load(&s_in) / 1000.0f;
     atomic_store(&s_in, (int)(in * 745));                   // falls when the voice pauses
     s_lv += (in - s_lv) * (in > s_lv ? .8f : .45f); if (s_lv < .01f) s_lv = 0;
     pose(now);
+    if (s_ph_on) { photo_tick(); return; }
     bool flirt = s_feel == ALTHEON_FEEL_FLIRT;
     if (flirt != s_blush) { s_blush = flirt; lv_obj_invalidate(s_obj); }
     if (flirt || s_hs > 0) {                                // a heart floats up from the winking eye, over and over

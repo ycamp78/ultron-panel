@@ -9,3 +9,4 @@ void altheon_face_mode(int status);                       // altheon_ui_status_t
 void altheon_face_feel(int feeling);                      // altheon_ui_feeling_t
 void altheon_face_level(float level);                     // any task: loudness 0..1 of what is being said
 void altheon_face_tick(uint32_t now_ms);
+void altheon_face_photo_changed(void);                     // any task: a photo was saved or removed

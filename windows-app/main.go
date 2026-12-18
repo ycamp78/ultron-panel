@@ -154,6 +154,7 @@ func main() {
 	m.HandleFunc("/mp/", hFaceLib)
 	m.HandleFunc("/api/settings", guard(hSettings))
 	m.HandleFunc("/api/photo", guard(hPhoto))
+	m.HandleFunc("/api/panelphoto", guard(hPanelPhoto))
 	m.HandleFunc("/api/hear", guard(hHear))
 	m.HandleFunc("/api/chat", guard(hChat))
 	m.HandleFunc("/api/speak", guard(hSpeak))

@@ -2,16 +2,21 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Photo avatars: a picture the user chose for an agent. The picture is decoded and written again as a plain JPEG,
@@ -136,4 +141,125 @@ func hFaceLib(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'; worker-src blob:; img-src blob: data:")
 	}
 	w.Write(b)
+}
+
+// ---- sending a photo to the panel (the panel's firmware keeps it and shows it instead of the drawn face) ----
+// The panel listens on port 8081 of the home network. Only home-network addresses are ever contacted; the panel's
+// setup password goes along with the picture, unencrypted, like everything else on a home network.
+var panelPort = "8081"
+var panelKeys = map[string]string{"Altheon": "blue", "Buddy": "cyan", "Bob": "silver", "Faye": "green", "Maya": "red", "Cassie": "violet", "xiaozhi": "pink"}
+
+const panelFileBytes = 32 + 232*232*2
+
+func panelHost(ip string) (string, error) {
+	a := net.ParseIP(strings.TrimSpace(ip))
+	if a == nil || a.To4() == nil || !isLAN(a) {
+		return "", errors.New("Type the panel's address on your home network, for example 192.168.1.40.")
+	}
+	return a.String(), nil
+}
+func panelClient() *http.Client {
+	return &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// findPanel asks every address in hosts whether it is a panel that takes photos.
+func findPanel(hosts []string) string {
+	var mu sync.Mutex
+	var found string
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 64)
+	cl := &http.Client{Timeout: 800 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, h := range hosts {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(h string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r, err := cl.Get("http://" + h + "/ping")
+			if err != nil {
+				return
+			}
+			defer r.Body.Close()
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 64))
+			if strings.HasPrefix(string(b), "altheon-photo") {
+				mu.Lock()
+				if found == "" {
+					found = strings.Split(h, ":")[0]
+				}
+				mu.Unlock()
+			}
+		}(h)
+	}
+	wg.Wait()
+	return found
+}
+func localScanHosts() []string {
+	out := []string{}
+	ifs, _ := net.InterfaceAddrs()
+	for _, a := range ifs {
+		p, ok := a.(*net.IPNet)
+		if !ok || p.IP.To4() == nil || p.IP.IsLoopback() || !isLAN(p.IP) {
+			continue
+		}
+		b := p.IP.Mask(net.CIDRMask(24, 32)).To4()
+		for i := 1; i < 255; i++ {
+			out = append(out, fmt.Sprintf("%d.%d.%d.%d:%s", b[0], b[1], b[2], i, panelPort))
+		}
+	}
+	return out
+}
+
+func hPanelPhoto(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("find") == "1" {
+		reply(w, map[string]any{"ip": findPanel(localScanHosts())})
+		return
+	}
+	key, ok := panelKeys[q.Get("agent")]
+	if !ok {
+		fail(w, errors.New("unknown agent"))
+		return
+	}
+	ip, err := panelHost(q.Get("ip"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	pass := r.Header.Get("X-Pass")
+	if pass == "" || len(pass) > 70 || strings.ContainsAny(pass, "\r\n") {
+		fail(w, errors.New("Type the panel's setup password (the one of the Altheon-Setup Wi-Fi)."))
+		return
+	}
+	var body io.Reader
+	switch r.Method {
+	case "POST":
+		b, err := io.ReadAll(io.LimitReader(r.Body, panelFileBytes+1))
+		if err != nil || len(b) != panelFileBytes || !bytes.HasPrefix(b, []byte("ALTP")) {
+			fail(w, errors.New("That is not a panel photo file."))
+			return
+		}
+		body = bytes.NewReader(b)
+	case "DELETE":
+	default:
+		fail(w, errors.New("method"))
+		return
+	}
+	req, _ := http.NewRequest(r.Method, "http://"+ip+":"+panelPort+"/p?key="+key, body)
+	req.Header.Set("X-Altheon-Pass", pass)
+	resp, err := panelClient().Do(req)
+	if err != nil {
+		fail(w, errors.New("The panel did not answer at "+ip+". Is it on, on the same Wi-Fi, and updated to the firmware with photo support?"))
+		return
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+	if resp.StatusCode != 200 {
+		m := strings.TrimSpace(string(msg))
+		if m == "" || strings.ContainsAny(m, "<>") {
+			m = "the panel refused it"
+		}
+		fail(w, errors.New("The panel said: "+m))
+		return
+	}
+	reply(w, map[string]any{"ok": true})
 }

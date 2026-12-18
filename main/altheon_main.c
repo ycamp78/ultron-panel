@@ -30,6 +30,7 @@
 #include "altheon_gemini.h"
 #include "altheon_xiaozhi.h"
 #include "altheon_speaker.h"
+#include "altheon_photo.h"
 #include "esp_random.h"
 #include "altheon_voices.h"
 #include "altheon_flight.h"
@@ -1960,6 +1961,7 @@ void app_main(void) {
     netc.ap_pass   = altheon_config_get("setup_pass", "altheon1234");
     if (altheon_net_init(&netc) != ESP_OK) altheon_ui_show_message("Wi-Fi could not start. Unplug the panel and plug it in again.");
     altheon_net_start();                 // no saved Wi-Fi yet -> opens the setup Wi-Fi itself
+    altheon_photo_start(altheon_ui_photo_changed);   // photos for the faces, sent from Altheon for Windows
     if (!altheon_net_has_saved()) altheon_ui_wifi_show();     // nothing saved: show the networks around
     if (!altheon_config_ready()) {
         // First boot: no AI key yet. Keep the setup page open alongside Wi-Fi.

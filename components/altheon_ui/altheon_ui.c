@@ -385,3 +385,5 @@ void altheon_ui_show_pairing(const char *relay_url, const char *code) {
     if (relay_url) { strncpy(c.s2, relay_url, sizeof(c.s2)-1); c.s2[sizeof(c.s2)-1]='\0'; }
     xQueueSend(s_q, &c, 0);
 }
+
+void altheon_ui_photo_changed(void) { altheon_face_photo_changed(); }

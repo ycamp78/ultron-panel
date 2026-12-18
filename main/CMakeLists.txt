@@ -12,6 +12,7 @@ idf_component_register(
         altheon_audio
         altheon_xiaozhi
         altheon_speaker
+        altheon_photo
         altheon_comms
         altheon_care
         altheon_net

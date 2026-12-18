@@ -36,6 +36,7 @@ void altheon_ui_set_setup_cb(void (*cb)(void *ctx), void *ctx);
 
 // Apply any queued updates. Call from the LVGL task loop (e.g. each frame).
 void altheon_ui_tick(void);
+void altheon_ui_photo_changed(void);               // any task: a photo for an agent was saved or removed (altheon_photo)
 
 // --- all thread-safe (enqueue) ---
 void altheon_ui_set_status(altheon_ui_status_t s);

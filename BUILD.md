@@ -3,6 +3,19 @@
 Board: **Waveshare ESP32-S3-Touch-LCD-4B** (4" 480×480, 86 box). Framework: **ESP-IDF v5.4** (5.3 or 5.4; 5.5 currently fails to resolve LVGL dependencies, not v6). Easiest: use the one-click installer (README).
 Step-by-step Windows guide: see "Install Altheon on the device from Windows" (doc) and the video tutorial.
 
+## Photo avatars on the panel (v8.2, not yet run on a real panel)
+- Altheon for Windows 1.21: Settings > Look > Photo > "Send photo" sends the agent's picture
+  (232x232, RGB565, plus where the lips and eyes are) to the panel, port 8081, with the panel's
+  setup password (header `X-Altheon-Pass`, 5 wrong tries lock it for 5 minutes). Home network only, not encrypted.
+- `components/altheon_photo`: `altheon_photo_warp.c` is plain C (also runs on a computer:
+  `test/host/photo/photo_render_test.c`); `altheon_photo.c` keeps the files in the `storage`
+  SPIFFS partition (`/photos/<skin>.bin`, mounted on first use) and serves the upload.
+- `altheon_face.c`: if the current agent has a photo, it is drawn instead of eyes and mouth; only the
+  mouth and eye boxes are drawn again, and only when the mouth opening, the rounding or a blink changed.
+- Not checked on hardware: SPIFFS mounting on the real partition, upload over Wi-Fi from a PC,
+  drawing speed and the colour order of the real screen (`LV_COLOR_16_SWAP` is passed on).
+- The first flash with this version must keep the `storage` partition as it is (it is in the table already).
+
 ## xiaozhi for every agent (v8.0)
 - Control panel > `AI: Gemini / xiaozhi` (config `brain`): with xiaozhi, all characters
   hear, think and speak there. Hold an agent to link its own xiaozhi agent (voice,
