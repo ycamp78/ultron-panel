@@ -42,6 +42,9 @@ func toolList() []obj {
 	t = append(t, addonTools()...)
 	t = append(t, musicTools()...)
 	t = append(t, calTools()...)
+	t = append(t, rokuTools()...)
+	t = append(t, fireTools()...)
+	t = append(t, tvTools()...)
 	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
@@ -58,6 +61,15 @@ func num(a map[string]any, k string) float64 { f, _ := a[k].(float64); return f 
 func runTool(name string, a map[string]any) string {
 	ctl := current().Control
 	if r, ok := runAddonTool(name, a); ok {
+		return r
+	}
+	if r, ok := runRokuTool(name, a); ok {
+		return r
+	}
+	if r, ok := runFireTool(name, a); ok {
+		return r
+	}
+	if r, ok := runTVTool(name, a); ok {
 		return r
 	}
 	if r, ok := runMusicTool(name, a); ok {
