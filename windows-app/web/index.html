@@ -10,7 +10,7 @@ button,input,select{font:inherit;color:inherit}button{white-space:nowrap;cursor:
 #top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;gap:8px}#top button{padding:8px 11px;font-size:15px}
 #face{flex:1;min-height:0;position:relative;cursor:pointer;border:0;background:none;border-radius:0;padding:0;width:100%}#face:hover{background:none}#face canvas{width:100%;height:100%;display:block}
 #who{text-align:center;font-size:24px;font-weight:600;color:var(--c)}#status{text-align:center;color:var(--d);min-height:24px}
-#say{min-height:78px;max-height:132px;overflow:auto;margin:10px auto 0;padding:0 24px;max-width:760px;text-align:center}#say .u{color:var(--d)}
+#say{min-height:78px;max-height:132px;overflow:auto;margin:10px auto 0;padding:0 24px;max-width:760px;text-align:center}#say .u{color:var(--d)}#say .fix{cursor:pointer;text-decoration:underline dotted}#say .hint{display:block;color:var(--d);font-size:12px;margin-top:4px}
 #say .bad{color:#ffb4a8}
 #agents{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px 16px 4px}#agents button{padding:7px 14px;border:1px solid var(--line)}#agents button.on{border-color:var(--c);color:var(--c)}
 #bar{display:flex;gap:8px;padding:12px 16px 16px;max-width:760px;width:100%;margin:0 auto}#bar input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
@@ -53,6 +53,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <small>Bluetooth speakers and USB microphones show up here once they work in Windows. An Amazon Echo can be used as a Bluetooth speaker.</small>
  <label>Bluetooth</label><div class="row"><button id="btScan" type="button">Look for Bluetooth devices</button></div><div id="btList"></div><small id="btMsg">Put the speaker in pairing mode first (usually hold its Bluetooth button until it blinks), then press the button. Takes about 15 seconds. Once paired, choose it as the Speaker above.</small>
  <label for="vol">Altheon's volume</label><input id="vol" type="range" min="0" max="1" step=".05">
+ <label class="ck"><input type="checkbox" id="guard"><span>Noise guard<small>Cuts low rumble, and when always listening ignores steady noise such as fans, hums and background music. Turn it off if it ever ignores you.</small></span></label>
  <label>The microphone hears</label><div class="seg" id="sens"><button>Close by</button><button>In the room</button><button>Far away</button></div>
  <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
  <label for="loc">Where I am, for the weather</label><select id="loc"><option value="">Automatic (my city if set, else internet location)</option><option value="ip">Internet location (about the town)</option><option value="gps">GPS of this computer</option><option value="city">My city above</option></select>
@@ -334,17 +335,20 @@ async function openMic(){if(mic&&mic.getAudioTracks()[0].readyState=="live"){if(
  catch(e){if(S.mic&&(e.name=="OverconstrainedError"||e.name=="NotFoundError"))try{mic=await navigator.mediaDevices.getUserMedia({audio:want})}catch(x){e=x}
   if(!mic)throw Error(e.name=="NotAllowedError"?"The microphone is blocked. Click the icon at the top of this window and allow it; also check Windows Settings > Privacy > Microphone.":e.name=="NotFoundError"?"No microphone was found. Plug one in, or type instead.":"The microphone can't be used: "+e.message)}
  micCtx=new AudioContext({sampleRate:16000});await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORK],{type:"text/javascript"})));
- const n=new AudioWorkletNode(micCtx,"cap",{numberOfOutputs:0});micCtx.createMediaStreamSource(mic).connect(n);n.port.onmessage=e=>{if(onFrame)onFrame(e.data)};if(micCtx.state!="running")await micCtx.resume()}
+ const n=new AudioWorkletNode(micCtx,"cap",{numberOfOutputs:0});const src=micCtx.createMediaStreamSource(mic);if(S.guard){const hp=micCtx.createBiquadFilter();hp.type="highpass";hp.frequency.value=100;src.connect(hp);hp.connect(n)}else src.connect(n);n.port.onmessage=e=>{if(onFrame)onFrame(e.data)};if(micCtx.state!="running")await micCtx.resume()}
 function closeMic(){if(mic)mic.getTracks().forEach(t=>t.stop());if(micCtx)micCtx.close().catch(()=>{});mic=micCtx=null}
 // when does someone start and stop speaking (the panel's method)
 const vad={floor:0,peak:0,on:0,off:0,voiced:0,speaking:false};
 function feed(l){const q=[1,.7,.45][S.sens]||1,v=vad;if(v.floor<=0)v.floor=l<.02?l+.0005:.02;v.floor=l<v.floor?v.floor+(l-v.floor)*.25:Math.min(.08,v.floor*1.007);
  if(!v.speaking){v.on=l>Math.max(v.floor*(1.8+1.2*q),.008*q)?v.on+20:0;if(v.on<60)return 0;v.speaking=true;v.peak=l;v.off=0;v.voiced=v.on;v.on=0;return 1}
  v.peak=l>v.peak?l:v.peak*.998;let h=Math.max(v.peak*.14,v.floor*1.6);h=Math.max(Math.min(h,v.peak*.5),.005*q);if(l>h){v.off=0;v.voiced+=20}else v.off+=20;if(v.off<650)return 2;v.speaking=false;v.on=0;return 3}
+// Speech rises and falls: loud syllables, quiet gaps. A fan, a hum or a music bed stays level. Only used when nobody tapped to talk.
+function modOK(fr){const n=fr.length-32;if(n<25)return true;const e=[];for(let i=0;i<n;i++){let a=0;for(const x of fr[i])a+=x*x;e.push(Math.sqrt(a/320))}
+ const s=e.slice().sort((a,b)=>a-b),lo=s[Math.floor(n*.25)]+1e-5,hi=s[Math.floor(n*.9)];return hi/lo>=2.2}
 function record(tapped,stop){return new Promise(done=>{const pre=[],rec=[];let waited=0;vad.speaking=false;vad.on=0;const end=r=>{onFrame=null;done(r)};stop.fn=()=>end(null);
  onFrame=f=>{if(now()<speakUntil||sounding()){pre.length=0;vad.speaking=false;vad.on=0;rec.length=0;return}let a=0;for(const x of f)a+=x*x;const e=feed(Math.sqrt(a/320));
   if(!vad.speaking&&e!=3){pre.push(f);if(pre.length>20)pre.shift();waited+=20;if(tapped&&waited>7000)end(null);return}
-  if(e==1)rec.push(...pre.splice(0));rec.push(f);if(e==3||rec.length>=750){const ok=tapped||vad.voiced>=200;vad.speaking=false;if(ok)end(rec);else{rec.length=0}}}})}
+  if(e==1)rec.push(...pre.splice(0));rec.push(f);if(e==3||rec.length>=750){const ok=tapped||vad.voiced>=200&&(!S.guard||modOK(rec));vad.speaking=false;if(ok)end(rec);else{rec.length=0}}}})}
 function wav(fr){const n=fr.length*320,b=new ArrayBuffer(44+n*2),d=new DataView(b);let top=0;for(const f of fr){let a=0;for(const x of f)a+=x*x;top=Math.max(top,a)}const up=clamp(.16/Math.max(.0005,Math.sqrt(top/320)),1,8);
  const s=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");d.setUint32(4,36+n*2,true);s(8,"WAVEfmt ");d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);s(36,"data");d.setUint32(40,n*2,true);
  let o=44;for(const f of fr)for(const x of f){d.setInt16(o,clamp(x*up,-1,1)*32767,true);o+=2}return b}
@@ -355,6 +359,9 @@ const ST={idle:"",listening:"Listening",thinking:"Thinking",speaking:"Speaking"}
 function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="live"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
 function show(t,cls){const d=document.createElement("div");d.textContent=t;if(cls)d.className=cls;if(cls!="a2")$("say").replaceChildren();else for(const x of[...$("say").children])if(x.className!="u")x.remove();$("say").append(d)}
 function caption(t,cls){if(S.text||cls=="bad")show(t,cls)}
+function heard(t){const d=document.createElement("div");d.className="u fix";d.textContent="You: "+t;d.title="Not what you said? Tap to fix it";d.tabIndex=0;
+ const fix=()=>{halt();status("idle","Fix the words and press Send");$("type").value=t;$("type").focus();$("type").select()};d.onclick=fix;d.onkeydown=e=>{if(e.key=="Enter")fix()};
+ $("say").replaceChildren(d);const h=document.createElement("small");h.className="hint";h.textContent="Wrong? Tap your words to fix them.";$("say").append(h);setTimeout(()=>h.remove(),6000)}
 function trouble(e){if(e.name=="AbortError")return;status("idle");setFeel("worry",3000);show(e.message,"bad")}
 function setAgent(a,save){if(a!="xiaozhi"&&!S.agents.includes(a))a="Altheon";if(a=="xiaozhi"&&!S.xzLinked)a="Altheon";const ch=a!=agent;agent=a;S.agent=a;document.documentElement.style.setProperty("--c",LOOK[a].c);$("who").textContent=a=="xiaozhi"?S.xzName:a;
  if(ch)setFeel("happy",1600);drawAgents();if(save)call("/api/settings",{agent:a}).catch(trouble)}
@@ -374,7 +381,7 @@ async function turn(tapped){const me=run;await openMic();await openOut();if(me!=
  if(tapped)status("thinking");const h=await call("/api/hear",wav(rec),true);if(me!=run)return;if(!h.text){if(tapped)status("idle","I didn't catch that");return}
  if(!tapped&&!h.called)return;
  if(h.called){const a=S.xzLinked&&h.called==S.xzName?"xiaozhi":h.called;if(a!=agent)setAgent(a,true)}
- caption("You: "+h.text,"u");if(agent=="xiaozhi")return xiaozhi(h.text);await answer(h.text)}
+ heard(h.text);if(agent=="xiaozhi")return xiaozhi(h.text);await answer(h.text)}
 async function go(f){if(busy)return;busy=true;const me=++run;try{await f()}catch(e){if(me==run)trouble(e);else if(e.name!="AbortError")console.log(e);if(me==run&&S.always)await new Promise(z=>setTimeout(z,6000))}finally{if(me==run){busy=false;if(!$("status").textContent.startsWith("I didn't"))status("idle");kick()}}}
 function kick(){if(S.always&&S.ready&&!busy&&!document.querySelector("dialog[open]"))setTimeout(()=>{if(S.always&&!busy)go(()=>turn(false))},50)}
 function talk(){if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi")return go(()=>xiaozhi(null));if(!S.ready)return openSettings();go(()=>turn(true))}
@@ -408,12 +415,12 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("guard").checked=S.guard;$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"?S.look:"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
-for(const k of["control","popups","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});
+for(const k of["control","popups","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});$("guard").onchange=e=>put({noGuard:!e.target.checked}).then(()=>closeMic());
 $("name").onchange=e=>put({name:e.target.value});$("city").onchange=e=>put({city:e.target.value});$("xzName").onchange=e=>put({xzName:e.target.value});
 $("mic").onchange=async e=>{await put({mic:e.target.value});closeMic();vad.floor=0};$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
 $("vol").onchange=async e=>{await put({volume:+e.target.value});await openOut();chime()};[...$("sens").children].forEach((b,i)=>b.onclick=async()=>{await put({sens:i});vad.floor=0;[...$("sens").children].forEach((c,j)=>c.className=j==i?"on":"")});

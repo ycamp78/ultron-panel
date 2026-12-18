@@ -167,7 +167,15 @@ Please: only add people who agree to it, tell your household and visitors that c
 running, and do not point cameras at the street or neighbours (in the EU, face data is protected by the GDPR).
 
 STEPS
-1. Install "Docker Desktop" (docker.com). Restart the computer. Open Docker Desktop once and let it finish starting.
+1. Install Docker Desktop (a free program that runs Frigate in its own box):
+   a. In your browser go to  docker.com  and choose Download Docker Desktop, then Windows (the AMD64 version for a normal PC).
+   b. Open the downloaded file. Keep "Use WSL 2 instead of Hyper-V" ticked. Press OK and wait.
+   c. Press "Close and restart" when it finishes. The computer restarts.
+   d. After the restart Docker Desktop opens by itself. Accept the agreement. If it asks you to sign in, you can skip that.
+      If Windows asks to install or update "WSL", say yes.
+   e. Wait until the bottom left of the Docker window says "Engine running" (a green icon). Leave it open or minimised.
+   If it says that virtualization is turned off, restart the computer, open its BIOS (often the Delete or F2 key at
+   start-up) and switch on "Virtualization" (also called Intel VT-x or AMD-V). Ask a friend if you are unsure.
    Frigate does not officially support Windows; it works through Docker Desktop, using the processor only (no graphics
    card or Coral stick). Expect the computer to work harder while it watches.
 2. Double-click "Start Frigate.bat". The first time it downloads about 2 GB.
