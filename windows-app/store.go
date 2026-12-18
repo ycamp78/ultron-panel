@@ -95,7 +95,6 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
-	st.Mig = 1
 	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
 	if b, err := os.ReadFile(dataFile()); err == nil {
 		json.Unmarshal(b, &st)
@@ -120,6 +119,8 @@ func loadStore() {
 		for i := range st.Cals {
 			st.Cals[i].URL = unlock(st.Cals[i].URL)
 		}
+	} else {
+		st.Mig = 1 // a new install already starts with Meteo.it first
 	}
 }
 
