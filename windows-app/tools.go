@@ -291,6 +291,10 @@ func webSearch(q string) string {
 	if q == "" {
 		return "What should be searched?"
 	}
+	if isLocal() { // the search needs Google's cloud model; the offline brain can't do it
+		popup("https://www.google.com/search?q="+url.QueryEscape(q), 1000, 720)
+		return "Offline mode: Altheon cannot search by itself. A Google results page for the question is open in a small window and the user reads it. Say so."
+	}
 	for _, m := range chatModels {
 		r, err := post(base+"/models/"+m+":generateContent", obj{"contents": []obj{{"role": "user", "parts": []obj{{"text": q + "\n(Answer in at most 120 words, with dates and the names of the sources.)"}}}},
 			"tools": []obj{{"google_search": obj{}}}}, false)

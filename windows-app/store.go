@@ -36,8 +36,10 @@ type settings struct {
 	Popups       bool     `json:"popups"` // small window for each task
 	WeatherOrder []string `json:"weatherOrder"`
 	SpotifyID    string   `json:"spotifyId"`
-	Loc          string   `json:"loc"`     // weather place: "" = automatic, ip, gps, city
-	Country      string   `json:"country"` // shop country: it, uk, de, fr, es, com
+	Brain        string   `json:"brain"`      // "" or "gemini" = Gemini, "local" = Ollama on this computer
+	LocalModel   string   `json:"localModel"` // Ollama model name
+	Loc          string   `json:"loc"`        // weather place: "" = automatic, ip, gps, city
+	Country      string   `json:"country"`    // shop country: it, uk, de, fr, es, com
 }
 type spotTok struct {
 	Refresh string `json:"refresh"` // kept encrypted for this Windows account
@@ -159,7 +161,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "loc": s.Loc, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -193,6 +195,17 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		get("popups", &s.Popups)
 		get("country", &s.Country)
 		get("loc", &s.Loc)
+		get("brain", &s.Brain)
+		if s.Brain != "local" {
+			s.Brain = ""
+		}
+		if v, ok := in["localModel"]; ok {
+			var m string
+			json.Unmarshal(v, &m)
+			if m = strings.TrimSpace(m); m == "" || modelRe.MatchString(m) {
+				s.LocalModel = m
+			}
+		}
 		if s.Loc != "" && s.Loc != "ip" && s.Loc != "gps" && s.Loc != "city" {
 			s.Loc = ""
 		}

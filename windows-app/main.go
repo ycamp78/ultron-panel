@@ -167,6 +167,8 @@ func main() {
 	m.HandleFunc("/api/cam/stream", guard(hCamStream))
 	m.HandleFunc("/view/camera", guard(hCamPage))
 	m.HandleFunc("/api/home", guard(hHome))
+	m.HandleFunc("/api/local/status", guard(hLocalStatus))
+	m.HandleFunc("/api/local/pull", guard(hLocalPull))
 	m.HandleFunc("/api/cals", guard(hCals))
 	m.HandleFunc("/api/spotify", guard(hSpotConnect))
 	m.HandleFunc("/spotify/callback", hSpotCallback)

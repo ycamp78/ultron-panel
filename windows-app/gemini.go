@@ -78,6 +78,12 @@ type toolCall struct {
 
 // One question to the chat service; other models are tried when one is busy.
 func ask(step string, body obj) (content string, msg json.RawMessage, calls []toolCall, err error) {
+	if isLocal() {
+		if t, ok := body["tools"].([]obj); ok {
+			body["tools"] = trimTools(t)
+		}
+		return askLocal(step, body)
+	}
 	if current().Key == "" {
 		return "", nil, nil, errors.New("Add your Gemini key in Settings.")
 	}
@@ -133,6 +139,15 @@ func hHear(w http.ResponseWriter, r *http.Request) {
 	}
 	if s := current(); s.XzURL != "" {
 		names = append(names, s.XzName)
+	}
+	if isLocal() {
+		t, err := localHear(wav)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, obj{"text": t, "lang": "", "called": called(t, names)})
+		return
 	}
 	c, _, _, err := ask("hear", obj{"messages": []obj{{"role": "user", "content": []obj{
 		{"type": "text", "text": "Transcribe the speech in this recording word for word, in the language spoken. Do not answer it or translate it. " +

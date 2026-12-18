@@ -46,6 +46,9 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 <dialog id="set"><header><h2>Settings</h2><button data-x>Close</button></header><div class="in">
  <h3>Gemini</h3><label for="key">Gemini key <span id="haskey"></span></label><div class="row"><input id="key" type="password" autocomplete="off" placeholder="Paste your key"><button id="savekey">Save</button></div>
  <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays on this computer, encrypted for your Windows account.</small>
+ <h3>Brain</h3><label for="brain">Who thinks</label><select id="brain"><option value="">Gemini (online, smartest)</option><option value="local">Offline model on this computer (Ollama)</option></select>
+ <div id="offBox" hidden><small id="offMsg"></small><div class="row"><input id="offModel" maxlength="60" aria-label="Offline model name"><button id="offDl" type="button">Download model</button></div><small id="offPct"></small>
+ <details><summary>How to set up offline (about 10 minutes)</summary><small><b>1. Thinking.</b> Install Ollama from ollama.com (free), open it once, then press Download model here. The default, qwen3.5:2b, fits a 4 GB video card.<br><b>2. Speaking.</b> Uses the voices already in Windows. Nothing to install.<br><b>3. Hearing (optional).</b> Make a folder called <b>whisper</b> next to Altheon.exe. Put in it whisper-cli.exe from the whisper.cpp releases on GitHub (ggml-org/whisper.cpp) and a speech file such as ggml-small-q5_1.bin (190 MB) from huggingface.co/ggerganov/whisper.cpp. Until then, type to Altheon.<br>Web search can't work offline: it opens a Google page for you to read. Weather and calendar still use the internet.</small></details></div>
  <h3>Sound</h3><label for="mic">Microphone</label><select id="mic"></select><label for="spk">Speaker</label><select id="spk"></select>
  <small>Bluetooth speakers and USB microphones show up here once they work in Windows. An Amazon Echo can be used as a Bluetooth speaker.</small>
  <label for="vol">Altheon's volume</label><input id="vol" type="range" min="0" max="1" step=".05">
@@ -193,9 +196,9 @@ let out,gain,ana,buf,t0=0,srcs=new Set(),speakUntil=0;
 async function openOut(){if(!out){out=new AudioContext({sampleRate:24000});gain=out.createGain();ana=out.createAnalyser();ana.fftSize=512;buf=new Float32Array(512);gain.connect(ana);ana.connect(out.destination)}
  gain.gain.value=S.volume;try{if(out.setSinkId&&out.sinkId!==(S.speaker||""))await out.setSinkId(S.speaker||"")}catch(e){try{await out.setSinkId("")}catch(_){}}if(out.state!="running")await out.resume()}
 function play(f32){const b=out.createBuffer(1,f32.length,24000);b.copyToChannel(f32,0);const s=out.createBufferSource();s.buffer=b;s.connect(gain);if(t0<out.currentTime+.02)t0=out.currentTime+.12;s.start(t0);t0+=b.duration;srcs.add(s);s.onended=()=>srcs.delete(s)}
-function silence(){for(const s of srcs)try{s.stop()}catch(e){}srcs.clear();t0=0}
-const sounding=()=>out&&t0>out.currentTime-.05;
-function level(o,dt){let v=0;if(sounding()){ana.getFloatTimeDomainData(buf);let a=0;for(const x of buf)a+=x*x;v=Math.min(1,Math.sqrt(a/512)*5/Math.max(.2,S.volume||1));speakUntil=now()+450}return o+(v-o)*(1-Math.exp(-dt*(v>o?38:14)))}
+function silence(){for(const s of srcs)try{s.stop()}catch(e){}srcs.clear();t0=0;ttsOn=false;try{speechSynthesis.cancel()}catch(e){}}
+const sounding=()=>ttsOn||(out&&t0>out.currentTime-.05);
+function level(o,dt){let v=0;if(ttsOn){v=.22+.4*Math.abs(Math.sin(now()/85))*(.55+.45*Math.random());speakUntil=now()+450}else if(sounding()){ana.getFloatTimeDomainData(buf);let a=0;for(const x of buf)a+=x*x;v=Math.min(1,Math.sqrt(a/512)*5/Math.max(.2,S.volume||1));speakUntil=now()+450}return o+(v-o)*(1-Math.exp(-dt*(v>o?38:14)))}
 function chime(){for(const[f,d]of[[660,0],[880,.1]]){const o=out.createOscillator(),e=out.createGain(),a=out.currentTime+d;o.frequency.value=f;e.gain.setValueAtTime(0,a);e.gain.linearRampToValueAtTime(.12,a+.01);e.gain.linearRampToValueAtTime(0,a+.1);o.connect(e);e.connect(gain);o.start(a);o.stop(a+.11)}}
 
 // ---- sound in: 20 ms pieces at 16 kHz -------------------------------------------------
@@ -233,7 +236,7 @@ function setAgent(a,save){if(a!="xiaozhi"&&!S.agents.includes(a))a="Altheon";if(
  if(ch)setFeel("happy",1600);drawAgents();if(save)call("/api/settings",{agent:a}).catch(trouble)}
 function drawAgents(){$("agents").replaceChildren(...S.agents.concat("xiaozhi").map(a=>{const b=document.createElement("button");b.textContent=a=="xiaozhi"?(S.xzLinked?S.xzName:"+ xiaozhi"):a;if(a==agent){b.className="on";b.setAttribute("aria-pressed","true")}b.onclick=()=>{if(a=="xiaozhi"&&!S.xzLinked)return startLink();halt();setAgent(a,true);status("idle");kick()};return b}))}
 function halt(){run++;if(abort)abort.abort();abort=null;if(stopper.fn)stopper.fn();stopper={};silence();if(xz)xz.close();xz=null;busy=false}
-async function speak(text,who){if(abort)abort.abort();abort=new AbortController();const me=run,r=await fetch("/api/speak",{method:"POST",headers:{"X-Altheon":TOKEN},body:JSON.stringify({text,agent:who}),signal:abort.signal});
+async function speak(text,who){if(S.brain=="local")return speakLocal(text,who);if(abort)abort.abort();abort=new AbortController();const me=run,r=await fetch("/api/speak",{method:"POST",headers:{"X-Altheon":TOKEN},body:JSON.stringify({text,agent:who}),signal:abort.signal});
  if(!r.ok)throw Error((await r.text()).trim());const rd=r.body.getReader();let odd=null;status("speaking");
  for(;;){const{done,value}=await rd.read();if(done||me!=run)break;let v=value;if(odd!==null){v=new Uint8Array(value.length+1);v[0]=odd;v.set(value,1);odd=null}const n=v.length>>1;if(v.length&1)odd=v[v.length-1];const d=new DataView(v.buffer,v.byteOffset),f=new Float32Array(n);for(let i=0;i<n;i++)f[i]=d.getInt16(i*2,true)/32768;if(n)play(f)}
  while(me==run&&sounding())await new Promise(z=>setTimeout(z,60))}
@@ -249,8 +252,8 @@ async function turn(tapped){const me=run;await openMic();await openOut();if(me!=
  if(h.called){const a=S.xzLinked&&h.called==S.xzName?"xiaozhi":h.called;if(a!=agent)setAgent(a,true)}
  caption("You: "+h.text,"u");if(agent=="xiaozhi")return xiaozhi(h.text);await answer(h.text)}
 async function go(f){if(busy)return;busy=true;const me=++run;try{await f()}catch(e){if(me==run)trouble(e);else if(e.name!="AbortError")console.log(e);if(me==run&&S.always)await new Promise(z=>setTimeout(z,6000))}finally{if(me==run){busy=false;if(!$("status").textContent.startsWith("I didn't"))status("idle");kick()}}}
-function kick(){if(S.always&&S.hasKey&&!busy&&!document.querySelector("dialog[open]"))setTimeout(()=>{if(S.always&&!busy)go(()=>turn(false))},50)}
-function talk(){if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi")return go(()=>xiaozhi(null));if(!S.hasKey)return openSettings();go(()=>turn(true))}
+function kick(){if(S.always&&S.ready&&!busy&&!document.querySelector("dialog[open]"))setTimeout(()=>{if(S.always&&!busy)go(()=>turn(false))},50)}
+function talk(){if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi")return go(()=>xiaozhi(null));if(!S.ready)return openSettings();go(()=>turn(true))}
 
 // ---- xiaozhi: hearing, thinking and voice happen there -------------------------------------
 function xiaozhi(heard){return new Promise(async(done,bad)=>{const me=run;let sid="",lastT=now(),speaking=false,stopping=false,enc,dec,tick;
@@ -281,7 +284,7 @@ $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("id
 async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();setAgent(S.agent)}
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"?"face":"ring")?"on":"");[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 $("set").addEventListener("close",()=>{status("idle");kick()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
@@ -291,9 +294,9 @@ $("name").onchange=e=>put({name:e.target.value});$("city").onchange=e=>put({city
 $("mic").onchange=async e=>{await put({mic:e.target.value});closeMic();vad.floor=0};$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
 $("vol").onchange=async e=>{await put({volume:+e.target.value});await openOut();chime()};[...$("sens").children].forEach((b,i)=>b.onclick=async()=>{await put({sens:i});vad.floor=0;[...$("sens").children].forEach((c,j)=>c.className=j==i?"on":"")});
 $("xzBtn").onclick=async()=>{if(S.xzLinked){await put({xzUnlink:true});$("xzBtn").textContent="Link"}else startLink()};$("fresh").onclick=()=>{call("/api/new",{});$("say").replaceChildren();$("set").close()};
-$("mTap").onclick=async()=>{halt();await put({always:false});closeMic();status("idle")};$("mAlways").onclick=async()=>{halt();if(!S.hasKey)return openSettings();try{await openMic();await openOut()}catch(e){return trouble(e)}await put({always:true});status("idle");kick()};
+$("mTap").onclick=async()=>{halt();await put({always:false});closeMic();status("idle")};$("mAlways").onclick=async()=>{halt();if(!S.ready)return openSettings();try{await openMic();await openOut()}catch(e){return trouble(e)}await put({always:true});status("idle");kick()};
 $("face").onclick=$("talk").onclick=talk;$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
-$("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;if(!S.hasKey&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
+$("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;if(!S.ready&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
 addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT|SELECT/.test(e.target.tagName))return;if(e.code=="Space"){e.preventDefault();if(!e.repeat)talk()}else if(e.key=="Escape"&&busy){halt();status("idle");kick()}});
 
 // ---- devices and cameras ---------------------------------------------------------------------
@@ -319,6 +322,23 @@ $("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal(
 function drawSpot(){$("spId").value=S.spotifyId||"";$("spOn").textContent=S.spotifyOn?"(connected)":"";$("spBtn").textContent=S.spotifyOn?"Disconnect":"Connect Spotify";$("spId").disabled=!!S.spotifyOn}
 $("spBtn").onclick=async()=>{try{if(S.spotifyOn){await call("/api/spotify",{off:true});await load();drawSpot();$("spMsg").textContent="Disconnected.";return}
  await call("/api/spotify",{clientId:$("spId").value});$("spMsg").textContent="Spotify's page is open in your browser. Sign in and press Agree, then come back here."}catch(e){$("spMsg").textContent=e.message}};
+
+// ---- offline brain -------------------------------------------------------------------------------
+async function offline(){$("offBox").hidden=S.brain!="local";$("brain").value=S.brain||"";if(S.brain!="local")return;$("offModel").value=S.localModel||"";
+ try{const o=await call("/api/local/status");$("offMsg").textContent=(o.ollama?"Ollama is running. ":"Ollama is not running: install it from ollama.com and open it. ")+(o.ollama?(o.modelReady?"The model is ready. ":"The model is not downloaded yet. "):"")+(o.whisper?"Offline hearing is ready.":"Offline hearing: not set up, so type to Altheon.")}catch(e){$("offMsg").textContent=e.message}}
+$("brain").onchange=async e=>{await put({brain:e.target.value});offline();if(S.ready&&!$("set").open)kick()};
+$("offModel").onchange=async e=>{await put({localModel:e.target.value.trim()});offline()};
+$("offDl").onclick=async()=>{$("offPct").textContent="Starting…";try{await call("/api/local/pull",{model:$("offModel").value.trim()||"qwen3.5:2b"})}catch(e){$("offPct").textContent=e.message}};
+// speaking with the Windows voices, no cloud
+let ttsOn=false;const LANGW={it:/\b(il|lo|la|che|non|sono|per|con|una|di|è|ciao|grazie|come|molto)\b/gi,en:/\b(the|and|is|you|are|to|of|it|that|with|hello|how)\b/gi,es:/\b(el|los|las|que|y|es|una|por|con|hola|gracias)\b/gi,fr:/\b(le|les|des|est|et|vous|une|pour|que|bonjour|merci)\b/gi,de:/\b(der|die|das|und|ist|nicht|ein|ich|mit|danke|hallo)\b/gi};
+function langOf(t){let b="",n=0;for(const k in LANGW){const c=(t.match(LANGW[k])||[]).length;if(c>n){n=c;b=k}}return b||(navigator.language||"en").slice(0,2)}
+const FEM=/elsa|zira|hedda|helena|hortense|sabina|paola|maria|susan|hazel|katja|denise|elvira|isabella|irma|jenny|aria|emma|female/i,MAL=/cosimo|david|mark|stefan|pablo|paul|george|guy|conrad|alvaro|diego|claude|ryan|davis|male/i;
+async function voices(){let v=speechSynthesis.getVoices();if(!v.length)await new Promise(z=>{speechSynthesis.onvoiceschanged=z;setTimeout(z,600)});return speechSynthesis.getVoices()}
+async function speakLocal(text,who){const me=run,code=langOf(text),she=!!(LOOK[who]&&LOOK[who].she),all=(await voices()).filter(v=>v.localService!==false),
+ ofl=all.filter(v=>v.lang.toLowerCase().startsWith(code)),pool=ofl.length?ofl:all,v=pool.find(x=>(she?FEM:MAL).test(x.name))||pool[0];
+ const parts=text.match(/[^.!?…]+[.!?…]*/g)||[text];status("speaking");ttsOn=true;
+ try{for(const part of parts){if(me!=run)break;const t=part.trim();if(!t)continue;await new Promise(done=>{const u=new SpeechSynthesisUtterance(t);if(v){u.voice=v;u.lang=v.lang}else u.lang=code;u.pitch=she?1.1:.95;u.volume=S.volume;u.onend=u.onerror=done;speechSynthesis.speak(u)})}}
+ finally{ttsOn=false;speakUntil=now()+400}}
 
 // ---- home: clock, weather, calendar --------------------------------------------------------------
 function tick(){const d=new Date();$("clkT").textContent=d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});$("clkD").textContent=d.toLocaleDateString([],{weekday:"long",day:"numeric",month:"long"})}
@@ -368,8 +388,9 @@ let due=[];async function remind(){if(!due.length||busy&&mode!="idle")return;con
 setInterval(remind,1000);
 ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.push(data);
  else if(kind=="addon")askAddon(data);
+ else if(kind=="pull"){if(data.error)$("offPct").textContent=data.error;else if(data.done){$("offPct").textContent="Downloaded: "+data.model;load().then(offline)}else $("offPct").textContent=(data.status||"")+(data.pct>=0?" "+data.pct+"%":"")}
  else if(kind=="spotify"){load().then(()=>{drawSpot();$("spMsg").textContent="Spotify is connected."})}
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
-load().then(()=>{status("idle");home();if(!S.hasKey)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
+load().then(()=>{status("idle");home();if(!S.ready)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
 </script></body></html>
