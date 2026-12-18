@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +33,7 @@ func TestFrigate(t *testing.T) {
 	st.Set.Control, st.Set.Frigate = true, ""
 	oldLAN := isLAN
 	defer func() { isLAN = oldLAN }()
+	isLAN = func(ip net.IP) bool { return ip.IsPrivate() || ip.IsLinkLocalUnicast() } // the real rule, whatever earlier tests changed
 	if len(frigateTools()) != 0 || !strings.Contains(frigateSeen("", "", 0), "not connected") {
 		t.Fatal("unset")
 	}
