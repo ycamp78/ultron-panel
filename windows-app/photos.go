@@ -106,3 +106,34 @@ func hPhoto(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method", 405)
 	}
 }
+
+// The face-finding library (MediaPipe, Apache-2.0) that lives inside Altheon.exe. Plain public files, read-only.
+func hFaceLib(w http.ResponseWriter, r *http.Request) {
+	n := strings.TrimPrefix(r.URL.Path, "/mp/")
+	if n == "" || strings.ContainsAny(n, "/\\") || strings.HasPrefix(n, ".") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := web.ReadFile("web/mp/" + n)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch filepath.Ext(n) {
+	case ".js":
+		w.Header().Set("Content-Type", "text/javascript")
+	case ".wasm":
+		w.Header().Set("Content-Type", "application/wasm")
+	case ".txt":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	w.Header().Set("Cache-Control", "max-age=86400")
+	w.Header().Set("Access-Control-Allow-Origin", "*") // the finder frame is sealed (no origin of its own); these are public library files
+	if n == "finder.html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'; worker-src blob:; img-src blob: data:")
+	}
+	w.Write(b)
+}

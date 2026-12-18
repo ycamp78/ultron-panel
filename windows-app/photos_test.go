@@ -55,3 +55,33 @@ func TestPhotoEndpoint(t *testing.T) {
 		t.Fatal("path")
 	}
 }
+
+func TestFaceLibServing(t *testing.T) {
+	get := func(p string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		hFaceLib(w, httptest.NewRequest("GET", p, nil))
+		return w
+	}
+	if w := get("/mp/face_mesh.js"); w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") {
+		t.Fatalf("js: %d", w.Code)
+	}
+	if w := get("/mp/face_mesh_solution_simd_wasm_bin.wasm"); w.Code != 200 || w.Header().Get("Content-Type") != "application/wasm" {
+		t.Fatalf("wasm: %d", w.Code)
+	}
+	w := get("/mp/finder.html")
+	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatal("finder policy")
+	}
+	for _, p := range []string{"/mp/", "/mp/../main.go", "/mp/..%2Fmain.go", "/mp/a/b", "/mp/.hidden", "/mp/nothing.js", "/mp/x\\y"} {
+		if w := get(p); w.Code != 404 {
+			t.Fatalf("%s gave %d", p, w.Code)
+		}
+	}
+	// the main page must stay strict: no eval, no outside scripts
+	pg := httptest.NewRecorder()
+	hPage(pg, httptest.NewRequest("GET", "http://localhost:"+port+"/", nil))
+	csp := pg.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "unsafe-eval") || strings.Contains(csp, "script-src 'self'") {
+		t.Fatal("main page policy too loose: " + csp)
+	}
+}

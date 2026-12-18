@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>face finder</title><script src="face_mesh.js"></script><script>
+// Runs in a sealed frame (no access to the app's keys). It receives a picture, answers with where the face points are.
+"use strict";
+let fm=null,wait=null;
+async function boot(){fm=new FaceMesh({locateFile:n=>n});fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+ fm.onResults(r=>{const w=wait;wait=null;if(w)w(r.multiFaceLandmarks&&r.multiFaceLandmarks[0]||null)});await fm.initialize()}
+const ready=boot();
+addEventListener("message",async e=>{const d=e.data;if(!d||typeof d.id!="number"||!(d.bitmap instanceof ImageBitmap))return;
+ try{await ready;fm.reset();const c=document.createElement("canvas");c.width=d.bitmap.width;c.height=d.bitmap.height;c.getContext("2d").drawImage(d.bitmap,0,0);
+  const l=await new Promise((ok,bad)=>{const t=setTimeout(()=>{wait=null;bad(Error("timeout"))},20000);wait=v=>{clearTimeout(t);ok(v)};fm.send({image:c}).catch(x=>{clearTimeout(t);wait=null;bad(x)})});
+  parent.postMessage({id:d.id,lm:l?l.map(p=>[p.x,p.y]):null},"*")}catch(x){parent.postMessage({id:d.id,err:String(x&&x.message||x)},"*")}});
+ready.then(()=>parent.postMessage({ready:true},"*"),x=>parent.postMessage({ready:false,err:String(x&&x.message||x)},"*"));
+</script>

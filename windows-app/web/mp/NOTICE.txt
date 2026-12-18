@@ -1,0 +1,2 @@
+Face finding for photo avatars: MediaPipe Face Mesh 0.4.1633559619, Apache License 2.0, (c) Google LLC. https://github.com/google/mediapipe (npm: @mediapipe/face_mesh).
+The files run on this computer only; nothing is sent anywhere.
