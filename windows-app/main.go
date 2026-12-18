@@ -173,6 +173,7 @@ func main() {
 	m.HandleFunc("/api/tv", guard(hTV))
 	m.HandleFunc("/api/bt", guard(hBT))
 	m.HandleFunc("/api/frigate", guard(hFrigate))
+	m.HandleFunc("/api/frigate/setup", guard(hFrigateSetup))
 	m.HandleFunc("/api/remote", guard(hRemoteSettings))
 	m.HandleFunc("/api/local/status", guard(hLocalStatus))
 	m.HandleFunc("/api/local/pull", guard(hLocalPull))
