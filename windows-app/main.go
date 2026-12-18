@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html web/remote.html web/mp
+//go:embed web/index.html web/remote.html web/vr.html web/mp web/vr
 var web embed.FS
 
 const port = "47615" // fixed: Windows remembers the microphone permission for this address
@@ -155,6 +155,7 @@ func main() {
 	m.HandleFunc("/api/settings", guard(hSettings))
 	m.HandleFunc("/api/photo", guard(hPhoto))
 	m.HandleFunc("/api/panelphoto", guard(hPanelPhoto))
+	m.HandleFunc("/api/vr", guard(hVRSettings))
 	m.HandleFunc("/api/hear", guard(hHear))
 	m.HandleFunc("/api/chat", guard(hChat))
 	m.HandleFunc("/api/speak", guard(hSpeak))
@@ -200,6 +201,7 @@ func main() {
 	}
 	go runReminders()
 	go remoteSync()
+	go vrSync()
 	if len(os.Args) < 2 || os.Args[1] != "--server" {
 		go watchWindow()
 		go openWindow(url)

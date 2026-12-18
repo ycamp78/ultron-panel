@@ -69,6 +69,9 @@ func hPhoto(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown agent", 400)
 		return
 	}
+	if hPhotoExtra(w, r, n) {
+		return
+	}
 	switch r.Method {
 	case "GET":
 		b, err := os.ReadFile(f)
@@ -80,6 +83,7 @@ func hPhoto(w http.ResponseWriter, r *http.Request) {
 		w.Write(b)
 	case "DELETE":
 		os.Remove(f)
+		os.Remove(photoSide(n, ".json"))
 		w.Write([]byte("ok"))
 	case "POST":
 		b, err := io.ReadAll(io.LimitReader(r.Body, 6<<20))
@@ -106,6 +110,7 @@ func hPhoto(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "could not save the picture", 500)
 			return
 		}
+		os.Remove(photoSide(n, ".json")) // the old face data belongs to the old picture
 		w.Write([]byte("ok"))
 	default:
 		http.Error(w, "method", 405)

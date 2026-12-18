@@ -28,6 +28,7 @@ type settings struct {
 	City         string   `json:"city"`
 	Name         string   `json:"name"`
 	Look         string   `json:"look"`     // ring, face, live or photo
+	VR           bool     `json:"vr"`       // the VR room is served
 	PanelIP      string   `json:"panelIp"`  // the panel that gets photos
 	PhotoJaw     int      `json:"photoJaw"` // where the mouth line sits in a photo avatar, percent from the top
 	Flirt        bool     `json:"flirt"`
@@ -185,7 +186,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "photoMeta": photoSideAgents(".json"), "photoVideo": photoSideAgents(".mp4"), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "vr": s.VR, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {

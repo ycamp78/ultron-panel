@@ -1,0 +1,1 @@
+three.js (MIT License, Copyright 2010-2026 three.js authors), https://threejs.org - only the parts the VR room uses, minified.
