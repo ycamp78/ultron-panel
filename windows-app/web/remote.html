@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Altheon remote</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:#070b14;color:#e8edf7;font:16px system-ui,sans-serif;padding:10px;max-width:520px;margin:auto;touch-action:manipulation}
+button,input{font:inherit;color:inherit;background:#161e30;border:1px solid #2a3552;border-radius:12px;padding:12px 8px}button:active{background:#2b3a60}input{width:100%}
+.g{display:grid;gap:8px;margin:8px 0}.c3{grid-template-columns:repeat(3,1fr)}.c4{grid-template-columns:repeat(4,1fr)}.c5{grid-template-columns:repeat(5,1fr)}.c2{grid-template-columns:1fr 1fr}
+#pad{height:230px;background:#0e1626;border:1px solid #2a3552;border-radius:16px;touch-action:none;display:flex;align-items:center;justify-content:center;color:#6b7a99;user-select:none}
+h2{font-size:14px;color:#8fa0c4;margin:16px 0 4px;font-weight:600}.d{background:#3a1620;border-color:#7a2a3a}#m{min-height:1.3em;color:#8fa0c4;font-size:14px}#login{margin-top:30vh;text-align:center}
+</style></head><body>
+<div id="login"><h2>Altheon remote</h2><p>PIN shown in Altheon's Settings on the computer</p><input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN"><div class="g"><button id="go">Connect</button></div><div id="lm"></div></div>
+<div id="app" hidden>
+<div id="pad">touchpad: move, tap = click, two fingers = scroll</div>
+<div class="g c3"><button data-t="click" data-b="left">Left</button><button data-t="click" data-b="middle">Middle</button><button data-t="click" data-b="right">Right</button></div>
+<h2>Type</h2><input id="txt" placeholder="type here, then Send" autocomplete="off"><div class="g c2"><button id="send">Send</button><button data-k="enter">Enter</button></div>
+<div class="g c5"><button data-k="esc">Esc</button><button data-k="tab">Tab</button><button data-k="backspace">⌫</button><button data-k="delete">Del</button><button data-k="space">Space</button></div>
+<div class="g c4"><button data-k="left">←</button><button data-k="up">↑</button><button data-k="down">↓</button><button data-k="right">→</button></div>
+<h2>Shortcuts</h2><div class="g c4"><button data-k="ctrl+c">Copy</button><button data-k="ctrl+v">Paste</button><button data-k="ctrl+z">Undo</button><button data-k="ctrl+a">All</button><button data-k="alt+f4">Close</button><button data-a="switch_window">Alt-Tab</button><button data-a="show_desktop">Desktop</button><button data-k="win">Start</button><button data-a="screenshot">Screenshot</button><button data-k="f5">F5</button><button data-k="f11">Full</button><button data-k="ctrl+w">Close tab</button></div>
+<h2>Sound and media</h2><div class="g c4"><button data-k="volume_down">Vol −</button><button data-k="volume_up">Vol +</button><button data-k="mute">Mute</button><button data-k="play_pause">⏯</button><button data-k="previous">⏮</button><button data-k="next">⏭</button></div>
+<h2>Open a program</h2><div class="g c2"><input id="app1" placeholder="e.g. Spotify" autocomplete="off"><button id="open">Open</button></div>
+<h2>Power</h2><div class="g c3"><button data-a="lock">Lock</button><button data-a="sleep">Sleep</button><button data-a="cancel_shutdown">Cancel</button><button class="d" data-a="shutdown" data-sure="Shut the computer down? It waits 30 seconds, and Cancel stops it.">Shut down</button><button class="d" data-a="restart" data-sure="Restart the computer? It waits 30 seconds, and Cancel stops it.">Restart</button></div>
+<div id="m"></div></div>
+<script>
+const $=i=>document.getElementById(i),msg=t=>{$("m").textContent=t||""};
+async function post(p,b){const r=await fetch(p,{method:"POST",headers:{"X-Alt-R":"1","Content-Type":"application/json"},body:JSON.stringify(b)});if(r.status==403){$("app").hidden=true;$("login").hidden=false;throw Error("Sign in again.")}return r.json()}
+async function act(b){try{const o=await post("/r/act",b);if(o.error)msg(o.error);else if(o.msg)msg(o.msg);else msg("")}catch(e){msg(e.message)}}
+$("go").onclick=async()=>{try{const o=await post("/r/login",{pin:$("pin").value.trim()});if(o.error){$("lm").textContent=o.error;return}$("login").hidden=true;$("app").hidden=false;$("pin").value=""}catch(e){$("lm").textContent=e.message}};
+$("pin").onkeydown=e=>{if(e.key=="Enter")$("go").click()};
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.sure&&!confirm(b.dataset.sure))return;
+ if(b.dataset.t=="click")act({t:"click",b:b.dataset.b});else if(b.dataset.k)act({t:"key",k:b.dataset.k});else if(b.dataset.a)act({t:"do",a:b.dataset.a})});
+$("send").onclick=()=>{const s=$("txt").value;if(s){act({t:"text",s});$("txt").value=""}};
+$("open").onclick=()=>{const a=$("app1").value.trim();if(a)act({t:"open",app:a})};
+// touchpad: one finger moves, a short tap clicks, two fingers scroll or (a short tap) right-click
+const pad=$("pad");let last=null,t0=0,moved=0,fingers=0,acc={x:0,y:0},timer=null,sacc=0;
+function flush(){if(acc.x||acc.y){const d={t:"move",dx:Math.round(acc.x),dy:Math.round(acc.y)};acc={x:0,y:0};post("/r/act",d).catch(()=>{})}timer=null}
+pad.addEventListener("touchstart",e=>{e.preventDefault();fingers=Math.max(fingers,e.touches.length);if(e.touches.length==1){t0=Date.now();moved=0;fingers=1}const t=e.touches[0];last={x:t.clientX,y:t.clientY}},{passive:false});
+pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const dx=t.clientX-last.x,dy=t.clientY-last.y;last={x:t.clientX,y:t.clientY};moved+=Math.abs(dx)+Math.abs(dy);
+ if(e.touches.length>=2){sacc+=dy;if(Math.abs(sacc)>14){const n=Math.trunc(sacc/14);sacc-=n*14;post("/r/act",{t:"scroll",d:-n}).catch(()=>{})}}
+ else{acc.x+=dx*1.6;acc.y+=dy*1.6;if(!timer)timer=setTimeout(flush,33)}},{passive:false});
+pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length==0){if(Date.now()-t0<250&&moved<10){act({t:"click",b:fingers>=2?"right":"left"})}fingers=0;last=null;sacc=0}},{passive:false});
+</script></body></html>

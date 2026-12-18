@@ -40,6 +40,8 @@ type settings struct {
 	LocalModel   string   `json:"localModel"` // Ollama model name
 	Samsung      string   `json:"samsung"`    // address of the user's Samsung TV
 	LG           string   `json:"lg"`         // address of the user's LG TV
+	Remote       bool     `json:"remote"`     // the phone remote is switched on
+	RemotePIN    string   `json:"remotePin"`  // kept encrypted for this Windows account
 	Frigate      string   `json:"frigate"`    // address of the user's Frigate camera system
 	Proj         string   `json:"proj"`       // address of the user's Android projector
 	Fire         string   `json:"fire"`       // address of the user's Fire TV on the home network
@@ -121,7 +123,7 @@ func loadStore() {
 			}
 			st.Mig = 1
 		}
-		st.Set.Key, st.Set.XzToken = unlock(st.Set.Key), unlock(st.Set.XzToken)
+		st.Set.Key, st.Set.XzToken, st.Set.RemotePIN = unlock(st.Set.Key), unlock(st.Set.XzToken), unlock(st.Set.RemotePIN)
 		for i := range st.Cams {
 			st.Cams[i].Pass = unlock(st.Cams[i].Pass)
 		}
@@ -141,7 +143,7 @@ func loadStore() {
 // call with stMu held
 func saveStore() error {
 	c := st
-	c.Set.Key, c.Set.XzToken = lock(st.Set.Key), lock(st.Set.XzToken)
+	c.Set.Key, c.Set.XzToken, c.Set.RemotePIN = lock(st.Set.Key), lock(st.Set.XzToken), lock(st.Set.RemotePIN)
 	c.Spot.Refresh = lock(st.Spot.Refresh)
 	c.TV = tvKeys{lock(st.TV.Samsung), lock(st.TV.LG)}
 	c.Cals = make([]calSrc, len(st.Cals))
@@ -174,7 +176,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
+		"text": s.Text, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {

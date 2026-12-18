@@ -48,6 +48,9 @@ func toolList() []obj {
 	t = append(t, btTools()...)
 	t = append(t, frigateTools()...)
 	if current().Control {
+		t = append(t, pcTools()...)
+	}
+	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
 			fn("open_app", "Open a program from the Windows Start menu.", []string{"name"}, obj{"name": str("e.g. Word, Spotify, Calculator")}),
@@ -78,6 +81,9 @@ func runTool(name string, a map[string]any) string {
 		return r
 	}
 	if r, ok := runFrigateTool(name, a); ok {
+		return r
+	}
+	if r, ok := runPCTool(name, a); ok {
 		return r
 	}
 	if r, ok := runMusicTool(name, a); ok {
