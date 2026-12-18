@@ -27,8 +27,9 @@ type wsource struct {
 var wCatalog = []wsource{
 	{"openmeteo", "Open-Meteo", false}, {"metno", "MET Norway", false}, {"wttr", "wttr.in", false},
 	{"owm", "OpenWeatherMap", true}, {"weatherapi", "WeatherAPI", true},
+	{"meteoit", "Meteo.it (opens its page)", false},
 }
-var defaultWeatherOrder = []string{"openmeteo", "metno", "wttr"}
+var defaultWeatherOrder = []string{"meteoit", "openmeteo", "metno", "wttr"}
 
 var wttrURL, metnoURL, owmURL, wapiURL = "https://wttr.in", "https://api.met.no", "https://api.openweathermap.org", "https://api.weatherapi.com"
 
@@ -70,36 +71,99 @@ func where(p place) string {
 	return p.Name
 }
 
+// Open-Meteo, with its Italian model (ARPAE ICON 2I, about 2 km, 3 days) when the place is in Italy.
+// If that model has no answer, the ordinary Open-Meteo forecast is used.
+type omData struct {
+	T, W        *float64
+	C           *int
+	Time        []string
+	DC          []*int
+	Max, Min, R []*float64
+	Model       string
+}
+
+func inItaly(p place) bool {
+	switch strings.ToLower(p.Country) {
+	case "italy", "italia", "it":
+		return true
+	case "":
+		return p.Lat >= 36.3 && p.Lat <= 47.2 && p.Lon >= 6.5 && p.Lon <= 18.9
+	}
+	return false
+}
+
+func omForecast(p place, withRain bool) (omData, error) {
+	daily := "weather_code,temperature_2m_max,temperature_2m_min"
+	if withRain {
+		daily += ",precipitation_probability_max"
+	}
+	try := func(model string, days int) (omData, bool) {
+		var f struct {
+			Current struct {
+				T *float64 `json:"temperature_2m"`
+				C *int     `json:"weather_code"`
+				W *float64 `json:"wind_speed_10m"`
+			}
+			Daily struct {
+				Time []string
+				C    []*int     `json:"weather_code"`
+				Max  []*float64 `json:"temperature_2m_max"`
+				Min  []*float64 `json:"temperature_2m_min"`
+				R    []*float64 `json:"precipitation_probability_max"`
+			}
+		}
+		u := fmt.Sprintf("%s/v1/forecast?latitude=%.4f&longitude=%.4f&timezone=auto&forecast_days=%d&current=temperature_2m,weather_code,wind_speed_10m&daily=%s", meteoURL, p.Lat, p.Lon, days, daily)
+		if model != "" {
+			u += "&models=" + model
+		}
+		if getJSON(u, &f) != nil || f.Current.T == nil || f.Current.C == nil || len(f.Daily.Max) == 0 || f.Daily.Max[0] == nil || len(f.Daily.Min) == 0 || f.Daily.Min[0] == nil {
+			return omData{}, false
+		}
+		d := omData{T: f.Current.T, C: f.Current.C, W: f.Current.W, Time: f.Daily.Time, DC: f.Daily.C, Max: f.Daily.Max, Min: f.Daily.Min, R: f.Daily.R, Model: model}
+		return d, true
+	}
+	if inItaly(p) {
+		if d, ok := try("italia_meteo_arpae_icon_2i", 3); ok {
+			return d, nil
+		}
+	}
+	if d, ok := try("", 4); ok {
+		return d, nil
+	}
+	return omData{}, errors.New("not reachable")
+}
+
+func fv(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
 func srcOpenMeteo(p place, _ string) (string, error) {
 	if !p.HasLL {
 		return "", errors.New("needs the place's position")
 	}
-	var f struct {
-		Current struct {
-			T float64 `json:"temperature_2m"`
-			C int     `json:"weather_code"`
-			W float64 `json:"wind_speed_10m"`
-		}
-		Daily struct {
-			Time []string
-			C    []int     `json:"weather_code"`
-			Max  []float64 `json:"temperature_2m_max"`
-			Min  []float64 `json:"temperature_2m_min"`
-			R    []float64 `json:"precipitation_probability_max"`
-		}
+	f, err := omForecast(p, true)
+	if err != nil {
+		return "", err
 	}
-	if getJSON(fmt.Sprintf("%s/v1/forecast?latitude=%f&longitude=%f&timezone=auto&forecast_days=4&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max", meteoURL, p.Lat, p.Lon), &f) != nil {
-		return "", errors.New("not reachable")
+	code := 0
+	if f.C != nil {
+		code = *f.C
 	}
-	s := fmt.Sprintf("%s now: %.0f °C, %s, wind %.0f km/h.", where(p), f.Current.T, sky(f.Current.C), f.Current.W)
-	for i, d := range f.Daily.Time {
-		if i < len(f.Daily.C) && i < len(f.Daily.Max) && i < len(f.Daily.Min) {
-			s += fmt.Sprintf(" %s: %.0f to %.0f °C, %s", d, f.Daily.Min[i], f.Daily.Max[i], sky(f.Daily.C[i]))
-			if i < len(f.Daily.R) {
-				s += fmt.Sprintf(", rain %.0f%%", f.Daily.R[i])
+	s := fmt.Sprintf("%s now: %.0f °C, %s, wind %.0f km/h.", where(p), fv(f.T), sky(code), fv(f.W))
+	for i, d := range f.Time {
+		if i < len(f.DC) && i < len(f.Max) && i < len(f.Min) && f.DC[i] != nil && f.Max[i] != nil && f.Min[i] != nil {
+			s += fmt.Sprintf(" %s: %.0f to %.0f °C, %s", d, *f.Min[i], *f.Max[i], sky(*f.DC[i]))
+			if i < len(f.R) && f.R[i] != nil {
+				s += fmt.Sprintf(", rain %.0f%%", *f.R[i])
 			}
 			s += "."
 		}
+	}
+	if f.Model != "" {
+		s += " (Italian forecast model.)"
 	}
 	return s, nil
 }
@@ -239,7 +303,7 @@ func srcWeatherAPI(p place, city string) (string, error) {
 }
 
 var wFuncs = map[string]func(place, string) (string, error){
-	"openmeteo": srcOpenMeteo, "metno": srcMetNo, "wttr": srcWttr, "owm": srcOWM, "weatherapi": srcWeatherAPI,
+	"meteoit": func(place, string) (string, error) { return "", errors.New("page only") }, "openmeteo": srcOpenMeteo, "metno": srcMetNo, "wttr": srcWttr, "owm": srcOWM, "weatherapi": srcWeatherAPI,
 }
 
 func wkey(id string) string {
@@ -251,21 +315,25 @@ func wkey(id string) string {
 // The window always opens (the user asked for a task window); then the sources are tried in order.
 func weather(city string) string {
 	p, gerr := geocode(city)
+	order := current().WeatherOrder
+	if len(order) == 0 {
+		order = defaultWeatherOrder
+	}
+	pageNote := ""
 	if popupsOn() {
-		if p.HasLL {
+		if order[0] == "meteoit" {
+			popup(meteoItURL(city), 1000, 720)
+			pageNote = " (The window shows Meteo.it for the user to read. It has no data feed, so the numbers here come from another source.)"
+		} else if p.HasLL {
 			popup(fmt.Sprintf("https://www.windy.com/?%.3f,%.3f,9", p.Lat, p.Lon), 900, 640)
 		} else {
 			popup("https://www.google.com/search?q="+url.QueryEscape("weather "+city), 900, 640)
 		}
 	}
-	order := current().WeatherOrder
-	if len(order) == 0 {
-		order = defaultWeatherOrder
-	}
 	tried := []string{}
 	for _, id := range order {
 		f, ok := wFuncs[id]
-		if !ok {
+		if !ok || id == "meteoit" {
 			continue
 		}
 		name := id
@@ -278,7 +346,7 @@ func weather(city string) string {
 			if len(tried) > 0 {
 				s += " (From " + name + "; the sources before it did not answer.)"
 			}
-			return s
+			return s + pageNote
 		}
 		tried = append(tried, name)
 	}
@@ -323,4 +391,20 @@ func weatherInfo(s settings) []map[string]any {
 		}
 	}
 	return out
+}
+
+// Meteo.it has no data feed and asks not to be read by programs, so Altheon only opens its page for the
+// user. The city numbers are the ones the site itself shows for these cities; other cities use a search.
+var meteoItCities = map[string]string{"torino": "torino-1272", "roma": "roma-58091", "milano": "milano-15146", "napoli": "napoli-63049",
+	"firenze": "firenze-48017", "bologna": "bologna-37006", "palermo": "palermo-82053", "genova": "genova-10025", "venezia": "venezia-27042", "bari": "bari-72006"}
+
+func meteoItURL(city string) string {
+	k := strings.ToLower(strings.TrimSpace(city))
+	if i := strings.IndexAny(k, ",("); i > 0 {
+		k = strings.TrimSpace(k[:i])
+	}
+	if id, ok := meteoItCities[k]; ok {
+		return "https://www.meteo.it/meteo/" + id
+	}
+	return "https://www.google.com/search?q=" + url.QueryEscape("meteo.it meteo "+city)
 }

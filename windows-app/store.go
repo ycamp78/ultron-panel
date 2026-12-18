@@ -57,6 +57,7 @@ type store struct {
 	WKeys     map[string]string `json:"wkeys"`
 	Spot      spotTok           `json:"spot"`
 	Cals      []calSrc          `json:"cals"`
+	Mig       int               `json:"mig"` // settings upgrades already applied
 }
 
 var (
@@ -94,9 +95,20 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
+	st.Mig = 1
 	st.Set = settings{Agent: "Altheon", Look: "ring", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
 	if b, err := os.ReadFile(dataFile()); err == nil {
 		json.Unmarshal(b, &st)
+		if st.Mig < 1 { // 1.9: Meteo.it is the first choice, as asked
+			has := false
+			for _, id := range st.Set.WeatherOrder {
+				has = has || id == "meteoit"
+			}
+			if !has {
+				st.Set.WeatherOrder = append([]string{"meteoit"}, st.Set.WeatherOrder...)
+			}
+			st.Mig = 1
+		}
 		st.Set.Key, st.Set.XzToken = unlock(st.Set.Key), unlock(st.Set.XzToken)
 		for i := range st.Cams {
 			st.Cams[i].Pass = unlock(st.Cams[i].Pass)

@@ -4,7 +4,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -90,24 +89,16 @@ type nowWx struct {
 }
 
 func wxNow(p place) (nowWx, error) {
-	var f struct {
-		Current struct {
-			T float64 `json:"temperature_2m"`
-			C int     `json:"weather_code"`
-			W float64 `json:"wind_speed_10m"`
-		}
-		Daily struct {
-			Max []float64 `json:"temperature_2m_max"`
-			Min []float64 `json:"temperature_2m_min"`
-		}
+	f, err := omForecast(p, false)
+	if err != nil {
+		return nowWx{}, err
 	}
-	if getJSON(fmt.Sprintf("%s/v1/forecast?latitude=%.4f&longitude=%.4f&timezone=auto&forecast_days=1&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min", meteoURL, p.Lat, p.Lon), &f) != nil {
-		return nowWx{}, errors.New("not reachable")
+	code := 0
+	if f.C != nil {
+		code = *f.C
 	}
-	w := nowWx{Place: where(p), Sky: sky(f.Current.C), Temp: f.Current.T, Wind: f.Current.W, Code: f.Current.C}
-	if len(f.Daily.Max) > 0 && len(f.Daily.Min) > 0 {
-		w.Hi, w.Lo = f.Daily.Max[0], f.Daily.Min[0]
-	}
+	w := nowWx{Place: where(p), Sky: sky(code), Temp: fv(f.T), Wind: fv(f.W), Code: code}
+	w.Hi, w.Lo = fv(f.Max[0]), fv(f.Min[0])
 	return w, nil
 }
 
