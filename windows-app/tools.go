@@ -57,6 +57,14 @@ func toolList() []obj {
 			fn("media", "Control the music or video playing on the computer.", []string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"play_pause", "next", "previous", "stop"}}}),
 			fn("computer_volume", "Change the computer's volume.", []string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"up", "down", "mute"}}, "steps": obj{"type": "integer", "description": "1 step = 2 percent, default 5"}}))
 	}
+	if current().Control {
+		t = append(t,
+			fn("show_camera", "Open the live picture of one of the user's saved cameras in a small window, when the user asks to see, open, check or show a camera or device by name.", []string{"name"}, obj{"name": str("the camera's name, e.g. Kitchen; a close match is enough")}),
+			fn("look_at_camera", "Take one picture from a saved camera and look at what is in it, when the user asks what a camera sees.", []string{"name"}, obj{"name": str("the camera's name, e.g. Kitchen; a close match is enough")}),
+			fn("scan_network", "List the devices on the user's home network, when they ask what is on their Wi-Fi or who is connected.", nil, nil),
+			fn("open_router", "Open the home router's own admin page, for example so the user can block a device there. Altheon cannot disconnect a device itself.", nil, nil),
+		)
+	}
 	return t
 }
 
@@ -104,9 +112,12 @@ func runTool(name string, a map[string]any) string {
 		}
 		return shop(text(a, "store"), text(a, "query"))
 	case "show_camera":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
 		c, msg := camByName(text(a, "name"))
-		if msg != "" || !ctl {
-			return msg + " (Needs the permission to open things in Settings.)"
+		if msg != "" {
+			return msg
 		}
 		return watchCamera(c)
 	case "look_at_camera":
