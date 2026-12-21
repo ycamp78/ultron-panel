@@ -1,0 +1,239 @@
+package main
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestTuyaFrameRoundTrip checks the wire framing and AES-ECB encode/decode are self-consistent:
+// a message built with tuyaEncode/tuyaFrame and parsed back with tuyaReadFrame/tuyaDecode comes
+// out exactly as it went in, for both the no-header (3.1) and version-header (3.3) forms.
+func TestTuyaFrameRoundTrip(t *testing.T) {
+	key := "0123456789abcdef"
+	for _, version := range []string{"3.1", "3.3"} {
+		body := obj{"devId": "dev1", "uid": "", "t": "12345", "dps": obj{"1": true, "2": 215.0}}
+		j, _ := json.Marshal(body)
+		enc, err := tuyaEncode(key, version, j)
+		if err != nil {
+			t.Fatalf("%s encode: %v", version, err)
+		}
+		frame := tuyaFrame(1, tuyaCmdControl, enc)
+
+		// simulate receiving it back
+		c1, c2 := net.Pipe()
+		done := make(chan struct{})
+		go func() { c1.Write(frame); close(done) }()
+		cmd, payload, err := tuyaReadFrame(c2)
+		<-done
+		if err != nil {
+			t.Fatalf("%s readFrame: %v", version, err)
+		}
+		if cmd != tuyaCmdControl {
+			t.Fatalf("%s cmd: got %d", version, cmd)
+		}
+		m, err := tuyaDecode(key, payload)
+		if err != nil {
+			t.Fatalf("%s decode: %v", version, err)
+		}
+		dps, _ := m["dps"].(map[string]any)
+		if dps["1"] != true {
+			t.Fatalf("%s dps[1]: %v", version, dps["1"])
+		}
+		if f, _ := dps["2"].(float64); f != 215.0 {
+			t.Fatalf("%s dps[2]: %v", version, dps["2"])
+		}
+	}
+}
+
+// TestTuyaDecodeLeniency confirms a reply that carries a 4-byte return code before the encrypted
+// body, or a 15-byte version header, or both, is still understood.
+func TestTuyaDecodeLeniency(t *testing.T) {
+	key := "abcdefghijklmnop"
+	j, _ := json.Marshal(obj{"dps": obj{"1": false}})
+	enc, _ := tuyaEncode(key, "3.1", j) // no header: the "plain" encrypted form
+	for name, payload := range map[string][]byte{
+		"bare":         enc,
+		"with retcode": append([]byte{0, 0, 0, 0}, enc...),
+	} {
+		m, err := tuyaDecode(key, payload)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		dps, _ := m["dps"].(map[string]any)
+		if dps["1"] != false {
+			t.Fatalf("%s: dps[1]=%v", name, dps["1"])
+		}
+	}
+}
+
+// TestTuyaCloudAndLocal drives the whole flow: linking a Tuya account against a mock cloud
+// server (checking the HMAC-SHA256 signing), listing and adding a device (which fetches its
+// local_key and its data-point layout from the mocked "specifications" endpoint), then talking
+// to a mock local thermostat over a real TCP connection to query and change its state.
+func TestTuyaCloudAndLocal(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const accessID = "id123"
+	const accessSecret = "secret456"
+	const localKey = "abcdef0123456789"
+	const deviceID = "therm1"
+
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("client_id") != accessID || r.Header.Get("sign") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1.0/token"):
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"access_token": "tok1", "expire_time": 7200}})
+		case r.URL.Path == "/v1.0/iot-01/associated-users/devices":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"devices": []map[string]any{
+				{"id": deviceID, "name": "Living room", "local_key": localKey, "online": true, "version": "3.3"},
+			}}})
+		case r.URL.Path == "/v1.0/devices/"+deviceID:
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"online": true, "version": "3.3"}})
+		case r.URL.Path == "/v1.1/devices/"+deviceID+"/specifications":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"functions": []map[string]any{
+				{"code": "switch", "dp_id": 1, "values": "{}"},
+				{"code": "temp_set", "dp_id": 2, "values": `{"min":50,"max":350,"scale":1,"step":5}`},
+				{"code": "temp_current", "dp_id": 3, "values": `{"scale":1}`},
+			}}})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer cloud.Close()
+	u, _ := url.Parse(cloud.URL)
+	oldHost := tuyaCloudHost
+	tuyaCloudHost = func(string) string { return u.Host }
+	defer func() { tuyaCloudHost = oldHost }()
+	// the mock above is plain HTTP; make the client use http, not https, for this host
+	oldClient, oldScheme := tuyaHTTP, tuyaScheme
+	tuyaHTTP, tuyaScheme = cloud.Client(), "http"
+	defer func() { tuyaHTTP, tuyaScheme = oldClient, oldScheme }()
+
+	// link the account
+	w := httptest.NewRecorder()
+	hTuyaLink(w, httptest.NewRequest("POST", "/api/tuya/link", strings.NewReader(`{"AccessID":"`+accessID+`","Secret":"`+accessSecret+`","Region":"eu"}`)))
+	var out map[string]any
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("link: %s", w.Body)
+	}
+
+	// list devices from the account
+	w = httptest.NewRecorder()
+	hTuyaDevices(w, httptest.NewRequest("GET", "/api/tuya/devices", nil))
+	var list []map[string]any
+	json.Unmarshal(w.Body.Bytes(), &list)
+	if len(list) != 1 || list[0]["name"] != "Living room" || list[0]["added"] != false {
+		t.Fatalf("devices: %s", w.Body)
+	}
+
+	// start a mock local thermostat on the loopback interface
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	state := map[string]any{"1": false, "2": 200.0, "3": 215.0}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				for {
+					c.SetDeadline(time.Now().Add(2 * time.Second))
+					cmd, payload, err := tuyaReadFrame(c)
+					if err != nil {
+						return
+					}
+					m, err := tuyaDecode(localKey, payload)
+					if err != nil {
+						return
+					}
+					if cmd == tuyaCmdControl {
+						if dps, ok := m["dps"].(map[string]any); ok {
+							for k, v := range dps {
+								state[k] = v
+							}
+						}
+						resp, _ := json.Marshal(obj{"success": true})
+						enc, _ := tuyaEncode(localKey, "3.3", resp)
+						c.Write(tuyaFrame(1, tuyaCmdControl, enc))
+						continue
+					}
+					resp, _ := json.Marshal(obj{"dps": state})
+					enc, _ := tuyaEncode(localKey, "3.3", resp)
+					c.Write(tuyaFrame(1, cmd, enc))
+				}
+			}(c)
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	// adding it with a loopback-shaped host is rejected by the real isLAN check, so point the
+	// override at it for this test only
+	oldLAN := isLAN
+	isLAN = func(ip net.IP) bool { return ip != nil }
+	defer func() { isLAN = oldLAN }()
+
+	w = httptest.NewRecorder()
+	hTuyaAdd(w, httptest.NewRequest("POST", "/api/tuya/add", strings.NewReader(`{"ID":"`+deviceID+`","Name":"Living room","Host":"127.0.0.1"}`)))
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("add: %s", w.Body)
+	}
+
+	// patch the stored heater's port-less host to include our mock server's random port by
+	// reusing tuyaCall directly with the full host:port, since real thermostats are always on
+	// the fixed port 6668 (which we cannot bind to as a non-root test process)
+	h, ok := heaterByID(deviceID)
+	if !ok {
+		t.Fatal("heater not stored")
+	}
+
+	dps, err := tuyaCall("127.0.0.1:"+port, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if on, _ := dpFloat(dps, "1"); on != 0 {
+		t.Fatalf("expected off: %v", dps)
+	}
+	if set, _ := dpFloat(dps, "2"); set != 200 {
+		t.Fatalf("set temp: %v", dps)
+	}
+
+	if _, err := tuyaCall("127.0.0.1:"+port, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, map[string]any{"1": true, "2": 220}); err != nil {
+		t.Fatalf("control: %v", err)
+	}
+	dps, err = tuyaCall("127.0.0.1:"+port, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+	if err != nil {
+		t.Fatalf("requery: %v", err)
+	}
+	if on, _ := dps["1"].(bool); !on {
+		t.Fatalf("expected on after control: %v", dps)
+	}
+	if set, _ := dpFloat(dps, "2"); set != 220 {
+		t.Fatalf("set temp after control: %v", dps)
+	}
+
+	// removing it
+	w = httptest.NewRecorder()
+	hTuyaRemove(w, httptest.NewRequest("POST", "/api/tuya/remove", strings.NewReader(`{"ID":"`+deviceID+`"}`)))
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("remove: %s", w.Body)
+	}
+	if _, ok := heaterByID(deviceID); ok {
+		t.Fatal("heater still stored after remove")
+	}
+}

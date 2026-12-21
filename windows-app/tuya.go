@@ -1,0 +1,710 @@
+// tuya.go — control for Tuya-based WiFi thermostats (the kind controlled by the Smart Life or
+// Tuya Smart phone app; many brands, including Floureon, sell these). Unlike Blink, actual
+// control happens entirely over the home network, the same as a camera: a one-time step through
+// Tuya's cloud (a free developer account the user links to their own Smart Life account) hands
+// over each device's own secret key and its data-point layout; after that, Altheon talks to the
+// thermostat directly on the LAN, never through Tuya's servers.
+//
+// The local wire format (packet framing, AES-128-ECB with the device's own key used directly,
+// a short plaintext "3.3" header before the encrypted body) comes from the long-standing
+// open-source reverse-engineering of this protocol (tuyapi, pytuya, tinytuya — the same project
+// family Home Assistant's own Tuya support is built on).
+package main
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var tuyaHTTP = &http.Client{Timeout: 15 * time.Second}
+
+// overridable so tests can use a plain-HTTP mock server
+var tuyaScheme = "https"
+
+// overridable so tests can point every cloud call at a mock server
+var tuyaCloudHost = func(region string) string {
+	switch region {
+	case "us":
+		return "openapi.tuyaus.com"
+	case "in":
+		return "openapi.tuyain.com"
+	case "cn":
+		return "openapi.tuyacn.com"
+	default: // eu
+		return "openapi.tuyaeu.com"
+	}
+}
+
+// ---- cloud: link the account, list devices, fetch each one's local key and data-point layout ----
+
+func tuyaSign(id, secret, token, method, path string, body []byte) (sign string, ts string) {
+	now := time.Now().UnixMilli()
+	ts = strconv.FormatInt(now, 10)
+	sum := sha256.Sum256(body)
+	toSign := method + "\n" + hex.EncodeToString(sum[:]) + "\n" + "\n" + path
+	base := id + token + ts + toSign
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(base))
+	return strings.ToUpper(hex.EncodeToString(mac.Sum(nil))), ts
+}
+
+// a cached token for the linked account; refetched once it is close to expiring
+var tuyaTok struct {
+	token string
+	at    time.Time
+	ttl   time.Duration
+}
+
+func tuyaToken() (string, string, error) {
+	stMu.Lock()
+	id, secret, region := st.Tuya.AccessID, unlock(st.Tuya.Secret), st.Tuya.Region
+	stMu.Unlock()
+	if id == "" || secret == "" {
+		return "", "", errors.New("No Tuya account is linked yet. Add it in Settings first.")
+	}
+	host := tuyaCloudHost(region)
+	if tuyaTok.token != "" && time.Since(tuyaTok.at) < tuyaTok.ttl {
+		return host, tuyaTok.token, nil
+	}
+	sign, ts := tuyaSign(id, secret, "", "GET", "/v1.0/token?grant_type=1", nil)
+	req, _ := http.NewRequest("GET", tuyaScheme+"://"+host+"/v1.0/token?grant_type=1", nil)
+	req.Header.Set("client_id", id)
+	req.Header.Set("sign", sign)
+	req.Header.Set("t", ts)
+	req.Header.Set("sign_method", "HMAC-SHA256")
+	req.Header.Set("secret", secret)
+	resp, err := tuyaHTTP.Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var out struct {
+		Success bool `json:"success"`
+		Msg     string
+		Result  struct {
+			AccessToken string `json:"access_token"`
+			ExpireTime  int    `json:"expire_time"`
+		}
+	}
+	json.Unmarshal(b, &out)
+	if !out.Success || out.Result.AccessToken == "" {
+		return "", "", fmt.Errorf("Tuya did not accept that access ID and secret. What it said: %s", snippet(b))
+	}
+	tuyaTok.token, tuyaTok.at = out.Result.AccessToken, time.Now()
+	tuyaTok.ttl = time.Duration(out.Result.ExpireTime)*time.Second - time.Minute
+	if tuyaTok.ttl < time.Minute {
+		tuyaTok.ttl = time.Minute
+	}
+	return host, out.Result.AccessToken, nil
+}
+
+func tuyaGet(path string) ([]byte, error) {
+	host, token, err := tuyaToken()
+	if err != nil {
+		return nil, err
+	}
+	stMu.Lock()
+	id, secret := st.Tuya.AccessID, unlock(st.Tuya.Secret)
+	stMu.Unlock()
+	sign, ts := tuyaSign(id, secret, token, "GET", path, nil)
+	req, _ := http.NewRequest("GET", tuyaScheme+"://"+host+path, nil)
+	req.Header.Set("client_id", id)
+	req.Header.Set("sign", sign)
+	req.Header.Set("t", ts)
+	req.Header.Set("sign_method", "HMAC-SHA256")
+	req.Header.Set("access_token", token)
+	resp, err := tuyaHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
+}
+
+func snippet(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+type tuyaDevice struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	LocalKey string `json:"local_key"`
+	Online   bool   `json:"online"`
+	Version  string `json:"version"`
+}
+
+// the devices linked to this account's Tuya IoT project (via "link app account")
+func tuyaListDevices() ([]tuyaDevice, error) {
+	b, err := tuyaGet("/v1.0/iot-01/associated-users/devices?size=100")
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Success bool
+		Result  struct {
+			Devices []tuyaDevice `json:"devices"`
+		}
+	}
+	json.Unmarshal(b, &out)
+	if !out.Success {
+		return nil, fmt.Errorf("Tuya would not list your devices. What it said: %s", snippet(b))
+	}
+	return out.Result.Devices, nil
+}
+
+type dpInfo struct {
+	Code string
+	DP   string // the raw data-point number, as a string
+	Min  float64
+	Max  float64
+	Step float64
+	Unit float64 // divide a reported raw value by this to get real units (10 for one decimal place, else 1)
+}
+
+// works out which data-point numbers mean "power", "target temperature" and "current
+// temperature" for this device, using Tuya's own standard code names rather than guessing numbers.
+func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, err error) {
+	b, err := tuyaGet("/v1.0/devices/" + deviceID)
+	if err != nil {
+		return
+	}
+	var dv struct {
+		Success bool
+		Result  struct {
+			Online  bool   `json:"online"`
+			Version string `json:"version"`
+		}
+	}
+	json.Unmarshal(b, &dv)
+	version = dv.Result.Version
+	if version == "" {
+		version = "3.3"
+	}
+
+	b, err = tuyaGet("/v1.1/devices/" + deviceID + "/specifications")
+	if err != nil {
+		return
+	}
+	var sp struct {
+		Success bool
+		Result  struct {
+			Functions []struct {
+				Code   string `json:"code"`
+				DPID   int    `json:"dp_id"`
+				Values string `json:"values"`
+			} `json:"functions"`
+		}
+	}
+	json.Unmarshal(b, &sp)
+	if !sp.Success {
+		err = fmt.Errorf("Tuya would not describe this device's controls. What it said: %s", snippet(b))
+		return
+	}
+	for _, f := range sp.Result.Functions {
+		var meta struct {
+			Min, Max, Step, Scale float64
+		}
+		json.Unmarshal([]byte(f.Values), &meta)
+		// Tuya reports "scale" as a count of decimal places (1 means the raw number is ten
+		// times the real value, e.g. 215 means 21.5); 0 means the raw number is the real value.
+		unit := 1.0
+		for i := 0; i < int(meta.Scale); i++ {
+			unit *= 10
+		}
+		info := dpInfo{Code: f.Code, DP: strconv.Itoa(f.DPID), Min: meta.Min, Max: meta.Max, Step: meta.Step, Unit: unit}
+		switch {
+		case strings.Contains(f.Code, "switch"):
+			power = info
+		case strings.Contains(f.Code, "temp_set"):
+			setTemp = info
+		case strings.Contains(f.Code, "temp_current"):
+			curTemp = info
+		}
+	}
+	if power.DP == "" || setTemp.DP == "" {
+		err = errors.New("This device does not look like a thermostat Altheon recognizes (no power or target-temperature control was found).")
+	}
+	return
+}
+
+// ---- local: talk to the thermostat directly on the home network ----
+
+const (
+	tuyaPrefix     = 0x000055AA
+	tuyaSuffix     = 0x0000AA55
+	tuyaCmdControl = 7
+	tuyaCmdStatus  = 8
+	tuyaCmdQuery   = 10
+)
+
+func tuyaPad(b []byte) []byte {
+	n := 16 - len(b)%16
+	return append(b, bytes.Repeat([]byte{byte(n)}, n)...)
+}
+func tuyaUnpad(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	n := int(b[len(b)-1])
+	if n > 0 && n <= len(b) {
+		return b[:len(b)-n]
+	}
+	return b
+}
+
+func tuyaECB(key []byte, in []byte, encrypt bool) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(in)%16 != 0 {
+		return nil, errors.New("not a whole number of AES blocks")
+	}
+	out := make([]byte, len(in))
+	for i := 0; i < len(in); i += 16 {
+		if encrypt {
+			block.Encrypt(out[i:i+16], in[i:i+16])
+		} else {
+			block.Decrypt(out[i:i+16], in[i:i+16])
+		}
+	}
+	return out, nil
+}
+
+func tuyaEncode(localKey, version string, plain []byte) ([]byte, error) {
+	enc, err := tuyaECB([]byte(localKey), tuyaPad(plain), true)
+	if err != nil {
+		return nil, err
+	}
+	if version == "3.1" {
+		return enc, nil
+	}
+	// 3.2 and up: a short plaintext header naming the version, ahead of the encrypted body
+	head := make([]byte, 15)
+	copy(head, version)
+	return append(head, enc...), nil
+}
+
+func tuyaDecode(localKey string, payload []byte) (map[string]any, error) {
+	try := func(body []byte) (map[string]any, bool) {
+		if len(body)%16 != 0 || len(body) == 0 {
+			return nil, false
+		}
+		dec, err := tuyaECB([]byte(localKey), body, false)
+		if err != nil {
+			return nil, false
+		}
+		dec = tuyaUnpad(dec)
+		var m map[string]any
+		if json.Unmarshal(dec, &m) == nil {
+			return m, true
+		}
+		return nil, false
+	}
+	// try the payload as-is, then skip a 4-byte return code, then skip a 15-byte version header,
+	// then both — devices are inconsistent about which of these they include on a reply
+	for _, skip := range []int{0, 4, 15, 19} {
+		if skip > len(payload) {
+			continue
+		}
+		if m, ok := try(payload[skip:]); ok {
+			return m, nil
+		}
+	}
+	return nil, fmt.Errorf("could not make sense of the thermostat's answer (%d bytes, starting %x)", len(payload), payload[:min(8, len(payload))])
+}
+
+func tuyaFrame(seq, cmd uint32, payload []byte) []byte {
+	buf := make([]byte, 16+len(payload)+8)
+	binary.BigEndian.PutUint32(buf[0:4], tuyaPrefix)
+	binary.BigEndian.PutUint32(buf[4:8], seq)
+	binary.BigEndian.PutUint32(buf[8:12], cmd)
+	binary.BigEndian.PutUint32(buf[12:16], uint32(len(payload)+8))
+	copy(buf[16:], payload)
+	crc := crc32.ChecksumIEEE(buf[:16+len(payload)])
+	binary.BigEndian.PutUint32(buf[16+len(payload):], crc)
+	binary.BigEndian.PutUint32(buf[16+len(payload)+4:], tuyaSuffix)
+	return buf
+}
+
+// reads exactly one framed message from the connection and returns its command and payload.
+func tuyaReadFrame(c net.Conn) (uint32, []byte, error) {
+	head := make([]byte, 16)
+	if _, err := io.ReadFull(c, head); err != nil {
+		return 0, nil, err
+	}
+	if binary.BigEndian.Uint32(head[0:4]) != tuyaPrefix {
+		return 0, nil, errors.New("not a Tuya reply (wrong start-of-message marker)")
+	}
+	cmd := binary.BigEndian.Uint32(head[8:12])
+	n := binary.BigEndian.Uint32(head[12:16])
+	if n < 8 || n > 16<<10 {
+		return 0, nil, errors.New("the thermostat's reply had an unreasonable length")
+	}
+	rest := make([]byte, n)
+	if _, err := io.ReadFull(c, rest); err != nil {
+		return 0, nil, err
+	}
+	payload := rest[:len(rest)-8]
+	return cmd, payload, nil
+}
+
+func tuyaCall(host, localKey, version, devID string, cmd uint32, dps map[string]any) (map[string]any, error) {
+	if !isLAN(net.ParseIP(hostOnly(host))) {
+		return nil, errors.New("that address is not on the home network")
+	}
+	body := obj{"devId": devID, "uid": "", "t": strconv.FormatInt(time.Now().Unix(), 10)}
+	if dps != nil {
+		body["dps"] = dps
+	}
+	j, _ := json.Marshal(body)
+	enc, err := tuyaEncode(localKey, version, j)
+	if err != nil {
+		return nil, err
+	}
+	addr := host
+	if !strings.Contains(addr, ":") {
+		addr += ":6668" // the fixed port every Tuya device listens on
+	}
+	c, err := net.DialTimeout("tcp", addr, 6*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the thermostat at %s: %w", host, err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(6 * time.Second))
+	if _, err := c.Write(tuyaFrame(1, cmd, enc)); err != nil {
+		return nil, err
+	}
+	if cmd == tuyaCmdControl {
+		// best-effort: a plain acknowledgement, not every device sends one worth parsing
+		c.SetDeadline(time.Now().Add(2 * time.Second))
+		tuyaReadFrame(c)
+		// confirm the result with a fresh query, the way the settings page and voice replies need to
+		c.SetDeadline(time.Now().Add(6 * time.Second))
+		c.Write(tuyaFrame(2, tuyaCmdQuery, func() []byte {
+			q, _ := json.Marshal(obj{"devId": devID, "uid": "", "t": strconv.FormatInt(time.Now().Unix(), 10)})
+			e, _ := tuyaEncode(localKey, version, q)
+			return e
+		}()))
+	}
+	_, payload, err := tuyaReadFrame(c)
+	if err != nil {
+		return nil, fmt.Errorf("the thermostat did not answer: %w", err)
+	}
+	m, err := tuyaDecode(localKey, payload)
+	if err != nil {
+		return nil, err
+	}
+	if d, ok := m["dps"].(map[string]any); ok {
+		return d, nil
+	}
+	if data, ok := m["data"].(map[string]any); ok {
+		if d, ok := data["dps"].(map[string]any); ok {
+			return d, nil
+		}
+	}
+	return m, nil
+}
+
+func hostOnly(h string) string {
+	if i := strings.IndexByte(h, ':'); i >= 0 {
+		return h[:i]
+	}
+	return h
+}
+
+// ---- HTTP handlers --------------------------------------------------------------------------
+
+func hTuyaLink(w http.ResponseWriter, r *http.Request) {
+	var in struct{ AccessID, Secret, Region string }
+	json.NewDecoder(r.Body).Decode(&in)
+	in.AccessID, in.Secret = strings.TrimSpace(in.AccessID), strings.TrimSpace(in.Secret)
+	if in.AccessID == "" || in.Secret == "" {
+		fail(w, errors.New("Enter the access ID and secret from your Tuya IoT project."))
+		return
+	}
+	if in.Region == "" {
+		in.Region = "eu"
+	}
+	stMu.Lock()
+	st.Tuya = tuyaAccount{AccessID: in.AccessID, Secret: lock(in.Secret), Region: in.Region}
+	stMu.Unlock()
+	tuyaTok.token = "" // force a fresh token with the new credentials
+	if _, _, err := tuyaToken(); err != nil {
+		fail(w, err)
+		return
+	}
+	saveStore()
+	reply(w, obj{"ok": true})
+}
+
+func hTuyaStatusAccount(w http.ResponseWriter, r *http.Request) {
+	stMu.Lock()
+	linked := st.Tuya.AccessID != ""
+	stMu.Unlock()
+	reply(w, obj{"linked": linked})
+}
+
+func hTuyaDevices(w http.ResponseWriter, r *http.Request) {
+	devs, err := tuyaListDevices()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	stMu.Lock()
+	have := map[string]bool{}
+	for _, h := range st.Heaters {
+		have[h.ID] = true
+	}
+	stMu.Unlock()
+	out := []obj{}
+	for _, d := range devs {
+		out = append(out, obj{"id": d.ID, "name": d.Name, "online": d.Online, "added": have[d.ID]})
+	}
+	reply(w, out)
+}
+
+func hTuyaAdd(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID, Name, Host string }
+	json.NewDecoder(r.Body).Decode(&in)
+	in.ID, in.Name, in.Host = strings.TrimSpace(in.ID), strings.TrimSpace(in.Name), strings.TrimSpace(in.Host)
+	if in.ID == "" || in.Name == "" || in.Host == "" {
+		fail(w, errors.New("A name and the thermostat's address on your home network are both needed."))
+		return
+	}
+	if !isLAN(net.ParseIP(in.Host)) {
+		fail(w, errors.New("That does not look like an address on your home network."))
+		return
+	}
+	stMu.Lock()
+	if len(st.Heaters) >= 10 {
+		stMu.Unlock()
+		fail(w, errors.New("That's enough heaters for now (10)."))
+		return
+	}
+	for _, h := range st.Heaters {
+		if h.ID == in.ID {
+			stMu.Unlock()
+			fail(w, errors.New("That one is already added."))
+			return
+		}
+	}
+	stMu.Unlock()
+
+	devs, err := tuyaListDevices()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var key string
+	for _, d := range devs {
+		if d.ID == in.ID {
+			key = d.LocalKey
+		}
+	}
+	if key == "" {
+		fail(w, errors.New("Tuya did not give this device's key. It may need a few minutes after being added to your account, or may not support local control."))
+		return
+	}
+	power, setTemp, curTemp, version, err := tuyaSpec(in.ID)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	h := heater{
+		ID: in.ID, Name: in.Name, Host: in.Host, Key: lock(key), Version: version,
+		PowerDP: power.DP, SetDP: setTemp.DP, CurDP: curTemp.DP,
+		SetUnit: setTemp.Unit, CurUnit: curTemp.Unit,
+	}
+	if h.SetUnit == 0 {
+		h.SetUnit = 1
+	}
+	if h.CurUnit == 0 {
+		h.CurUnit = 1
+	}
+	stMu.Lock()
+	st.Heaters = append(st.Heaters, h)
+	err = saveStore()
+	stMu.Unlock()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, obj{"ok": true})
+}
+
+func hTuyaRemove(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID string }
+	json.NewDecoder(r.Body).Decode(&in)
+	stMu.Lock()
+	out := st.Heaters[:0]
+	for _, h := range st.Heaters {
+		if h.ID != in.ID {
+			out = append(out, h)
+		}
+	}
+	st.Heaters = out
+	err := saveStore()
+	stMu.Unlock()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, obj{"ok": true})
+}
+
+func hTuyaList(w http.ResponseWriter, r *http.Request) {
+	stMu.Lock()
+	out := []obj{}
+	for _, h := range st.Heaters {
+		out = append(out, obj{"id": h.ID, "name": h.Name})
+	}
+	stMu.Unlock()
+	reply(w, out)
+}
+
+func heaterByID(id string) (heater, bool) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	for _, h := range st.Heaters {
+		if h.ID == id {
+			return h, true
+		}
+	}
+	return heater{}, false
+}
+func heaterByName(name string) (heater, string) {
+	stMu.Lock()
+	all := append([]heater{}, st.Heaters...)
+	stMu.Unlock()
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, h := range all {
+		if strings.ToLower(h.Name) == name {
+			return h, ""
+		}
+	}
+	var hit []heater
+	for _, h := range all {
+		if strings.Contains(strings.ToLower(h.Name), name) {
+			hit = append(hit, h)
+		}
+	}
+	if len(hit) == 1 {
+		return hit[0], ""
+	}
+	if len(hit) == 0 && len(all) == 1 {
+		return all[0], ""
+	}
+	names := make([]string, len(all))
+	for i, h := range all {
+		names[i] = h.Name
+	}
+	if len(all) == 0 {
+		return heater{}, "No heaters have been added in Settings yet."
+	}
+	return heater{}, "Which heater? The user has: " + strings.Join(names, ", ")
+}
+
+func dpFloat(dps map[string]any, dp string) (float64, bool) {
+	v, ok := dps[dp]
+	if !ok {
+		return 0, false
+	}
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case json.Number:
+		f, _ := x.Float64()
+		return f, true
+	}
+	return 0, false
+}
+
+func heaterStatusText(h heater, dps map[string]any) string {
+	on, _ := dps[h.PowerDP].(bool)
+	set, _ := dpFloat(dps, h.SetDP)
+	cur, haveCur := dpFloat(dps, h.CurDP)
+	s := h.Name + ": "
+	if on {
+		s += "on, "
+	} else {
+		s += "off, "
+	}
+	s += fmt.Sprintf("set to %.1f°C", set/h.SetUnit)
+	if haveCur {
+		s += fmt.Sprintf(", room is %.1f°C", cur/h.CurUnit)
+	}
+	return s
+}
+
+func hTuyaStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID string }
+	json.NewDecoder(r.Body).Decode(&in)
+	h, ok := heaterByID(in.ID)
+	if !ok {
+		fail(w, errors.New("unknown heater"))
+		return
+	}
+	dps, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	on, _ := dps[h.PowerDP].(bool)
+	set, _ := dpFloat(dps, h.SetDP)
+	cur, _ := dpFloat(dps, h.CurDP)
+	reply(w, obj{"power": on, "setTemp": set / h.SetUnit, "curTemp": cur / h.CurUnit})
+}
+
+func hTuyaSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID    string
+		Power *bool
+		Temp  *float64
+	}
+	json.NewDecoder(r.Body).Decode(&in)
+	h, ok := heaterByID(in.ID)
+	if !ok {
+		fail(w, errors.New("unknown heater"))
+		return
+	}
+	dps := map[string]any{}
+	if in.Power != nil {
+		dps[h.PowerDP] = *in.Power
+	}
+	if in.Temp != nil {
+		dps[h.SetDP] = int(*in.Temp*h.SetUnit + 0.5)
+	}
+	if len(dps) == 0 {
+		fail(w, errors.New("Nothing to change."))
+		return
+	}
+	out, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, dps)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	on, _ := out[h.PowerDP].(bool)
+	set, _ := dpFloat(out, h.SetDP)
+	cur, _ := dpFloat(out, h.CurDP)
+	reply(w, obj{"power": on, "setTemp": set / h.SetUnit, "curTemp": cur / h.CurUnit})
+}

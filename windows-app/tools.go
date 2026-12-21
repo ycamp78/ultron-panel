@@ -63,6 +63,12 @@ func toolList() []obj {
 			fn("look_at_camera", "Take one picture from a saved camera and look at what is in it, when the user asks what a camera sees.", []string{"name"}, obj{"name": str("the camera's name, e.g. Kitchen; a close match is enough")}),
 			fn("scan_network", "List the devices on the user's home network, when they ask what is on their Wi-Fi or who is connected.", nil, nil),
 			fn("open_router", "Open the home router's own admin page, for example so the user can block a device there. Altheon cannot disconnect a device itself.", nil, nil),
+			fn("set_heater", "Turn one of the user's heaters/thermostats on or off and/or change its target temperature.", []string{"name"}, obj{
+				"name": str("the heater's name, e.g. Living room; a close match is enough"),
+				"on":   obj{"type": "boolean", "description": "true to turn it on, false to turn it off; omit to leave the power as it is"},
+				"temp": obj{"type": "number", "description": "the target temperature in °C; omit to leave it as it is"},
+			}),
+			fn("show_heater_status", "Say whether one of the user's heaters/thermostats is on, what it's set to, and the room's current temperature.", []string{"name"}, obj{"name": str("the heater's name, e.g. Living room; a close match is enough")}),
 		)
 	}
 	return t
@@ -135,6 +141,42 @@ func runTool(name string, a map[string]any) string {
 			return "Not allowed in Settings."
 		}
 		return openRouter()
+	case "set_heater":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		h, msg := heaterByName(text(a, "name"))
+		if msg != "" {
+			return msg
+		}
+		dps := map[string]any{}
+		if v, ok := a["on"].(bool); ok {
+			dps[h.PowerDP] = v
+		}
+		if v, ok := a["temp"].(float64); ok {
+			dps[h.SetDP] = int(v*h.SetUnit + 0.5)
+		}
+		if len(dps) == 0 {
+			return "Nothing to change."
+		}
+		out, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, dps)
+		if err != nil {
+			return err.Error()
+		}
+		return heaterStatusText(h, out)
+	case "show_heater_status":
+		if !ctl {
+			return "Not allowed in Settings."
+		}
+		h, msg := heaterByName(text(a, "name"))
+		if msg != "" {
+			return msg
+		}
+		dps, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+		if err != nil {
+			return err.Error()
+		}
+		return heaterStatusText(h, dps)
 	case "weather":
 		c := text(a, "city")
 		if c == "" {

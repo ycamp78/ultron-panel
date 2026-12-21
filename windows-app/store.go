@@ -69,6 +69,23 @@ type blinkAccount struct {
 	Acct    int64  `json:"acct"`
 	HWID    string `json:"hwid"` // this program's own device id with Blink (a UUID); stays the same once made
 }
+type tuyaAccount struct {
+	AccessID string `json:"accessID"`
+	Secret   string `json:"secret"` // kept encrypted for this Windows account
+	Region   string `json:"region"` // eu, us, in or cn
+}
+type heater struct {
+	ID      string  `json:"id"` // the device's own Tuya id
+	Name    string  `json:"name"`
+	Host    string  `json:"host"` // its address on the home network
+	Key     string  `json:"key"`  // local key, kept encrypted for this Windows account
+	Version string  `json:"version"`
+	PowerDP string  `json:"powerDP"`
+	SetDP   string  `json:"setDP"`
+	CurDP   string  `json:"curDP"`
+	SetUnit float64 `json:"setUnit"` // divide the raw target-temperature number by this for °C
+	CurUnit float64 `json:"curUnit"` // divide the raw current-temperature number by this for °C
+}
 type reminder struct {
 	ID   int64     `json:"id"`
 	At   time.Time `json:"at"`
@@ -86,6 +103,8 @@ type store struct {
 	TV        tvKeys            `json:"tv"`
 	Cals      []calSrc          `json:"cals"`
 	Blink     blinkAccount      `json:"blink"`
+	Tuya      tuyaAccount       `json:"tuya"`
+	Heaters   []heater          `json:"heaters"`
 	Mig       int               `json:"mig"` // settings upgrades already applied
 }
 
