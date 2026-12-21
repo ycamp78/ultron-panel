@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -153,5 +154,25 @@ func TestRTSPFind(t *testing.T) {
 	}
 	if u, st := rtspFind(ctx, "127.0.0.1", "admin", "wrong"); u != "" || st != 401 {
 		t.Fatal("wrong password:", u, st)
+	}
+}
+
+func TestVLCArgsCarryLogin(t *testing.T) {
+	u, _ := url.Parse("rtsp://192.168.1.9:554/stream1")
+	args := vlcArgs(camera{Name: "Kitchen", User: "admin", Pass: "s3cret"}, u)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--rtsp-user=admin") || !strings.Contains(joined, "--rtsp-pwd=s3cret") {
+		t.Fatalf("missing explicit login flags: %v", args)
+	}
+	if !strings.Contains(args[len(args)-1], "admin:s3cret@") {
+		t.Fatalf("address does not also carry the login: %v", args)
+	}
+	// no saved login: nothing invented, address untouched
+	u2, _ := url.Parse("rtsp://192.168.1.9:554/stream1")
+	args2 := vlcArgs(camera{Name: "Kitchen"}, u2)
+	for _, a := range args2 {
+		if strings.Contains(a, "rtsp-user") || strings.Contains(a, "rtsp-pwd") || strings.Contains(a, "@") {
+			t.Fatalf("invented a login with none saved: %v", args2)
+		}
 	}
 }

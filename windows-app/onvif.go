@@ -425,6 +425,24 @@ func vlcPath() string {
 	return ""
 }
 
+// Builds the fixed options passed to VLC: the camera's address, and, for a camera with a saved
+// username and password, both forms of the login (in the address itself, and as VLC's own
+// --rtsp-user/--rtsp-pwd). Some camera/VLC combinations ignore the login embedded in the address
+// and pop up VLC's own login box every time unless these two flags are also given.
+func vlcArgs(c camera, u *url.URL) []string {
+	args := []string{"--no-video-title-show", "--network-caching=400", "--meta-title=" + strings.Map(func(r rune) rune {
+		if r < 32 || r == '"' {
+			return -1
+		}
+		return r
+	}, c.Name)}
+	if c.User != "" {
+		u.User = url.UserPassword(c.User, c.Pass)
+		args = append(args, "--rtsp-user="+c.User, "--rtsp-pwd="+c.Pass)
+	}
+	return append(args, u.String())
+}
+
 // Plays a stream in VLC's own window. Only fixed options and the camera's address are passed.
 func openVLC(c camera) string {
 	v := vlcPath()
@@ -435,16 +453,7 @@ func openVLC(c camera) string {
 	if err != nil {
 		return "Not opened: " + err.Error()
 	}
-	if c.User != "" {
-		u.User = url.UserPassword(c.User, c.Pass)
-	}
-	args := []string{"--no-video-title-show", "--network-caching=400", "--meta-title=" + strings.Map(func(r rune) rune {
-		if r < 32 || r == '"' {
-			return -1
-		}
-		return r
-	}, c.Name), u.String()}
-	if exec.Command(v, args...).Start() != nil {
+	if exec.Command(v, vlcArgs(c, u)...).Start() != nil {
 		return "VLC did not start."
 	}
 	return "The live picture of " + c.Name + " is open in VLC."
