@@ -62,11 +62,12 @@ type spotTok struct {
 	Refresh string `json:"refresh"` // kept encrypted for this Windows account
 }
 type blinkAccount struct {
-	Token  string `json:"token"` // kept encrypted for this Windows account
-	Host   string `json:"host"`  // e.g. rest-prod.immedia-semi.com
-	Acct   int64  `json:"acct"`
-	Client int64  `json:"client"`
-	Unit   string `json:"unit"` // this program's own device id with Blink; stays the same once made
+	Token   string `json:"token"`   // access token, kept encrypted
+	Refresh string `json:"refresh"` // refresh token, kept encrypted
+	Expires int64  `json:"expires"` // unix time the access token should be renewed by
+	Host    string `json:"host"`    // e.g. rest-prod.immedia-semi.com, found after sign-in
+	Acct    int64  `json:"acct"`
+	HWID    string `json:"hwid"` // this program's own device id with Blink (a UUID); stays the same once made
 }
 type reminder struct {
 	ID   int64     `json:"id"`

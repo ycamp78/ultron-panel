@@ -17,12 +17,15 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,22 +36,9 @@ var blinkClient = &http.Client{Timeout: 20 * time.Second}
 
 // overridable so tests can point this at a local mock instead of the real Blink servers
 var blinkScheme = "https"
-var blinkLoginHost = "rest-prod.immedia-semi.com"
 
 // overridable so tests can keep every call on one mock server instead of per-region hosts
 var blinkRegionHost = func(tier string) string { return "rest-" + tier + ".immedia-semi.com" }
-
-func blinkUnitID() string {
-	stMu.Lock()
-	defer stMu.Unlock()
-	if st.Blink.Unit == "" {
-		b := make([]byte, 8)
-		rand.Read(b)
-		st.Blink.Unit = hex.EncodeToString(b)
-		saveStore()
-	}
-	return st.Blink.Unit
-}
 
 func blinkSignedIn() bool {
 	stMu.Lock()
@@ -58,10 +48,11 @@ func blinkSignedIn() bool {
 
 // a half-finished sign-in, waiting for the one-time code; kept only in memory, for this run
 var bPending struct {
-	mu           sync.Mutex
-	token, host  string
-	acct, client int64
-	at           time.Time
+	mu             sync.Mutex
+	jar            http.CookieJar
+	csrf, verifier string
+	hwid           string
+	at             time.Time
 }
 
 func sub(m map[string]any, k string) map[string]any { x, _ := m[k].(map[string]any); return x }
@@ -102,40 +93,111 @@ func blinkDo(method, host, path, token string, body any) (map[string]any, int, e
 	return m, r.StatusCode, nil
 }
 
-// the account and client ids, and the token, may be nested a couple of different ways across the
-// Blink app versions this was pieced together from; this checks every place they have been seen
-func blinkParseLogin(m map[string]any) (token, host string, acct, client int64, need2fa bool) {
-	if a := sub(m, "auth"); a != nil {
-		token = str2(a, "token")
+// ---- signing in --------------------------------------------------------------------------
+// Blink retired the plain email+password request this used to use (that is the "code 426"
+// error). It now goes through a full sign-in page with a one-time code, the same as a browser
+// would: open the sign-in page, submit the password there, then the code if asked for one,
+// and only then is a usable session issued. The exact page layout and field names are pieced
+// together from the current open-source project that does this for Home Assistant (blinkpy);
+// if Blink changes the page again, the clearest sign something broke here is which one of the
+// steps below the error message names, in the exact wording it gives.
+const (
+	blinkOAuthClientID = "ios"
+	blinkRedirectURI   = "immedia-blink://applinks.blink.com/signin/callback"
+	blinkBrowserUA     = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1"
+	blinkTokenUA       = "Blink/2511191620 CFNetwork/3860.200.71 Darwin/25.1.0"
+)
+
+// overridable so tests can point every OAuth step at one local mock instead of Blink's real servers
+var (
+	blinkOAuthBase    = "https://api.oauth.blink.com"
+	blinkAuthorizeURL = func() string { return blinkOAuthBase + "/oauth/v2/authorize" }
+	blinkSigninURL    = func() string { return blinkOAuthBase + "/oauth/v2/signin" }
+	blink2FAVerifyURL = func() string { return blinkOAuthBase + "/oauth/v2/2fa/verify" }
+	blinkTokenURL     = func() string { return blinkOAuthBase + "/oauth/token" }
+	blinkTierURL      = "https://rest-prod.immedia-semi.com/api/v1/users/tier_info"
+)
+
+// a device id in the shape Blink's sign-in expects (a UUID); some other value is flatly refused.
+// made once and kept, like the camera's own identity with Blink.
+func blinkHardwareID() string {
+	stMu.Lock()
+	defer stMu.Unlock()
+	if len(st.Blink.HWID) != 36 {
+		b := make([]byte, 16)
+		rand.Read(b)
+		b[6] = b[6]&0x0f | 0x40
+		b[8] = b[8]&0x3f | 0x80
+		h := hex.EncodeToString(b)
+		st.Blink.HWID = h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+		saveStore()
 	}
-	if token == "" {
-		token = str2(m, "authtoken")
-	}
-	acc := sub(m, "account")
-	if acc == nil {
-		acc = m
-	}
-	acct = i64(acc["account_id"])
-	if acct == 0 {
-		acct = i64(m["account_id"])
-	}
-	client = i64(acc["client_id"])
-	if client == 0 {
-		client = i64(m["client_id"])
-	}
-	tier := str2(acc, "tier")
-	if tier == "" {
-		tier = str2(m, "tier")
-	}
-	if tier == "" {
-		tier = "prod"
-	}
-	host = blinkRegionHost(tier)
-	need2fa, _ = acc["verification_required"].(bool)
-	if v, ok := m["verification_required"].(bool); ok {
-		need2fa = need2fa || v
-	}
+	return st.Blink.HWID
+}
+
+func pkcePair() (verifier, challenge string) {
+	b := make([]byte, 64)
+	rand.Read(b)
+	verifier = b64url(b)
+	h := sha256.Sum256([]byte(verifier))
+	challenge = b64url(h[:])
 	return
+}
+
+// one client per sign-in attempt: it must keep the cookies the sign-in page sets, and it must
+// not silently follow a redirect, because the redirect itself (its Location header) is where
+// the authorization code comes from.
+func blinkOAuthClient() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Timeout: 20 * time.Second, Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func authorizeQuery(hwid, challenge string) string {
+	v := url.Values{"client_id": {blinkOAuthClientID}, "code_challenge": {challenge}, "code_challenge_method": {"S256"},
+		"redirect_uri": {blinkRedirectURI}, "response_type": {"code"}, "scope": {"client"}, "hardware_id": {hwid}}
+	return v.Encode()
+}
+
+// a GET that is only ever used to read status and, sometimes, the Location header: the body is
+// discarded either way, so this is shared by every "check the status" step below.
+func oGet(c *http.Client, u string, ua string) (int, http.Header, []byte, error) {
+	req, _ := http.NewRequest("GET", u, nil)
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	r, err := c.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	return r.StatusCode, r.Header, b, nil
+}
+
+var csrfPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`"csrf_token"\s*:\s*"([^"]+)"`),
+	regexp.MustCompile(`"csrfToken"\s*:\s*"([^"]+)"`),
+	regexp.MustCompile(`name=["']csrf-token["']\s+content=["']([^"']+)["']`),
+}
+
+func extractCSRF(html string) string {
+	for _, re := range csrfPatterns {
+		if m := re.FindStringSubmatch(html); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// snippetErr turns a failed step into a message that names the step and shows enough of
+// Blink's own answer that, if this ever needs fixing again, the exact spot is obvious rather
+// than a bare "it didn't work".
+func snippetErr(step string, code int, body []byte) error {
+	s := strings.TrimSpace(string(body))
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return errors.New("Blink's \"" + step + "\" step answered in a way this did not expect (code " + strconv.Itoa(code) + "). This unofficial method may be out of date. What it said: " + s)
 }
 
 func hBlinkLogin(w http.ResponseWriter, r *http.Request) {
@@ -146,40 +208,64 @@ func hBlinkLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("Enter the email and password for the Blink account."))
 		return
 	}
-	m, code, err := blinkDo("POST", blinkLoginHost, "/api/v5/account/login", "", obj{
-		"email": in.Email, "password": in.Password, "unique_id": blinkUnitID(),
-		"device_identifier": "altheon", "client_name": "Altheon", "client_type": "android",
-		"os_version": "13", "reauth": true,
-	})
+	hwid := blinkHardwareID()
+	verifier, challenge := pkcePair()
+	c := blinkOAuthClient()
+	q := authorizeQuery(hwid, challenge)
+
+	if code, _, body, err := oGet(c, blinkAuthorizeURL()+"?"+q, blinkBrowserUA); err != nil {
+		fail(w, err)
+		return
+	} else if code != 200 {
+		fail(w, snippetErr("open sign-in", code, body))
+		return
+	}
+	code, _, body, err := oGet(c, blinkSigninURL(), blinkBrowserUA)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if code == 401 || code == 403 {
-		fail(w, errors.New("Blink did not accept that email or password."))
+	if code != 200 {
+		fail(w, snippetErr("load sign-in page", code, body))
 		return
 	}
-	token, host, acct, client, need2fa := blinkParseLogin(m)
-	if token == "" || acct == 0 {
-		fail(w, errors.New("Blink's answer was not what was expected (code "+strconv.Itoa(code)+"). This unofficial method may be out of date; try again later."))
+	csrf := extractCSRF(string(body))
+	if csrf == "" {
+		fail(w, errors.New("Could not find the sign-in form's security code on Blink's page. This unofficial method may be out of date; try again later."))
 		return
 	}
-	bPending.mu.Lock()
-	bPending.token, bPending.host, bPending.acct, bPending.client, bPending.at = token, host, acct, client, time.Now()
-	bPending.mu.Unlock()
-	if need2fa {
-		reply(w, obj{"need2fa": true})
-		return
-	}
-	blinkFinishLogin(token, host, acct, client)
-	reply(w, obj{"ok": true})
-}
 
-func blinkFinishLogin(token, host string, acct, client int64) {
-	stMu.Lock()
-	st.Blink.Token, st.Blink.Host, st.Blink.Acct, st.Blink.Client = lock(token), host, acct, client
-	saveStore()
-	stMu.Unlock()
+	form := url.Values{"username": {in.Email}, "password": {in.Password}, "csrf-token": {csrf}}
+	req, _ := http.NewRequest("POST", blinkSigninURL(), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", blinkBrowserUA)
+	req.Header.Set("Origin", blinkOAuthBase)
+	req.Header.Set("Referer", blinkSigninURL())
+	resp, err := c.Do(req)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+
+	switch {
+	case resp.StatusCode == 412 || resp.StatusCode == 202:
+		bPending.mu.Lock()
+		bPending.jar, bPending.csrf, bPending.verifier, bPending.hwid, bPending.at = c.Jar, csrf, verifier, hwid, time.Now()
+		bPending.mu.Unlock()
+		reply(w, obj{"need2fa": true})
+	case resp.StatusCode == 401 || resp.StatusCode == 400:
+		fail(w, errors.New("Blink did not accept that email or password."))
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		if err := blinkFinishLogin(c, hwid, verifier); err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, obj{"ok": true})
+	default:
+		fail(w, snippetErr("sign in", resp.StatusCode, rb))
+	}
 }
 
 func hBlinkVerify(w http.ResponseWriter, r *http.Request) {
@@ -187,9 +273,9 @@ func hBlinkVerify(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&in)
 	in.Pin = strings.TrimSpace(in.Pin)
 	bPending.mu.Lock()
-	token, host, acct, client, at := bPending.token, bPending.host, bPending.acct, bPending.client, bPending.at
+	jar, csrf, verifier, hwid, at := bPending.jar, bPending.csrf, bPending.verifier, bPending.hwid, bPending.at
 	bPending.mu.Unlock()
-	if token == "" || time.Since(at) > 10*time.Minute {
+	if jar == nil || time.Since(at) > 10*time.Minute {
 		fail(w, errors.New("Sign in again first."))
 		return
 	}
@@ -197,17 +283,159 @@ func hBlinkVerify(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("Enter the code Blink sent you."))
 		return
 	}
-	m, code, err := blinkDo("POST", host, "/api/v4/account/"+strconv.FormatInt(acct, 10)+"/client/"+strconv.FormatInt(client, 10)+"/pin/verify", token, obj{"pin": in.Pin})
+	c := &http.Client{Timeout: 20 * time.Second, Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	b, _ := json.Marshal(obj{"csrf_token": csrf, "code": in.Pin})
+	req, _ := http.NewRequest("POST", blink2FAVerifyURL(), bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", blinkBrowserUA)
+	resp, err := c.Do(req)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	if ok, _ := m["valid"].(bool); !ok && code != 200 {
-		fail(w, errors.New("That code was not accepted. It may have expired; try signing in again."))
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == 401 || resp.StatusCode == 400 {
+			fail(w, errors.New("That code was not accepted. It may have expired; try signing in again."))
+			return
+		}
+		fail(w, snippetErr("check the code", resp.StatusCode, rb))
 		return
 	}
-	blinkFinishLogin(token, host, acct, client)
+	if err := blinkFinishLogin(c, hwid, verifier); err != nil {
+		fail(w, err)
+		return
+	}
+	bPending.mu.Lock()
+	bPending.jar = nil
+	bPending.mu.Unlock()
 	reply(w, obj{"ok": true})
+}
+
+// gets the authorization code (from the redirect Blink sends once signed in), exchanges it for
+// an access token, finds which regional server the account lives on, and stores all of it.
+func blinkFinishLogin(c *http.Client, hwid, verifier string) error {
+	q := authorizeQuery(hwid, "") // the challenge only matters for the very first authorize call
+	code, hdr, body, err := oGet(c, blinkAuthorizeURL()+"?"+q, blinkBrowserUA)
+	if err != nil {
+		return err
+	}
+	loc := hdr.Get("Location")
+	if code < 300 || code >= 400 || loc == "" {
+		return snippetErr("get the authorization code", code, body)
+	}
+	lu, err := url.Parse(loc)
+	authCode := ""
+	if err == nil {
+		authCode = lu.Query().Get("code")
+	}
+	if authCode == "" {
+		return errors.New("Blink's sign-in finished but did not hand back a code. This unofficial method may be out of date; try again later.")
+	}
+
+	form := url.Values{"app_brand": {"blink"}, "client_id": {blinkOAuthClientID}, "code": {authCode}, "code_verifier": {verifier},
+		"grant_type": {"authorization_code"}, "hardware_id": {hwid}, "redirect_uri": {blinkRedirectURI}, "scope": {"client"}}
+	req, _ := http.NewRequest("POST", blinkTokenURL(), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", blinkTokenUA)
+	resp, err := blinkClient.Do(req)
+	if err != nil {
+		return err
+	}
+	tb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return snippetErr("exchange the code for a token", resp.StatusCode, tb)
+	}
+	var tok map[string]any
+	json.Unmarshal(tb, &tok)
+	access := str2(tok, "access_token")
+	refresh := str2(tok, "refresh_token")
+	expires := int64(3600)
+	if e, ok := tok["expires_in"].(float64); ok && e > 0 {
+		expires = int64(e)
+	}
+	if access == "" {
+		return snippetErr("exchange the code for a token", resp.StatusCode, tb)
+	}
+
+	tireq, _ := http.NewRequest("GET", blinkTierURL, nil)
+	tireq.Header.Set("TOKEN-AUTH", access)
+	tiresp, err := blinkClient.Do(tireq)
+	if err != nil {
+		return err
+	}
+	tib, _ := io.ReadAll(io.LimitReader(tiresp.Body, 1<<20))
+	tiresp.Body.Close()
+	var ti map[string]any
+	json.Unmarshal(tib, &ti)
+	tier := str2(ti, "tier")
+	acct := i64(ti["account_id"])
+	if m := sub(ti, "message"); tier == "" && m != nil {
+		tier, acct = str2(m, "tier"), i64(m["account_id"])
+	}
+	if tiresp.StatusCode != 200 || tier == "" || acct == 0 {
+		return snippetErr("find the account's server", tiresp.StatusCode, tib)
+	}
+
+	stMu.Lock()
+	st.Blink.Token, st.Blink.Refresh = lock(access), lock(refresh)
+	st.Blink.Expires = time.Now().Add(time.Duration(expires)*time.Second - time.Minute).Unix()
+	st.Blink.Host, st.Blink.Acct, st.Blink.HWID = blinkRegionHost(tier), acct, hwid
+	err = saveStore()
+	stMu.Unlock()
+	return err
+}
+
+// refreshes the access token when it is close to expiring, using the refresh token, so a sign-in
+// kept across days does not just quietly start failing an hour in.
+func blinkEnsureToken() (string, string, int64, error) {
+	stMu.Lock()
+	host, acct, access, refresh, expires := st.Blink.Host, st.Blink.Acct, unlock(st.Blink.Token), unlock(st.Blink.Refresh), st.Blink.Expires
+	hwid := st.Blink.HWID
+	stMu.Unlock()
+	if host == "" || access == "" {
+		return "", "", 0, errors.New("Blink is not signed in. Add it in Settings first.")
+	}
+	if time.Now().Unix() < expires {
+		return host, access, acct, nil
+	}
+	if refresh == "" {
+		return "", "", 0, errors.New("Blink's sign-in has expired. Sign in again in Settings.")
+	}
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {blinkOAuthClientID}, "scope": {"client"}, "hardware_id": {hwid}}
+	req, _ := http.NewRequest("POST", blinkTokenURL(), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", blinkTokenUA)
+	resp, err := blinkClient.Do(req)
+	if err != nil {
+		return "", "", 0, err
+	}
+	tb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", "", 0, errors.New("Blink's sign-in has expired. Sign in again in Settings.")
+	}
+	var tok map[string]any
+	json.Unmarshal(tb, &tok)
+	access = str2(tok, "access_token")
+	if nr := str2(tok, "refresh_token"); nr != "" {
+		refresh = nr
+	}
+	expSecs := int64(3600)
+	if e, ok := tok["expires_in"].(float64); ok && e > 0 {
+		expSecs = int64(e)
+	}
+	if access == "" {
+		return "", "", 0, errors.New("Blink's sign-in has expired. Sign in again in Settings.")
+	}
+	stMu.Lock()
+	st.Blink.Token, st.Blink.Refresh = lock(access), lock(refresh)
+	st.Blink.Expires = time.Now().Add(time.Duration(expSecs)*time.Second - time.Minute).Unix()
+	saveStore()
+	stMu.Unlock()
+	return host, access, acct, nil
 }
 
 func hBlinkLogout(w http.ResponseWriter, r *http.Request) {
@@ -241,11 +469,9 @@ func blinkParseID(id string) (blinkDevice, bool) {
 }
 
 func blinkHomescreen() (map[string]any, string, string, error) {
-	stMu.Lock()
-	host, token, acct := st.Blink.Host, unlock(st.Blink.Token), st.Blink.Acct
-	stMu.Unlock()
-	if host == "" || token == "" {
-		return nil, "", "", errors.New("Blink is not signed in. Add it in Settings first.")
+	host, token, acct, err := blinkEnsureToken()
+	if err != nil {
+		return nil, "", "", err
 	}
 	m, code, err := blinkDo("GET", host, "/api/v3/accounts/"+strconv.FormatInt(acct, 10)+"/homescreen", token, nil)
 	if err != nil {
@@ -355,11 +581,9 @@ func blinkThumbnail(id string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("unknown Blink camera")
 	}
-	stMu.Lock()
-	host, token, acct := st.Blink.Host, unlock(st.Blink.Token), st.Blink.Acct
-	stMu.Unlock()
-	if host == "" || token == "" {
-		return nil, errors.New("Blink is not signed in. Add it in Settings first.")
+	host, token, acct, err := blinkEnsureToken()
+	if err != nil {
+		return nil, err
 	}
 	if _, code, err := blinkDo("POST", host, blinkDevPath(d, acct, "thumbnail"), token, nil); err != nil {
 		return nil, err
@@ -402,11 +626,9 @@ func blinkLiveURL(id string) (string, error) {
 	if !ok {
 		return "", errors.New("unknown Blink camera")
 	}
-	stMu.Lock()
-	host, token, acct := st.Blink.Host, unlock(st.Blink.Token), st.Blink.Acct
-	stMu.Unlock()
-	if host == "" || token == "" {
-		return "", errors.New("Blink is not signed in.")
+	host, token, acct, err := blinkEnsureToken()
+	if err != nil {
+		return "", err
 	}
 	m, code, err := blinkDo("POST", host, blinkDevPath(d, acct, "liveview"), token, nil)
 	if err != nil {

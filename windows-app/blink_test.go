@@ -10,39 +10,121 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
+// TestBlinkFlow drives the whole new Blink sign-in: the OAuth2+PKCE dance (authorize, sign-in
+// page with a CSRF token, credential POST, a one-time code, a token exchange, finding the
+// account's server), then the same camera-listing/thumbnail/liveview calls as before, then a
+// forced token refresh, then signing out. One mock server stands in for every Blink host.
 func TestBlinkFlow(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var jpg bytes.Buffer
 	jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 10, 10)), nil)
 
+	type sess struct{ state string } // "new" -> "pending2fa" -> "verified"
+	var mu sync.Mutex
+	sessions := map[string]*sess{}
 	thumbRequested := false
+	refreshed := false
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		if r.Body != nil {
-			b, _ := io.ReadAll(r.Body)
-			json.Unmarshal(b, &body)
+		sid := ""
+		if c, err := r.Cookie("sess"); err == nil {
+			sid = c.Value
 		}
+		getSess := func() *sess {
+			mu.Lock()
+			defer mu.Unlock()
+			s, ok := sessions[sid]
+			if !ok {
+				s = &sess{state: "new"}
+				sessions[sid] = s
+			}
+			return s
+		}
+
 		switch {
-		case r.Method == "POST" && r.URL.Path == "/api/v5/account/login":
-			if body["email"] != "me@example.com" || body["password"] != "hunter2" {
+		case r.Method == "GET" && r.URL.Path == "/oauth/v2/authorize":
+			hwid := r.URL.Query().Get("hardware_id")
+			if len(hwid) != 36 {
+				w.WriteHeader(406) // the real Blink gives this for a non-UUID hardware_id
+				return
+			}
+			if sid == "" {
+				sid = "newsess1"
+				http.SetCookie(w, &http.Cookie{Name: "sess", Value: sid})
+			}
+			s := getSess()
+			if s.state == "verified" {
+				loc := blinkRedirectURI + "?code=AUTHCODE123"
+				w.Header().Set("Location", loc)
+				w.WriteHeader(302)
+				return
+			}
+			w.WriteHeader(200)
+		case r.Method == "GET" && r.URL.Path == "/oauth/v2/signin":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<html><script id="oauth-args">{"csrf_token":"csrf-abc"}</script></html>`)
+		case r.Method == "POST" && r.URL.Path == "/oauth/v2/signin":
+			r.ParseForm()
+			if r.Form.Get("username") != "me@example.com" || r.Form.Get("password") != "hunter2" {
 				w.WriteHeader(401)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{
-				"auth":    map[string]any{"token": "tok1"},
-				"account": map[string]any{"account_id": 111, "client_id": 222, "tier": "e007", "verification_required": true},
-			})
-		case r.Method == "POST" && strings.Contains(r.URL.Path, "/pin/verify"):
-			if body["pin"] != "483920" {
+			if r.Form.Get("csrf-token") != "csrf-abc" {
 				w.WriteHeader(400)
-				json.NewEncoder(w).Encode(map[string]any{"valid": false})
+				io.WriteString(w, "missing csrf token")
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"valid": true})
+			getSess().state = "pending2fa"
+			w.WriteHeader(412)
+		case r.Method == "POST" && r.URL.Path == "/oauth/v2/2fa/verify":
+			var body map[string]any
+			b, _ := io.ReadAll(r.Body)
+			json.Unmarshal(b, &body)
+			s := getSess()
+			if s.state != "pending2fa" {
+				w.WriteHeader(400)
+				return
+			}
+			if body["code"] != "483920" {
+				w.WriteHeader(401)
+				return
+			}
+			s.state = "verified"
+			w.WriteHeader(200)
+		case r.Method == "POST" && r.URL.Path == "/oauth/token":
+			r.ParseForm()
+			switch r.Form.Get("grant_type") {
+			case "authorization_code":
+				if r.Form.Get("code") != "AUTHCODE123" || r.Form.Get("code_verifier") == "" {
+					w.WriteHeader(400)
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"access_token": "ACCESSTOK1", "refresh_token": "REFRESHTOK1", "expires_in": 3600})
+			case "refresh_token":
+				if r.Form.Get("refresh_token") != "REFRESHTOK1" {
+					w.WriteHeader(400)
+					return
+				}
+				refreshed = true
+				json.NewEncoder(w).Encode(map[string]any{"access_token": "ACCESSTOK2", "refresh_token": "REFRESHTOK1", "expires_in": 3600})
+			default:
+				w.WriteHeader(400)
+			}
+		case r.Method == "GET" && r.URL.Path == "/api/v1/users/tier_info":
+			if r.Header.Get("TOKEN-AUTH") == "" {
+				w.WriteHeader(401)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"tier": "e007", "account_id": 111})
 		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/homescreen"):
+			if r.Header.Get("TOKEN-AUTH") != "ACCESSTOK1" && r.Header.Get("TOKEN-AUTH") != "ACCESSTOK2" {
+				w.WriteHeader(401)
+				return
+			}
 			json.NewEncoder(w).Encode(map[string]any{
 				"networks": []any{map[string]any{"id": 9, "name": "Home"}},
 				"cameras": []any{map[string]any{"id": 55, "network_id": 9, "name": "Kitchen",
@@ -52,7 +134,7 @@ func TestBlinkFlow(t *testing.T) {
 			thumbRequested = true
 			json.NewEncoder(w).Encode(map[string]any{"id": 777})
 		case r.Method == "GET" && r.URL.Path == "/media/thumb_v2.jpg":
-			if r.Header.Get("TOKEN-AUTH") != "tok1" {
+			if r.Header.Get("TOKEN-AUTH") != "ACCESSTOK1" && r.Header.Get("TOKEN-AUTH") != "ACCESSTOK2" {
 				w.WriteHeader(401)
 				return
 			}
@@ -65,11 +147,14 @@ func TestBlinkFlow(t *testing.T) {
 	}))
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
-	blinkScheme, blinkLoginHost = "http", u.Host
-	oldRegion := blinkRegionHost
+
+	oldBase, oldScheme, oldTier, oldRegion := blinkOAuthBase, blinkScheme, blinkTierURL, blinkRegionHost
+	blinkOAuthBase = srv.URL
+	blinkScheme = "http"
+	blinkTierURL = srv.URL + "/api/v1/users/tier_info"
 	blinkRegionHost = func(string) string { return u.Host }
 	defer func() {
-		blinkScheme, blinkLoginHost, blinkRegionHost = "https", "rest-prod.immedia-semi.com", oldRegion
+		blinkOAuthBase, blinkScheme, blinkTierURL, blinkRegionHost = oldBase, oldScheme, oldTier, oldRegion
 	}()
 
 	// wrong password
@@ -81,7 +166,7 @@ func TestBlinkFlow(t *testing.T) {
 		t.Fatalf("wrong password accepted: %s", w.Body)
 	}
 
-	// right password, needs a code
+	// right password, needs a one-time code
 	w = httptest.NewRecorder()
 	hBlinkLogin(w, httptest.NewRequest("POST", "/api/blink/login", strings.NewReader(`{"Email":"me@example.com","Password":"hunter2"}`)))
 	json.Unmarshal(w.Body.Bytes(), &out)
@@ -144,6 +229,17 @@ func TestBlinkFlow(t *testing.T) {
 	// liveview that isn't a standard address falls back cleanly
 	if _, err := blinkLiveURL(id); err == nil {
 		t.Fatal("expected the non-rtsp liveview address to be refused")
+	}
+
+	// force the access token to look expired, then confirm a call still works by refreshing it
+	stMu.Lock()
+	st.Blink.Expires = 1
+	stMu.Unlock()
+	if _, err := blinkThumbnail(id); err != nil {
+		t.Fatalf("thumbnail after forced refresh: %v", err)
+	}
+	if !refreshed {
+		t.Fatal("expected the expired token to be refreshed")
 	}
 
 	// signing out clears it
