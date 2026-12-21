@@ -120,8 +120,19 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
   <label for="cUrl">Address</label><input id="cUrl" placeholder="http://192.168.1.50/">
   <div class="row"><div><label for="cUser">User name</label><input id="cUser" autocomplete="off"></div><div><label for="cPass">Password</label><input id="cPass" type="password" autocomplete="new-password" placeholder="leave empty to keep"></div></div>
   <div class="row" style="margin-top:12px"><button type="submit" id="cSave">Save camera</button><button type="button" id="cTry">Try it</button></div><small id="cMsg"></small>
-  <small>Cameras that only work through their company's app (Blink, Ring, Arlo) cannot be opened here directly. Their cloud pages can be added as a web page, and you sign in there.</small>
+  <small>Cameras that only work through their company's app (Ring, Arlo, etc.) cannot be opened here directly. Their cloud pages can be added as a web page, and you sign in there. Blink is the exception: add the account below.</small>
  </form>
+ <h3>Blink account</h3>
+ <div id="blSignedOut"><small>This is unofficial: it works the way the Blink phone app itself does, not through anything Blink publishes or supports, so it can stop working if Amazon changes something. True continuous live video is often not possible this way (your cameras may only give a fresh picture on request instead) — Altheon will fall back to that automatically when it happens. Your Blink email and password are sent once to Blink's own servers to sign in and are not sent anywhere else.</small>
+  <div class="row"><div><label for="blEmail">Blink email</label><input id="blEmail" autocomplete="off"></div><div><label for="blPass">Blink password</label><input id="blPass" type="password" autocomplete="off"></div></div>
+  <div class="row" style="margin-top:8px"><button id="blLogin" type="button">Sign in</button></div>
+  <div id="blCodeBox" hidden><label for="blCode">Code Blink just sent you (email or text)</label><input id="blCode" inputmode="numeric" autocomplete="off"><div class="row" style="margin-top:8px"><button id="blVerify" type="button">Confirm code</button></div></div>
+  <small id="blMsg" role="status"></small>
+ </div>
+ <div id="blSignedIn" hidden><small id="blWho">Blink is signed in.</small>
+  <div class="row" style="margin-top:8px"><button id="blFind" type="button">Find my Blink cameras</button><button id="blOut" type="button">Sign out of Blink</button></div>
+  <div id="blList"></div><small id="blMsg2" role="status"></small>
+ </div>
  <small>To disconnect a device: open the router page, find the device there (copy its address with the button) and block it. This program can't do that for you.</small>
 </div></dialog>
 <dialog id="ask"><header><h2 id="askT">New add-on</h2></header><div class="in"><p id="askD"></p>
@@ -517,10 +528,17 @@ addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const btn=(t,f)=>{const b=el("button",0,t);b.type="button";b.onclick=f;return b};
 const dmsg=t=>$("scanmsg").textContent=t;
-function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream",vlc:"played in VLC"}[k]||k}
-async function cams(){const l=await call("/api/cams");$("cams").replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+" · "+c.url));const r=el("div","row");
- r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){alert(e.message)}}),btn("Edit",()=>fillCam(c)),btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}));d.append(r);return d}))}
+function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream",vlc:"played in VLC",blink:"Blink account"}[k]||k}
+async function cams(){const l=await call("/api/cams");$("cams").replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+(c.kind=="blink"?"":" · "+c.url)));const r=el("div","row");
+ r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){alert(e.message)}}));if(c.kind!="blink")r.append(btn("Edit",()=>fillCam(c)));r.append(btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}));d.append(r);return d}))}
 function fillCam(c){$("camHead").textContent=c.id?"Change camera":"Add a camera";$("cId").value=c.id||"";$("cName").value=c.name||"";$("cKind").value=c.kind||"page";$("cUrl").value=c.url||"";$("cUser").value=c.user||"";$("cPass").value="";$("cMsg").textContent="";$("cName").focus()}
+async function drawBlink(){const s=await call("/api/blink/status");$("blSignedOut").hidden=s.signedIn;$("blSignedIn").hidden=!s.signedIn;if(s.signedIn){$("blList").replaceChildren();$("blMsg2").textContent=""}}
+$("blLogin").onclick=async()=>{const m=$("blMsg");m.textContent="Signing in…";try{const r=await call("/api/blink/login",{Email:$("blEmail").value,Password:$("blPass").value});if(r.need2fa){$("blCodeBox").hidden=false;m.textContent="Blink sent you a one-time code. Enter it below."}else{m.textContent="Signed in.";$("blPass").value="";await drawBlink()}}catch(e){m.textContent=e.message}};
+$("blVerify").onclick=async()=>{const m=$("blMsg");m.textContent="Checking the code…";try{await call("/api/blink/verify",{Pin:$("blCode").value});$("blPass").value="";$("blCode").value="";$("blCodeBox").hidden=true;m.textContent="Signed in.";await drawBlink()}catch(e){m.textContent=e.message}};
+$("blOut").onclick=async()=>{await call("/api/blink/logout",{});$("blEmail").value="";$("blCode").value="";$("blCodeBox").hidden=true;$("blMsg").textContent="";await drawBlink()};
+async function blFindCams(){const m=$("blMsg2");m.textContent="Looking…";try{const l=await call("/api/blink/cameras");$("blList").replaceChildren(...(l.length?l:[{noneFound:1}]).map(c=>{if(c.noneFound)return el("small",0,"No cameras found on this Blink account.");const d=el("div","dv");d.append(el("b",0,c.name));const r=el("div","row");
+  if(c.added)r.append(el("small",0,"Already added"));else r.append(btn("Add",async()=>{try{await call("/api/blink/add",{ID:c.id,Name:c.name});cams();await blFindCams()}catch(e){m.textContent=e.message}}));d.append(r);return d}));m.textContent=""}catch(e){m.textContent=e.message}}
+$("blFind").onclick=blFindCams;
 $("camForm").onsubmit=async e=>{e.preventDefault();try{await call("/api/cams",{id:$("cId").value,name:$("cName").value,kind:$("cKind").value,url:$("cUrl").value,user:$("cUser").value,pass:$("cPass").value});fillCam({});$("cMsg").textContent="Saved.";cams()}catch(x){$("cMsg").textContent=x.message}};
 $("cTry").onclick=async()=>{try{const l=await call("/api/cams");let c=l.find(x=>x.id==$("cId").value);if(!c){$("cMsg").textContent="Save the camera first, then try it.";return}await call("/api/popup",{camera:c.id})}catch(x){$("cMsg").textContent=x.message}};
 async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.");$("devs").replaceChildren();try{const r=await call("/api/scan",{});dmsg(r.devices.length+" devices found.");$("devs").replaceChildren(...r.devices.map(d=>{const x=el("div","dv"),n=el("input");n.value=d.name||d.host||d.vendor||"";n.placeholder="Give it a name";n.maxLength=40;n.setAttribute("aria-label","Name of "+d.ip);n.onchange=()=>call("/api/names",{key:d.mac||d.ip,name:n.value});
@@ -530,7 +548,7 @@ async function scan(){$("scan").disabled=true;dmsg("Looking... about 15 seconds.
  if(d.mac)r.append(btn("Copy address",()=>navigator.clipboard.writeText(d.mac).then(()=>dmsg("Copied "+d.mac+". Paste it in the router's block list."),()=>dmsg(d.mac))));
  x.append(r);return x}))}catch(e){dmsg(e.message)}$("scan").disabled=false}
 $("scan").onclick=scan;$("router").onclick=async()=>{try{dmsg(await call("/api/popup",{router:"1"}))}catch(e){dmsg(e.message)}};
-$("devBtn").onclick=()=>{$("set").close();fillCam({});cams();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
+$("devBtn").onclick=()=>{$("set").close();fillCam({});cams();drawBlink();$("dev").showModal()};$("dev").addEventListener("close",()=>{status("idle");kick()});
 
 // ---- music ---------------------------------------------------------------------------------------
 const btAsk=async(action,id)=>call("/api/bt",{action,id});

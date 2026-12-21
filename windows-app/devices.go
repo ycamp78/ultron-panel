@@ -229,6 +229,8 @@ func rtspCmd(ctx context.Context, c camera, args ...string) (*exec.Cmd, error) {
 // One still picture from the camera.
 func grabFrame(ctx context.Context, c camera) ([]byte, error) {
 	switch c.Kind {
+	case "blink":
+		return blinkThumbnail(c.ID)
 	case "snapshot", "mjpeg":
 		r, err := camFetch(ctx, c)
 		if err != nil {
@@ -271,16 +273,21 @@ func mime(b []byte) string { return http.DetectContentType(b) }
 const camPage = `<!doctype html><meta charset=utf-8><title>Camera</title><meta name=viewport content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;height:100%;background:#05080d;color:#e8ecf3;font:15px "Segoe UI",system-ui,sans-serif;overflow:hidden}
 #n{position:fixed;left:10px;top:8px;background:#000a;padding:3px 10px;border-radius:10px;z-index:2}
-#p{width:100%;height:100%;object-fit:contain;display:block}#m{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#ffb4a8}</style>
-<div id=n></div><img id=p alt="Live picture"><div id=m>Connecting...</div>
+#p{width:100%;height:100%;object-fit:contain;display:block}#m{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#ffb4a8}
+#rf{position:fixed;right:10px;top:8px;background:#1a2436;color:#e8ecf3;border:1px solid #33405a;border-radius:10px;padding:5px 14px;font:inherit;z-index:2}</style>
+<div id=n></div><img id=p alt="Live picture"><div id=m>Connecting...</div><button id=rf hidden>Refresh</button>
 <script>
-const q=new URLSearchParams(location.search),id=q.get("id"),t=q.get("t"),p=document.getElementById("p"),m=document.getElementById("m");
+const q=new URLSearchParams(location.search),id=q.get("id"),t=q.get("t"),p=document.getElementById("p"),m=document.getElementById("m"),rf=document.getElementById("rf");
 document.getElementById("n").textContent=q.get("n")||"Camera";
 const base=k=>"/api/cam/"+k+"?id="+encodeURIComponent(id)+"&t="+t;
 let n=0;
 function snap(){const i=new Image();i.onload=()=>{p.src=i.src;m.style.display="none";setTimeout(snap,350)};i.onerror=()=>{err();setTimeout(snap,3000)};i.src=base("frame")+"&_="+(n++)}
 async function err(){try{const r=await fetch(base("frame")+"&_="+(n++));const j=await r.json();m.textContent=j.error||"Cannot reach the camera"}catch(e){m.textContent="Cannot reach the camera"}m.style.display="grid"}
-if(q.get("k")=="snapshot")snap();else{p.onload=()=>m.style.display="none";p.onerror=()=>{err();setTimeout(()=>{p.src=base("stream")+"&_="+(n++)},3000)};p.src=base("stream")}
+function once(){m.textContent="Asking the camera for a picture (this can take a few seconds)...";m.style.display="grid";rf.disabled=true;
+ const i=new Image();i.onload=()=>{p.src=i.src;m.style.display="none";rf.disabled=false};i.onerror=()=>{err();rf.disabled=false};i.src=base("frame")+"&_="+(n++)}
+if(q.get("k")=="blink"){rf.hidden=false;rf.onclick=once;once()}
+else if(q.get("k")=="snapshot")snap();
+else{p.onload=()=>m.style.display="none";p.onerror=()=>{err();setTimeout(()=>{p.src=base("stream")+"&_="+(n++)},3000)};p.src=base("stream")}
 </script>`
 
 func watchCamera(c camera) string {
@@ -297,6 +304,9 @@ func watchCamera(c camera) string {
 	}
 	if c.Kind == "vlc" || c.Kind == "rtsp" && ffmpegPath() == "" && vlcPath() != "" {
 		return openVLC(c)
+	}
+	if c.Kind == "blink" {
+		return blinkWatch(c)
 	}
 	popup(localView("/view/camera?id="+url.QueryEscape(c.ID)+"&k="+c.Kind+"&n="+url.QueryEscape(c.Name)), 720, 460)
 	return "The live picture of " + c.Name + " is open in a small window."

@@ -61,6 +61,13 @@ type tvKeys struct { // pairing keys the TVs gave this program, kept encrypted f
 type spotTok struct {
 	Refresh string `json:"refresh"` // kept encrypted for this Windows account
 }
+type blinkAccount struct {
+	Token  string `json:"token"` // kept encrypted for this Windows account
+	Host   string `json:"host"`  // e.g. rest-prod.immedia-semi.com
+	Acct   int64  `json:"acct"`
+	Client int64  `json:"client"`
+	Unit   string `json:"unit"` // this program's own device id with Blink; stays the same once made
+}
 type reminder struct {
 	ID   int64     `json:"id"`
 	At   time.Time `json:"at"`
@@ -77,6 +84,7 @@ type store struct {
 	Spot      spotTok           `json:"spot"`
 	TV        tvKeys            `json:"tv"`
 	Cals      []calSrc          `json:"cals"`
+	Blink     blinkAccount      `json:"blink"`
 	Mig       int               `json:"mig"` // settings upgrades already applied
 }
 
