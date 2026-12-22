@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -333,6 +334,121 @@ func tuyaDecode(localKey string, payload []byte) (map[string]any, error) {
 	return nil, fmt.Errorf("could not make sense of the thermostat's answer (%d bytes, starting %x)", len(payload), payload[:min(8, len(payload))])
 }
 
+// Tuya devices announce themselves every few seconds with a UDP broadcast on ports
+// 6666 (older devices, plain JSON), 6667 (newer, AES-ECB encrypted with one of two
+// fixed keys Tuya itself built into every device of that protocol version — not a
+// per-device secret, just undocumented), and 7000. Listening for these lets Altheon
+// suggest a device's address by itself instead of making the user hunt for it in the
+// router page. This is pieced together from several independent, unrelated
+// re-implementations of Tuya's protocol that all agree with each other, since Tuya
+// publishes none of it; it quietly finds nothing for a device on a newer protocol
+// (3.4/3.5) this doesn't try to decrypt, and the person just types the address in
+// instead, same as before.
+var tuyaUDPKey33 = []byte("yG9shRKIBrIBUjc3")
+var tuyaUDPKey34 = []byte{0x6c, 0x1e, 0xc8, 0xe2, 0xbb, 0x9b, 0xb5, 0x9a, 0xb5, 0x0b, 0x0d, 0xaf, 0x64, 0x9b, 0x41, 0x0a}
+
+func tuyaDiscoverIPs(timeout time.Duration) map[string]string {
+	found := map[string]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, port := range []int{6666, 6667, 7000} {
+		conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", port))
+		if err != nil {
+			continue // likely already used by something else, or blocked; just skip it
+		}
+		wg.Add(1)
+		go func(c net.PacketConn) {
+			defer wg.Done()
+			defer c.Close()
+			c.SetReadDeadline(time.Now().Add(timeout))
+			buf := make([]byte, 2048)
+			for {
+				n, _, err := c.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				if id, ip, ok := tuyaParseBroadcast(buf[:n]); ok {
+					mu.Lock()
+					found[id] = ip
+					mu.Unlock()
+				}
+			}
+		}(conn)
+	}
+	wg.Wait()
+	return found
+}
+
+func tuyaBroadcastJSON(b []byte) (map[string]any, bool) {
+	var m map[string]any
+	if json.Unmarshal(bytes.TrimRight(b, "\x00"), &m) == nil {
+		return m, true
+	}
+	return nil, false
+}
+
+func tuyaBroadcastIDIP(m map[string]any) (string, string, bool) {
+	id, _ := m["gwId"].(string)
+	if id == "" {
+		id, _ = m["devId"].(string)
+	}
+	ip, _ := m["ip"].(string)
+	if id == "" || ip == "" {
+		return "", "", false
+	}
+	return id, ip, true
+}
+
+func tuyaParseBroadcast(b []byte) (id, ip string, ok bool) {
+	// 1. plain JSON, no framing at all (older devices broadcasting on port 6666)
+	if m, okj := tuyaBroadcastJSON(b); okj {
+		if id, ip, okr := tuyaBroadcastIDIP(m); okr {
+			return id, ip, true
+		}
+	}
+	// 2. the usual 55AA frame wrapping the payload
+	payload := b
+	if len(b) >= 16 && binary.BigEndian.Uint32(b[:4]) == tuyaPrefix {
+		length := binary.BigEndian.Uint32(b[12:16])
+		if int(length) >= 8 && 16+int(length)-8 <= len(b) {
+			payload = b[16 : 16+int(length)-8]
+		}
+	}
+	for _, skip := range []int{0, 4, 15} {
+		if skip > len(payload) {
+			continue
+		}
+		p := payload[skip:]
+		if m, okj := tuyaBroadcastJSON(p); okj {
+			if id, ip, okr := tuyaBroadcastIDIP(m); okr {
+				return id, ip, true
+			}
+		}
+		for _, key := range [][]byte{tuyaUDPKey33, tuyaUDPKey34} {
+			if len(p) == 0 || len(p)%16 != 0 {
+				continue
+			}
+			if dec, err := tuyaECB(key, p, false); err == nil {
+				if m, okj := tuyaBroadcastJSON(tuyaUnpad(dec)); okj {
+					if id, ip, okr := tuyaBroadcastIDIP(m); okr {
+						return id, ip, true
+					}
+				}
+			}
+		}
+	}
+	// 3. last resort: find the first '{' and parse from there, ignoring anything after
+	if i := bytes.IndexByte(b, '{'); i >= 0 {
+		var m map[string]any
+		if json.NewDecoder(bytes.NewReader(b[i:])).Decode(&m) == nil {
+			if id, ip, okr := tuyaBroadcastIDIP(m); okr {
+				return id, ip, true
+			}
+		}
+	}
+	return "", "", false
+}
+
 func tuyaFrame(seq, cmd uint32, payload []byte) []byte {
 	buf := make([]byte, 16+len(payload)+8)
 	binary.BigEndian.PutUint32(buf[0:4], tuyaPrefix)
@@ -470,6 +586,11 @@ func hTuyaDevices(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	// Listen a few seconds for each device to announce its own address on the home
+	// network, so most people never have to type it in. A device on a newer protocol
+	// this doesn't decrypt, or one that just hasn't broadcast yet, simply won't have
+	// a suggested address — the address field is still there to type into by hand.
+	ips := tuyaDiscoverIPs(6 * time.Second)
 	stMu.Lock()
 	have := map[string]bool{}
 	for _, h := range st.Heaters {
@@ -478,7 +599,11 @@ func hTuyaDevices(w http.ResponseWriter, r *http.Request) {
 	stMu.Unlock()
 	out := []obj{}
 	for _, d := range devs {
-		out = append(out, obj{"id": d.ID, "name": d.Name, "online": d.Online, "added": have[d.ID]})
+		e := obj{"id": d.ID, "name": d.Name, "online": d.Online, "added": have[d.ID]}
+		if ip, found := ips[d.ID]; found {
+			e["host"] = ip
+		}
+		out = append(out, e)
 	}
 	reply(w, out)
 }
@@ -576,7 +701,7 @@ func hTuyaList(w http.ResponseWriter, r *http.Request) {
 	stMu.Lock()
 	out := []obj{}
 	for _, h := range st.Heaters {
-		out = append(out, obj{"id": h.ID, "name": h.Name})
+		out = append(out, obj{"id": h.ID, "name": h.Name, "hasTemp": h.SetDP != ""})
 	}
 	stMu.Unlock()
 	reply(w, out)
@@ -641,17 +766,20 @@ func dpFloat(dps map[string]any, dp string) (float64, bool) {
 
 func heaterStatusText(h heater, dps map[string]any) string {
 	on, _ := dps[h.PowerDP].(bool)
-	set, _ := dpFloat(dps, h.SetDP)
-	cur, haveCur := dpFloat(dps, h.CurDP)
 	s := h.Name + ": "
 	if on {
-		s += "on, "
+		s += "on"
 	} else {
-		s += "off, "
+		s += "off"
 	}
-	s += fmt.Sprintf("set to %.1f°C", set/h.SetUnit)
-	if haveCur {
-		s += fmt.Sprintf(", room is %.1f°C", cur/h.CurUnit)
+	if h.SetDP != "" {
+		set, _ := dpFloat(dps, h.SetDP)
+		s += fmt.Sprintf(", set to %.1f°C", set/h.SetUnit)
+	}
+	if h.CurDP != "" {
+		if cur, haveCur := dpFloat(dps, h.CurDP); haveCur {
+			s += fmt.Sprintf(", room is %.1f°C", cur/h.CurUnit)
+		}
 	}
 	return s
 }
@@ -670,9 +798,16 @@ func hTuyaStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on, _ := dps[h.PowerDP].(bool)
-	set, _ := dpFloat(dps, h.SetDP)
-	cur, _ := dpFloat(dps, h.CurDP)
-	reply(w, obj{"power": on, "setTemp": set / h.SetUnit, "curTemp": cur / h.CurUnit})
+	out := obj{"power": on, "hasTemp": h.SetDP != ""}
+	if h.SetDP != "" {
+		set, _ := dpFloat(dps, h.SetDP)
+		out["setTemp"] = set / h.SetUnit
+	}
+	if h.CurDP != "" {
+		cur, _ := dpFloat(dps, h.CurDP)
+		out["curTemp"] = cur / h.CurUnit
+	}
+	reply(w, out)
 }
 
 func hTuyaSet(w http.ResponseWriter, r *http.Request) {
@@ -691,7 +826,7 @@ func hTuyaSet(w http.ResponseWriter, r *http.Request) {
 	if in.Power != nil {
 		dps[h.PowerDP] = *in.Power
 	}
-	if in.Temp != nil {
+	if in.Temp != nil && h.SetDP != "" {
 		dps[h.SetDP] = int(*in.Temp*h.SetUnit + 0.5)
 	}
 	if len(dps) == 0 {

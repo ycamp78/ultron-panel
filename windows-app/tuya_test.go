@@ -237,3 +237,63 @@ func TestTuyaCloudAndLocal(t *testing.T) {
 		t.Fatal("heater still stored after remove")
 	}
 }
+
+// TestTuyaParseBroadcast checks the lenient UDP-broadcast decoder against every shape a
+// real device is reported to send: plain JSON with no framing (older/3.1 devices), that
+// same JSON wrapped in a normal 55AA frame, and the whole packet AES-ECB encrypted with
+// each of the two fixed keys Tuya uses for broadcasts (3.3 and 3.4/3.5).
+func TestTuyaParseBroadcast(t *testing.T) {
+	body, _ := json.Marshal(obj{"gwId": "devABC", "ip": "192.168.1.77", "version": "3.3"})
+
+	check := func(name string, packet []byte) {
+		t.Run(name, func(t *testing.T) {
+			id, ip, ok := tuyaParseBroadcast(packet)
+			if !ok || id != "devABC" || ip != "192.168.1.77" {
+				t.Fatalf("got id=%q ip=%q ok=%v, want devABC/192.168.1.77/true", id, ip, ok)
+			}
+		})
+	}
+
+	check("plain JSON, no framing", body)
+	check("plain JSON inside a 55AA frame", tuyaFrame(1, tuyaCmdStatus, body))
+
+	padded := tuyaPad(append([]byte{}, body...))
+	enc33, err := tuyaECB(tuyaUDPKey33, padded, true)
+	if err != nil {
+		t.Fatalf("encrypt with key33: %v", err)
+	}
+	check("whole packet, AES-ECB key33", enc33)
+
+	enc34, err := tuyaECB(tuyaUDPKey34, padded, true)
+	if err != nil {
+		t.Fatalf("encrypt with key34: %v", err)
+	}
+	check("whole packet, AES-ECB key34", enc34)
+
+	// junk in front of the JSON (the brute-force fallback)
+	check("garbage before plain JSON", append([]byte{0, 1, 2, 3}, body...))
+
+	if _, _, ok := tuyaParseBroadcast([]byte{0, 1, 2, 3}); ok {
+		t.Fatal("expected no match on pure garbage")
+	}
+}
+
+// TestTuyaDiscoverIPs checks the actual UDP listening: a packet sent to the loopback
+// address on port 6666 is picked up and decoded, the same path a real device's broadcast
+// would take.
+func TestTuyaDiscoverIPs(t *testing.T) {
+	body, _ := json.Marshal(obj{"gwId": "devXYZ", "ip": "192.168.1.88"})
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		conn, err := net.Dial("udp4", "127.0.0.1:6666")
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		conn.Write(body)
+	}()
+	found := tuyaDiscoverIPs(1500 * time.Millisecond)
+	if ip := found["devXYZ"]; ip != "192.168.1.88" {
+		t.Fatalf("discovery found %v, want devXYZ -> 192.168.1.88", found)
+	}
+}

@@ -98,7 +98,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>Weather sources</h3><div id="wx"></div><small>Altheon asks the first one; if it does not answer, the next. Meteo.it has no data feed, so first in the list it opens its page for you to read and the numbers come from the next source. In Italy Open-Meteo uses its Italian model. OpenWeatherMap and WeatherAPI need a free key from their websites.</small>
  <h3>Shopping</h3><label for="country">Shops for which country (it, uk, de, fr, es, com)</label><input id="country" maxlength="3" style="max-width:120px"><small>"Find a phone case on Amazon" opens the store's search. You press Buy yourself: Altheon never buys or orders for you.</small>
  <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
- <h3>Heating</h3><button id="heatBtn">Open heating</button>
+ <h3>Smart devices</h3><button id="heatBtn">Open smart devices</button>
  <h3>Add-ons</h3><div id="addons"></div><small>Ask for new features, for example "make me a timer" or "add a to-do list". Altheon writes a small page; you read what it does and press Allow. Add-ons run in a closed box: no internet, no files, no camera, no microphone.</small>
  <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
  <small>What you call your agent from xiaozhi.me.</small>
@@ -136,22 +136,23 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  </div>
  <small>To disconnect a device: open the router page, find the device there (copy its address with the button) and block it. This program can't do that for you.</small>
 </div></dialog>
-<dialog id="heat"><header><h2>Heating</h2><button data-x>Close</button></header><div class="in">
+<dialog id="heat"><header><h2>Smart devices</h2><button data-x>Close</button></header><div class="in">
  <h3>Tuya account</h3>
- <div id="tyNotLinked"><small>Works with heaters/thermostats controlled by the Smart Life or Tuya Smart app (many brands, including Floureon, use this). This needs a one-time free developer account at <b>iot.tuya.com</b>, linked to the Smart Life account your thermostat is already on — this gives Altheon the thermostat's own key so it can talk to it directly on your home Wi-Fi, never through Tuya's servers for actual control. Paste the Access ID and Access Secret shown on your Tuya IoT project's Overview page.</small>
+ <div id="tyNotLinked"><small>Works with anything controlled by the Smart Life or Tuya Smart app — thermostats, lights, smart plugs (many brands, including Floureon, use this). This needs a one-time free developer account at <b>iot.tuya.com</b>, linked to the Smart Life account your devices are already on — this gives Altheon each device's own key so it can talk to it directly on your home Wi-Fi, never through Tuya's servers for actual control. Paste the Access ID and Access Secret shown on your Tuya IoT project's Overview page.</small>
   <div class="row"><div><label for="tyID">Access ID</label><input id="tyID" autocomplete="off"></div><div><label for="tySecret">Access Secret</label><input id="tySecret" type="password" autocomplete="off"></div></div>
   <label for="tyRegion">Data center region (where you made the Tuya account)</label><select id="tyRegion"><option value="eu">Europe</option><option value="us">Americas</option><option value="in">India</option><option value="cn">China</option></select>
   <div class="row" style="margin-top:8px"><button id="tyLink" type="button">Link account</button></div><small id="tyMsg" role="status"></small>
  </div>
  <div id="tyLinked" hidden><small>Tuya account linked.</small>
-  <div class="row" style="margin-top:8px"><button id="tyFind" type="button">Find my heaters</button></div>
+  <div class="row" style="margin-top:8px"><button id="tyFind" type="button">Find my devices</button></div>
+  <small>Takes a few seconds longer than before: Altheon also listens on your network for each device announcing its own address, so most of the time you won't need to type it in.</small>
   <div id="tyDevices"></div><small id="tyMsg2" role="status"></small>
-  <h3>Your heaters</h3><div id="tyHeaters"></div>
+  <h3>Your devices</h3><div id="tyHeaters"></div>
  </div>
 </div></dialog>
 <dialog id="alldev"><header><h2>Devices</h2><button data-x>Close</button></header><div class="in">
  <h3>Cameras</h3><div id="adCams"></div>
- <h3>Heating</h3><div id="adHeat"></div>
+ <h3>Smart devices</h3><div id="adHeat"></div>
  <h3>TV &amp; entertainment</h3><div id="adTV"></div>
  <small id="adNone" hidden>No TVs or players set up yet. Add one in Settings &gt; Devices and cameras.</small>
 </div></dialog>
@@ -573,23 +574,24 @@ $("devBtn").onclick=()=>{$("set").close();fillCam({});cams();drawBlink();$("dev"
 // ---- heating (Tuya-based thermostats) ----------------------------------------------------
 async function drawHeat(){const s=await call("/api/tuya/status");$("tyNotLinked").hidden=s.linked;$("tyLinked").hidden=!s.linked;if(s.linked)await heaterRows()}
 $("tyLink").onclick=async()=>{const m=$("tyMsg");m.textContent="Linking…";try{await call("/api/tuya/link",{AccessID:$("tyID").value,Secret:$("tySecret").value,Region:$("tyRegion").value});$("tySecret").value="";m.textContent="Linked.";await drawHeat()}catch(e){m.textContent=e.message}};
-async function tyFindDevices(){const m=$("tyMsg2");m.textContent="Looking…";try{const l=await call("/api/tuya/devices");$("tyDevices").replaceChildren(...(l.length?l:[{noneFound:1}]).map(d=>{if(d.noneFound)return el("small",0,"No devices found on this Tuya account.");const x=el("div","dv");x.append(el("b",0,d.name+(d.online?"":" (offline)")));
+async function tyFindDevices(){const m=$("tyMsg2");m.textContent="Looking… (a few seconds, while devices announce themselves on your network)";try{const l=await call("/api/tuya/devices");$("tyDevices").replaceChildren(...(l.length?l:[{noneFound:1}]).map(d=>{if(d.noneFound)return el("small",0,"No devices found on this Tuya account.");const x=el("div","dv");x.append(el("b",0,d.name+(d.online?"":" (offline)")));
  if(d.added){x.append(el("small",0,"Already added"));return x}
- const ip=el("input");ip.placeholder="its address on your home network, e.g. 192.168.1.50";ip.style.width="100%";
+ const ip=el("input");ip.placeholder="its address on your home network, e.g. 192.168.1.50";ip.style.width="100%";if(d.host)ip.value=d.host;
  const r=el("div","row");r.append(btn("Add",async()=>{try{await call("/api/tuya/add",{ID:d.id,Name:d.name,Host:ip.value});m.textContent="Added.";await tyFindDevices();await heaterRows()}catch(e){m.textContent=e.message}}));
- x.append(ip,r);return x}));m.textContent=""}catch(e){m.textContent=e.message}}
+ x.append(ip,d.host?el("small",0,"Found automatically on your network."):el("small",0,"Not seen on your network yet — type its address, or try \"Find my devices\" again in a few seconds."),r);return x}));m.textContent=""}catch(e){m.textContent=e.message}}
 $("tyFind").onclick=tyFindDevices;
-async function heaterRows(containerId){containerId=containerId||"tyHeaters";const list=await call("/api/tuya/list");$(containerId).replaceChildren(...(list.length?list:[{none:1}]).map(h=>{if(h.none)return el("small",0,"No heaters added yet.");
+async function heaterRows(containerId){containerId=containerId||"tyHeaters";const list=await call("/api/tuya/list");$(containerId).replaceChildren(...(list.length?list:[{none:1}]).map(h=>{if(h.none)return el("small",0,"No devices added yet.");
  const x=el("div","dv"),info=el("small",0,"Checking…");x.append(el("b",0,h.name),info);
- const temp=el("input");temp.type="number";temp.step="0.5";temp.style.width="80px";temp.setAttribute("aria-label","Target temperature for "+h.name);
  const row=el("div","row");
  const onBtn=btn("Turn on",()=>setHeat(h.id,{Power:true}));const offBtn=btn("Turn off",()=>setHeat(h.id,{Power:false}));
- const setBtn=btn("Set",()=>setHeat(h.id,{Temp:parseFloat(temp.value)}));
- row.append(onBtn,offBtn,temp,setBtn);
+ row.append(onBtn,offBtn);
+ let temp=null;
+ if(h.hasTemp){temp=el("input");temp.type="number";temp.step="0.5";temp.style.width="80px";temp.setAttribute("aria-label","Target temperature for "+h.name);
+  row.append(temp,btn("Set",()=>setHeat(h.id,{Temp:parseFloat(temp.value)})))}
  if(containerId=="tyHeaters")row.append(btn("Remove",async()=>{await call("/api/tuya/remove",{ID:h.id});await heaterRows()}));
  x.append(row);
  async function setHeat(id,body){info.textContent="Working…";try{const r=await call("/api/tuya/heater/set",{ID:id,...body});paint(r)}catch(e){info.textContent=e.message}}
- function paint(r){info.textContent=(r.power?"On":"Off")+", set to "+r.setTemp.toFixed(1)+"°C, room is "+r.curTemp.toFixed(1)+"°C";temp.value=r.setTemp.toFixed(1)}
+ function paint(r){info.textContent=r.power?"On":"Off";if(r.hasTemp){info.textContent+=", set to "+r.setTemp.toFixed(1)+"°C";if(r.curTemp!=null)info.textContent+=", room is "+r.curTemp.toFixed(1)+"°C";if(temp)temp.value=r.setTemp.toFixed(1)}}
  call("/api/tuya/heater/status",{ID:h.id}).then(paint).catch(e=>info.textContent=e.message);
  return x}))}
 $("heatBtn").onclick=()=>{$("set").close();drawHeat();$("heat").showModal()};$("heat").addEventListener("close",()=>{status("idle");kick()});
