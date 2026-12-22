@@ -115,6 +115,13 @@ func tuyaToken() (string, string, error) {
 }
 
 func tuyaGet(path string) ([]byte, error) {
+	return tuyaRequest("GET", path, nil)
+}
+
+// tuyaRequest is the general signed-request helper: tuyaGet above is just this with no
+// body. Reused for the cloud-control fallback (POST with a JSON body) so there's exactly
+// one place that signs a Tuya cloud request.
+func tuyaRequest(method, path string, body []byte) ([]byte, error) {
 	host, token, err := tuyaToken()
 	if err != nil {
 		return nil, err
@@ -122,19 +129,190 @@ func tuyaGet(path string) ([]byte, error) {
 	stMu.Lock()
 	id, secret := st.Tuya.AccessID, unlock(st.Tuya.Secret)
 	stMu.Unlock()
-	sign, ts := tuyaSign(id, secret, token, "GET", path, nil)
-	req, _ := http.NewRequest("GET", tuyaScheme+"://"+host+path, nil)
+	sign, ts := tuyaSign(id, secret, token, method, path, body)
+	var bodyReader io.Reader
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, _ := http.NewRequest(method, tuyaScheme+"://"+host+path, bodyReader)
 	req.Header.Set("client_id", id)
 	req.Header.Set("sign", sign)
 	req.Header.Set("t", ts)
 	req.Header.Set("sign_method", "HMAC-SHA256")
 	req.Header.Set("access_token", token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := tuyaHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	return io.ReadAll(resp.Body)
+}
+
+// ---- cloud fallback: for newer (3.4/3.5) devices the local client above can't decode -----------
+//
+// Reuses the exact same account, token and signing as everything above — nothing new to
+// link. This goes through Tuya's own servers rather than straight to the device on the home
+// network, so it's used only once local control has genuinely failed for a device, never by
+// default.
+
+type tuyaCloudErr struct {
+	Success bool   `json:"success"`
+	Code    int    `json:"code"`
+	Msg     string `json:"msg"`
+}
+
+func tuyaCloudExplain(b []byte) error {
+	var e tuyaCloudErr
+	json.Unmarshal(b, &e)
+	switch e.Code {
+	case 1004:
+		return fmt.Errorf("Tuya's cloud rejected the request signature — check the Access ID/Secret/region in Settings. What it said: %s", e.Msg)
+	case 1106:
+		return fmt.Errorf("this device is not in your Tuya cloud project. What it said: %s", e.Msg)
+	}
+	if e.Msg != "" {
+		return errors.New(e.Msg)
+	}
+	return fmt.Errorf("Tuya's cloud did not say why. What it said: %s", snippet(b))
+}
+
+// tuyaCloudStatus returns the device's data points keyed by their cloud CODE name (e.g.
+// "switch_1"), the way the cloud API reports them — unlike the local protocol, which keys
+// by a raw DP number.
+func tuyaCloudStatus(deviceID string) (map[string]any, error) {
+	b, err := tuyaGet("/v1.0/devices/" + deviceID + "/status")
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Success bool
+		Result  []struct {
+			Code  string `json:"code"`
+			Value any    `json:"value"`
+		}
+	}
+	json.Unmarshal(b, &out)
+	if !out.Success {
+		return nil, tuyaCloudExplain(b)
+	}
+	m := map[string]any{}
+	for _, dp := range out.Result {
+		m[dp.Code] = dp.Value
+	}
+	return m, nil
+}
+
+// tuyaCloudCommand sends one data-point change through Tuya's cloud, by its code name.
+func tuyaCloudCommand(deviceID, code string, value any) error {
+	body, _ := json.Marshal(obj{"commands": []obj{{"code": code, "value": value}}})
+	b, err := tuyaRequest("POST", "/v1.0/devices/"+deviceID+"/commands", body)
+	if err != nil {
+		return err
+	}
+	var out struct{ Success bool }
+	json.Unmarshal(b, &out)
+	if !out.Success {
+		return tuyaCloudExplain(b)
+	}
+	return nil
+}
+
+// tuyaLocalFailed reports whether an error from the local protocol means the device
+// genuinely didn't understand what was sent — the sign of a newer protocol (3.4/3.5) this
+// app's local client can't decode — as opposed to, say, a wrong address, which should keep
+// surfacing clearly rather than being quietly masked by a cloud fallback.
+func tuyaLocalFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, s := range []string{"could not make sense", "json obj data unvalid", "did not answer", "i/o timeout", "deadline exceeded"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// tuyaDeviceStatus gets a device's current state, trying local first (unless it has
+// already fallen back to cloud) and falling back to Tuya's cloud only if local genuinely
+// fails. The result always comes back keyed by DP NUMBER (h.PowerDP/h.SetDP/h.CurDP), the
+// local protocol's own convention, whichever path answered — the caller never needs to
+// know which one was used.
+func tuyaDeviceStatus(h *heater) (map[string]any, error) {
+	if !h.Cloud {
+		dps, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+		if err == nil {
+			return dps, nil
+		}
+		if !tuyaLocalFailed(err) {
+			return nil, err
+		}
+		tuyaMarkCloud(h)
+	}
+	byCode, err := tuyaCloudStatus(h.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	if h.PowerCode != "" {
+		out[h.PowerDP] = byCode[h.PowerCode]
+	}
+	if h.SetCode != "" {
+		out[h.SetDP] = byCode[h.SetCode]
+	}
+	if h.CurCode != "" {
+		out[h.CurDP] = byCode[h.CurCode]
+	}
+	return out, nil
+}
+
+// tuyaDeviceControl changes a device's state the same way: local first, cloud only on a
+// genuine local failure. dps is keyed by DP NUMBER, same as a local call.
+func tuyaDeviceControl(h *heater, dps map[string]any) (map[string]any, error) {
+	if !h.Cloud {
+		out, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, dps)
+		if err == nil {
+			return out, nil
+		}
+		if !tuyaLocalFailed(err) {
+			return nil, err
+		}
+		tuyaMarkCloud(h)
+	}
+	for dp, val := range dps {
+		code := ""
+		switch dp {
+		case h.PowerDP:
+			code = h.PowerCode
+		case h.SetDP:
+			code = h.SetCode
+		}
+		if code == "" {
+			continue
+		}
+		if err := tuyaCloudCommand(h.ID, code, val); err != nil {
+			return nil, fmt.Errorf("via Tuya's cloud: %w", err)
+		}
+	}
+	return tuyaDeviceStatus(h)
+}
+
+// tuyaMarkCloud remembers, from now on, that this device needs the cloud fallback, so
+// Altheon stops trying and failing locally on every single call.
+func tuyaMarkCloud(h *heater) {
+	h.Cloud = true
+	stMu.Lock()
+	for i := range st.Heaters {
+		if st.Heaters[i].ID == h.ID {
+			st.Heaters[i].Cloud = true
+		}
+	}
+	saveStore()
+	stMu.Unlock()
 }
 
 func snippet(b []byte) string {
@@ -241,8 +419,8 @@ func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, 
 			curTemp = info
 		}
 	}
-	if power.DP == "" || setTemp.DP == "" {
-		err = errors.New("This device does not look like a thermostat Altheon recognizes (no power or target-temperature control was found).")
+	if power.DP == "" {
+		err = errors.New("This device does not look like something Altheon can control (no on/off switch control was found).")
 	}
 	return
 }
@@ -659,6 +837,7 @@ func hTuyaAdd(w http.ResponseWriter, r *http.Request) {
 		ID: in.ID, Name: in.Name, Host: in.Host, Key: lock(key), Version: version,
 		PowerDP: power.DP, SetDP: setTemp.DP, CurDP: curTemp.DP,
 		SetUnit: setTemp.Unit, CurUnit: curTemp.Unit,
+		PowerCode: power.Code, SetCode: setTemp.Code, CurCode: curTemp.Code,
 	}
 	if h.SetUnit == 0 {
 		h.SetUnit = 1
@@ -792,13 +971,13 @@ func hTuyaStatus(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("unknown heater"))
 		return
 	}
-	dps, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+	dps, err := tuyaDeviceStatus(&h)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	on, _ := dps[h.PowerDP].(bool)
-	out := obj{"power": on, "hasTemp": h.SetDP != ""}
+	out := obj{"power": on, "hasTemp": h.SetDP != "", "viaCloud": h.Cloud}
 	if h.SetDP != "" {
 		set, _ := dpFloat(dps, h.SetDP)
 		out["setTemp"] = set / h.SetUnit
@@ -833,13 +1012,20 @@ func hTuyaSet(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("Nothing to change."))
 		return
 	}
-	out, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, dps)
+	out, err := tuyaDeviceControl(&h, dps)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	on, _ := out[h.PowerDP].(bool)
-	set, _ := dpFloat(out, h.SetDP)
-	cur, _ := dpFloat(out, h.CurDP)
-	reply(w, obj{"power": on, "setTemp": set / h.SetUnit, "curTemp": cur / h.CurUnit})
+	reply2 := obj{"power": on, "hasTemp": h.SetDP != "", "viaCloud": h.Cloud}
+	if h.SetDP != "" {
+		set, _ := dpFloat(out, h.SetDP)
+		reply2["setTemp"] = set / h.SetUnit
+	}
+	if h.CurDP != "" {
+		cur, _ := dpFloat(out, h.CurDP)
+		reply2["curTemp"] = cur / h.CurUnit
+	}
+	reply(w, reply2)
 }

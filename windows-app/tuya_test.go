@@ -297,3 +297,156 @@ func TestTuyaDiscoverIPs(t *testing.T) {
 		t.Fatalf("discovery found %v, want devXYZ -> 192.168.1.88", found)
 	}
 }
+
+// TestTuyaCloudFallback checks the new cloud-control fallback: a device whose local
+// protocol answer this app's client can't decode (standing in for a real 3.4/3.5 device,
+// which needs a session-key negotiation this app doesn't do) should make Altheon fall back
+// to controlling it through Tuya's cloud instead, and remember to go straight to the cloud
+// next time rather than failing locally on every single call.
+func TestTuyaCloudFallback(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const accessID = "id123"
+	const accessSecret = "secret456"
+	const localKey = "abcdef0123456789"
+	const deviceID = "plug1"
+
+	cloudState := map[string]any{"switch_1": false}
+	var commandsReceived int
+
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("client_id") != accessID || r.Header.Get("sign") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1.0/token"):
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"access_token": "tok1", "expire_time": 7200}})
+		case r.URL.Path == "/v1.0/iot-01/associated-users/devices":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"devices": []map[string]any{
+				{"id": deviceID, "name": "Presa TV", "local_key": localKey, "online": true, "version": "3.4"},
+			}}})
+		case r.URL.Path == "/v1.0/devices/"+deviceID:
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"online": true, "version": "3.4"}})
+		case r.URL.Path == "/v1.1/devices/"+deviceID+"/specifications":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"functions": []map[string]any{
+				{"code": "switch_1", "dp_id": 1, "values": "{}"},
+			}}})
+		case r.URL.Path == "/v1.0/devices/"+deviceID+"/status" && r.Method == "GET":
+			var result []map[string]any
+			for k, v := range cloudState {
+				result = append(result, map[string]any{"code": k, "value": v})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result})
+		case r.URL.Path == "/v1.0/devices/"+deviceID+"/commands" && r.Method == "POST":
+			var body struct {
+				Commands []struct {
+					Code  string `json:"code"`
+					Value any    `json:"value"`
+				} `json:"commands"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			for _, c := range body.Commands {
+				cloudState[c.Code] = c.Value
+			}
+			commandsReceived++
+			json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer cloud.Close()
+	u, _ := url.Parse(cloud.URL)
+	oldHost := tuyaCloudHost
+	tuyaCloudHost = func(string) string { return u.Host }
+	defer func() { tuyaCloudHost = oldHost }()
+	oldClient, oldScheme := tuyaHTTP, tuyaScheme
+	tuyaHTTP, tuyaScheme = cloud.Client(), "http"
+	defer func() { tuyaHTTP, tuyaScheme = oldClient, oldScheme }()
+
+	w := httptest.NewRecorder()
+	hTuyaLink(w, httptest.NewRequest("POST", "/api/tuya/link", strings.NewReader(`{"AccessID":"`+accessID+`","Secret":"`+accessSecret+`","Region":"eu"}`)))
+	var out map[string]any
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("link: %s", w.Body)
+	}
+
+	// a mock "local" device that accepts the connection and the frame, but answers with
+	// something this app's local client can never decode — standing in for a newer-protocol
+	// device that needs a session-key handshake this app doesn't implement.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				for {
+					c.SetDeadline(time.Now().Add(2 * time.Second))
+					_, _, err := tuyaReadFrame(c)
+					if err != nil {
+						return
+					}
+					c.Write(tuyaFrame(1, tuyaCmdQuery, []byte("not anything this app can decrypt!!")))
+				}
+			}(c)
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	oldLAN := isLAN
+	isLAN = func(ip net.IP) bool { return ip != nil }
+	defer func() { isLAN = oldLAN }()
+
+	w = httptest.NewRecorder()
+	hTuyaAdd(w, httptest.NewRequest("POST", "/api/tuya/add", strings.NewReader(`{"ID":"`+deviceID+`","Name":"Presa TV","Host":"127.0.0.1"}`)))
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("add: %s", w.Body)
+	}
+	h, ok := heaterByID(deviceID)
+	if !ok {
+		t.Fatal("heater not stored")
+	}
+	if h.PowerCode != "switch_1" {
+		t.Fatalf("expected the power DP's cloud code to be captured at add-time, got %q", h.PowerCode)
+	}
+	h.Host = "127.0.0.1:" + port // point at the mock local server's random port, as in the other test
+
+	// a status check should try local, fail to decode it, and fall back to the cloud
+	dps, err := tuyaDeviceStatus(&h)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if !h.Cloud {
+		t.Fatal("expected the device to be marked for cloud control after an undecodable local answer")
+	}
+	if on, _ := dps[h.PowerDP].(bool); on {
+		t.Fatalf("expected off (cloud's own state), got %v", dps)
+	}
+	if saved, _ := heaterByID(deviceID); !saved.Cloud {
+		t.Fatal("expected the cloud fallback to be persisted to the stored heater, not just the local copy")
+	}
+
+	// turning it on should now go straight to the cloud (no more local attempts) and actually
+	// flip the state on Tuya's side
+	out2, err := tuyaDeviceControl(&h, map[string]any{h.PowerDP: true})
+	if err != nil {
+		t.Fatalf("control: %v", err)
+	}
+	if on, _ := out2[h.PowerDP].(bool); !on {
+		t.Fatalf("expected on after cloud control: %v", out2)
+	}
+	if commandsReceived == 0 {
+		t.Fatal("expected the cloud commands endpoint to have been called")
+	}
+	if cloudState["switch_1"] != true {
+		t.Fatalf("expected Tuya's own (mock) state to reflect the change: %v", cloudState)
+	}
+}

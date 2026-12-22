@@ -591,7 +591,7 @@ async function heaterRows(containerId){containerId=containerId||"tyHeaters";cons
  if(containerId=="tyHeaters")row.append(btn("Remove",async()=>{await call("/api/tuya/remove",{ID:h.id});await heaterRows()}));
  x.append(row);
  async function setHeat(id,body){info.textContent="Working…";try{const r=await call("/api/tuya/heater/set",{ID:id,...body});paint(r)}catch(e){info.textContent=e.message}}
- function paint(r){info.textContent=r.power?"On":"Off";if(r.hasTemp){info.textContent+=", set to "+r.setTemp.toFixed(1)+"°C";if(r.curTemp!=null)info.textContent+=", room is "+r.curTemp.toFixed(1)+"°C";if(temp)temp.value=r.setTemp.toFixed(1)}}
+ function paint(r){info.textContent=r.power?"On":"Off";if(r.hasTemp){info.textContent+=", set to "+r.setTemp.toFixed(1)+"°C";if(r.curTemp!=null)info.textContent+=", room is "+r.curTemp.toFixed(1)+"°C";if(temp)temp.value=r.setTemp.toFixed(1)}if(r.viaCloud)info.textContent+=" (via Tuya's cloud — your local network connection to it isn't working)"}
  call("/api/tuya/heater/status",{ID:h.id}).then(paint).catch(e=>info.textContent=e.message);
  return x}))}
 $("heatBtn").onclick=()=>{$("set").close();drawHeat();$("heat").showModal()};$("heat").addEventListener("close",()=>{status("idle");kick()});

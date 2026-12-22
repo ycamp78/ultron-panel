@@ -85,6 +85,17 @@ type heater struct {
 	CurDP   string  `json:"curDP"`
 	SetUnit float64 `json:"setUnit"` // divide the raw target-temperature number by this for °C
 	CurUnit float64 `json:"curUnit"` // divide the raw current-temperature number by this for °C
+
+	// Tuya's cloud API names a control by a code (e.g. "switch_1") rather than the raw DP
+	// number the local protocol uses; these are fetched once, at the same time as the DP
+	// numbers above, so cloud control is ready to go the moment it's needed.
+	PowerCode string `json:"powerCode"`
+	SetCode   string `json:"setCode"`
+	CurCode   string `json:"curCode"`
+	// Cloud is set once local control has failed in a way that looks like a newer Tuya
+	// protocol (3.4/3.5) this app's local client can't decode, so later calls go straight
+	// to Tuya's cloud instead of trying and failing locally every time.
+	Cloud bool `json:"cloud"`
 }
 type reminder struct {
 	ID   int64     `json:"id"`

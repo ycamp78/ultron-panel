@@ -154,13 +154,13 @@ func runTool(name string, a map[string]any) string {
 		if v, ok := a["on"].(bool); ok {
 			dps[h.PowerDP] = v
 		}
-		if v, ok := a["temp"].(float64); ok {
+		if v, ok := a["temp"].(float64); ok && h.SetDP != "" {
 			dps[h.SetDP] = int(v*h.SetUnit + 0.5)
 		}
 		if len(dps) == 0 {
 			return "Nothing to change."
 		}
-		out, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdControl, dps)
+		out, err := tuyaDeviceControl(&h, dps)
 		if err != nil {
 			return err.Error()
 		}
@@ -173,7 +173,7 @@ func runTool(name string, a map[string]any) string {
 		if msg != "" {
 			return msg
 		}
-		dps, err := tuyaCall(h.Host, unlock(h.Key), h.Version, h.ID, tuyaCmdQuery, nil)
+		dps, err := tuyaDeviceStatus(&h)
 		if err != nil {
 			return err.Error()
 		}
