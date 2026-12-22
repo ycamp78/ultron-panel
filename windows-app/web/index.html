@@ -32,7 +32,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 </style></head><body>
 <div id="app">
  <div id="top"><div class="seg" role="group" aria-label="Listening"><button id="mTap">Tap to listen</button><button id="mAlways">Always listen</button></div>
-  <div class="row" style="flex:none"><button id="full" title="Full screen (F11)">Full screen</button><button id="gear">Settings</button></div></div>
+  <div class="row" style="flex:none"><button id="devicesTop">Devices</button><button id="full" title="Full screen (F11)">Full screen</button><button id="gear">Settings</button></div></div>
  <div id="home">
   <div class="hc" id="clk"><div id="clkT" aria-live="off"></div><div class="d" id="clkD"></div></div>
   <button class="hc" id="wxC" title="Refresh the weather" style="border:1px solid var(--line)"><div id="wxT">--</div><div id="wxS" class="d">Weather…</div><div id="wxP" class="d"></div></button>
@@ -148,6 +148,12 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
   <div id="tyDevices"></div><small id="tyMsg2" role="status"></small>
   <h3>Your heaters</h3><div id="tyHeaters"></div>
  </div>
+</div></dialog>
+<dialog id="alldev"><header><h2>Devices</h2><button data-x>Close</button></header><div class="in">
+ <h3>Cameras</h3><div id="adCams"></div>
+ <h3>Heating</h3><div id="adHeat"></div>
+ <h3>TV &amp; entertainment</h3><div id="adTV"></div>
+ <small id="adNone" hidden>No TVs or players set up yet. Add one in Settings &gt; Devices and cameras.</small>
 </div></dialog>
 <dialog id="ask"><header><h2 id="askT">New add-on</h2></header><div class="in"><p id="askD"></p>
  <p><small>If you allow it, it runs in a closed box: it cannot use the internet, your files, your camera, your microphone or your keys. You can remove it any time in Settings.</small></p>
@@ -543,8 +549,8 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const btn=(t,f)=>{const b=el("button",0,t);b.type="button";b.onclick=f;return b};
 const dmsg=t=>$("scanmsg").textContent=t;
 function kindLabel(k){return{page:"web page",snapshot:"picture address",mjpeg:"live video",rtsp:"rtsp stream",vlc:"played in VLC",blink:"Blink account"}[k]||k}
-async function cams(){const l=await call("/api/cams");$("cams").replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+(c.kind=="blink"?"":" · "+c.url)));const r=el("div","row");
- r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){alert(e.message)}}));if(c.kind!="blink")r.append(btn("Edit",()=>fillCam(c)));r.append(btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}));d.append(r);return d}))}
+async function cams(id){id=id||"cams";const l=await call("/api/cams");$(id).replaceChildren(...(l.length?l:[{none:1}]).map(c=>{if(c.none)return el("small",0,"No camera yet.");const d=el("div","dv");d.append(el("b",0,c.name),el("small",0,kindLabel(c.kind)+(c.kind=="blink"?"":" · "+c.url)));const r=el("div","row");
+ r.append(btn("Watch",async()=>{try{await call("/api/popup",{camera:c.id})}catch(e){alert(e.message)}}));if(id=="cams"){if(c.kind!="blink")r.append(btn("Edit",()=>fillCam(c)));r.append(btn("Remove",async()=>{await call("/api/cams?del="+c.id,{});cams()}))}d.append(r);return d}))}
 function fillCam(c){$("camHead").textContent=c.id?"Change camera":"Add a camera";$("cId").value=c.id||"";$("cName").value=c.name||"";$("cKind").value=c.kind||"page";$("cUrl").value=c.url||"";$("cUser").value=c.user||"";$("cPass").value="";$("cMsg").textContent="";$("cName").focus()}
 async function drawBlink(){const s=await call("/api/blink/status");$("blSignedOut").hidden=s.signedIn;$("blSignedIn").hidden=!s.signedIn;if(s.signedIn){$("blList").replaceChildren();$("blMsg2").textContent=""}}
 $("blLogin").onclick=async()=>{const m=$("blMsg");m.textContent="Signing in…";try{const r=await call("/api/blink/login",{Email:$("blEmail").value,Password:$("blPass").value});if(r.need2fa){$("blCodeBox").hidden=false;m.textContent="Blink sent you a one-time code. Enter it below."}else{m.textContent="Signed in.";$("blPass").value="";await drawBlink()}}catch(e){m.textContent=e.message}};
@@ -573,19 +579,40 @@ async function tyFindDevices(){const m=$("tyMsg2");m.textContent="Looking…";tr
  const r=el("div","row");r.append(btn("Add",async()=>{try{await call("/api/tuya/add",{ID:d.id,Name:d.name,Host:ip.value});m.textContent="Added.";await tyFindDevices();await heaterRows()}catch(e){m.textContent=e.message}}));
  x.append(ip,r);return x}));m.textContent=""}catch(e){m.textContent=e.message}}
 $("tyFind").onclick=tyFindDevices;
-async function heaterRows(){const list=await call("/api/tuya/list");$("tyHeaters").replaceChildren(...(list.length?list:[{none:1}]).map(h=>{if(h.none)return el("small",0,"No heaters added yet.");
+async function heaterRows(containerId){containerId=containerId||"tyHeaters";const list=await call("/api/tuya/list");$(containerId).replaceChildren(...(list.length?list:[{none:1}]).map(h=>{if(h.none)return el("small",0,"No heaters added yet.");
  const x=el("div","dv"),info=el("small",0,"Checking…");x.append(el("b",0,h.name),info);
  const temp=el("input");temp.type="number";temp.step="0.5";temp.style.width="80px";temp.setAttribute("aria-label","Target temperature for "+h.name);
  const row=el("div","row");
  const onBtn=btn("Turn on",()=>setHeat(h.id,{Power:true}));const offBtn=btn("Turn off",()=>setHeat(h.id,{Power:false}));
  const setBtn=btn("Set",()=>setHeat(h.id,{Temp:parseFloat(temp.value)}));
- const rmBtn=btn("Remove",async()=>{await call("/api/tuya/remove",{ID:h.id});await heaterRows()});
- row.append(onBtn,offBtn,temp,setBtn,rmBtn);x.append(row);
+ row.append(onBtn,offBtn,temp,setBtn);
+ if(containerId=="tyHeaters")row.append(btn("Remove",async()=>{await call("/api/tuya/remove",{ID:h.id});await heaterRows()}));
+ x.append(row);
  async function setHeat(id,body){info.textContent="Working…";try{const r=await call("/api/tuya/heater/set",{ID:id,...body});paint(r)}catch(e){info.textContent=e.message}}
  function paint(r){info.textContent=(r.power?"On":"Off")+", set to "+r.setTemp.toFixed(1)+"°C, room is "+r.curTemp.toFixed(1)+"°C";temp.value=r.setTemp.toFixed(1)}
  call("/api/tuya/heater/status",{ID:h.id}).then(paint).catch(e=>info.textContent=e.message);
  return x}))}
 $("heatBtn").onclick=()=>{$("set").close();drawHeat();$("heat").showModal()};$("heat").addEventListener("close",()=>{status("idle");kick()});
+
+// ---- Devices page: one place to see and control everything ---------------------------------------
+async function drawAllDevices(){
+ await cams("adCams");
+ const hs=await call("/api/tuya/status");
+ if(hs.linked)await heaterRows("adHeat");else $("adHeat").replaceChildren(el("small",0,"Not set up yet. Settings, Heating."));
+ const tv=[];
+ if(S.samsung)tv.push(["Samsung TV","samsung_tv"]);
+ if(S.lg)tv.push(["LG TV","lg_tv"]);
+ if(S.roku)tv.push(["Roku","roku"]);
+ if(S.fire)tv.push(["Fire TV","firetv"]);
+ if(S.proj)tv.push(["Projector","projector"]);
+ $("adNone").hidden=tv.length>0;
+ $("adTV").replaceChildren(...tv.map(([label,tool])=>{
+  const x=el("div","dv"),info=el("small",0,"");x.append(el("b",0,label),info);
+  const act=a=>async()=>{info.textContent="Working…";try{const r=await call("/api/device/action",{tool,action:a});info.textContent=r.result}catch(e){info.textContent=e.message}};
+  const row=el("div","row");row.append(btn("Power off",act("power_off")),btn("Volume up",act("volume_up")),btn("Volume down",act("volume_down")),btn("Mute",act("mute")));
+  x.append(row);return x}))}
+$("devicesTop").onclick=()=>{drawAllDevices();$("alldev").showModal()};
+$("alldev").addEventListener("close",()=>{status("idle");kick()});
 
 // ---- music ---------------------------------------------------------------------------------------
 const btAsk=async(action,id)=>call("/api/bt",{action,id});

@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -302,6 +303,31 @@ func runTool(name string, a map[string]any) string {
 		return "Done."
 	}
 	return "Unknown tool."
+}
+
+// hDeviceAction lets the Devices page press a button (Power off, Volume down, Set
+// temperature...) without going through speech. It runs through the exact same
+// runTool() that a spoken command uses, so it obeys the same "may open things on
+// this PC" switch in Settings, and nothing new is possible here that wasn't already
+// possible by voice. Only device-control tools are allowed, not every tool Altheon has.
+var deviceActionTools = map[string]bool{
+	"samsung_tv": true, "lg_tv": true, "roku": true, "firetv": true, "projector": true,
+	"set_heater": true, "show_heater_status": true,
+}
+
+func hDeviceAction(w http.ResponseWriter, r *http.Request) {
+	var in map[string]any
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		fail(w, errors.New("bad request"))
+		return
+	}
+	tool, _ := in["tool"].(string)
+	if !deviceActionTools[tool] {
+		fail(w, errors.New("unknown device"))
+		return
+	}
+	delete(in, "tool")
+	reply(w, obj{"result": runTool(tool, in)})
 }
 
 // Programs are found by name among the Start menu shortcuts; nothing else is run.
