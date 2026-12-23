@@ -52,6 +52,46 @@ static void mic_text(void) { static const char *const T[3] = { "Mic: near", "Mic
 static void mic_cb(lv_event_t *e) { (void)e; s_mic_v = (s_mic_v + 1) % 3; mic_text(); if (s_cb.mic) s_cb.mic(s_mic_v); }
 static void vol_cb(lv_event_t *e) { (void)e; if (s_cb.volume) s_cb.volume(lv_slider_get_value(s_vol)); }
 
+// ---- RuView sensing: tap to switch modes, hold to type the server's address ----
+static lv_obj_t *s_ruview; static bool s_ruview_active;
+static lv_obj_t *s_rv_ip_box, *s_rv_ip_ta;
+static void ruview_text(void) { lv_label_set_text(lv_obj_get_child(s_ruview, 0), s_ruview_active ? "RuView: ON" : "RuView sensing: off"); }
+static void ruview_cb(lv_event_t *e) { (void)e; s_ruview_active = !s_ruview_active; ruview_text(); if (s_cb.ruview_toggle) s_cb.ruview_toggle(); }
+static void rv_ip_close(void) { if (s_rv_ip_box) { lv_obj_del(s_rv_ip_box); s_rv_ip_box = NULL; s_rv_ip_ta = NULL; } }
+static void rv_ip_submit(void) {
+    const char *ip = lv_textarea_get_text(s_rv_ip_ta);
+    if (ip[0] && s_cb.ruview_set_ip) s_cb.ruview_set_ip(ip);
+    rv_ip_close();
+}
+static void rv_kb_cb(lv_event_t *e) { if (lv_event_get_code(e) == LV_EVENT_READY) rv_ip_submit(); }
+static void rv_save_cb(lv_event_t *e) { (void)e; rv_ip_submit(); }
+static void ruview_held_cb(lv_event_t *e) {
+    (void)e;
+    if (s_rv_ip_box) return;
+    altheon_ui_panel_info_t in = { 0 };
+    if (s_cb.info) s_cb.info(&in);
+    s_rv_ip_box = lv_obj_create(s_scr);
+    lv_obj_set_size(s_rv_ip_box, 416, 180); lv_obj_center(s_rv_ip_box);
+    lv_obj_set_style_bg_color(s_rv_ip_box, COL_CARD, 0); lv_obj_set_style_radius(s_rv_ip_box, 12, 0);
+    lv_obj_t *l = lv_label_create(s_rv_ip_box);
+    lv_label_set_text(l, "RuView sensing server address (its IP on this network)");
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 390); lv_obj_set_pos(l, 12, 10);
+    lv_obj_set_style_text_font(l, FONT, 0); lv_obj_set_style_text_color(l, COL_DIM, 0);
+    s_rv_ip_ta = lv_textarea_create(s_rv_ip_box);
+    lv_textarea_set_one_line(s_rv_ip_ta, true); lv_textarea_set_max_length(s_rv_ip_ta, 63);
+    if (in.ruview_ip[0]) lv_textarea_set_text(s_rv_ip_ta, in.ruview_ip);
+    lv_obj_set_size(s_rv_ip_ta, 240, 42); lv_obj_set_pos(s_rv_ip_ta, 12, 56);
+    lv_obj_set_style_text_font(s_rv_ip_ta, FONT, 0); lv_obj_set_style_bg_color(s_rv_ip_ta, COL_BG, 0);
+    lv_obj_set_style_text_color(s_rv_ip_ta, COL_TEXT, 0); lv_obj_set_style_border_color(s_rv_ip_ta, COL_BLUE, 0);
+    lv_obj_t *go = button(s_rv_ip_box, "Save", 260, 56, 104, 42, rv_save_cb, 0);
+    lv_obj_set_style_bg_color(go, COL_BLUE, 0);
+    lv_obj_t *kb = lv_keyboard_create(s_rv_ip_box);
+    lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
+    lv_obj_set_size(kb, 392, 70); lv_obj_set_pos(kb, 12, 104);
+    lv_keyboard_set_textarea(kb, s_rv_ip_ta);
+    lv_obj_add_event_cb(kb, rv_kb_cb, LV_EVENT_READY, NULL);
+}
+
 static void open_panel(void) {
     if (s_scr) { close_cb(NULL); return; }                        // the button again: back
     altheon_ui_panel_info_t in = { 0 };
@@ -87,8 +127,14 @@ static void open_panel(void) {
     button(s_scr, LV_SYMBOL_WIFI "  Wi-Fi", 32, 322, 112, 42, wifi_cb, 0);
     button(s_scr, "Phone setup", 152, 322, 144, 42, phone_cb, 0);
     button(s_scr, LV_SYMBOL_BLUETOOTH "  Speaker", 304, 322, 144, 42, spk_cb, 0);
+    heading("RuView (hold to set its server address)", 370);
+    s_ruview_active = in.ruview_active;
+    s_ruview = button(s_scr, "", 32, 392, 416, 40, ruview_cb, 0); ruview_text();
+    lv_obj_remove_event_cb(s_ruview, ruview_cb);                      // a long press is not a click
+    lv_obj_add_event_cb(s_ruview, ruview_cb, LV_EVENT_SHORT_CLICKED, 0);
+    lv_obj_add_event_cb(s_ruview, ruview_held_cb, LV_EVENT_LONG_PRESSED, 0);
     lv_obj_t *l = lv_label_create(s_scr);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 416); lv_obj_set_pos(l, 32, 378);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 416); lv_obj_set_pos(l, 32, 440);
     lv_label_set_text(l, in.status); lv_obj_set_style_text_color(l, COL_DIM, 0);
 }
 

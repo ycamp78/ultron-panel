@@ -52,6 +52,7 @@
 #include "altheon_doorstep.h"
 #include "altheon_lesson.h"
 #include "altheon_daily.h"
+#include "altheon_ruview.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_sntp.h"
@@ -407,7 +408,31 @@ static void panel_info(altheon_ui_panel_info_t *o){
     if (h) n += snprintf(o->status + n, sizeof o->status - n, "Last answer: hearing %d.%d s, thinking %d.%d s, voice %d.%d s.", h/1000, h%1000/100, t/1000, t%1000/100, v/1000, v%1000/100);
     if (altheon_speaker_connected() && n < (int)sizeof o->status) n += snprintf(o->status + n, sizeof o->status - n, " Sound: on your phone or computer.");
     if (s_fault[0] && n < (int)sizeof o->status) snprintf(o->status + n, sizeof o->status - n, "\n%s", s_fault);
+    o->ruview_active = altheon_ruview_is_active();
+    snprintf(o->ruview_ip, sizeof o->ruview_ip, "%s", altheon_ruview_server_ip());
 }
+// RuView and Altheon never run at the same time (see altheon_ruview.h for why):
+// switching to RuView quiets the mic first; switching back resumes it.
+static void panel_ruview_toggle(void){
+    if (altheon_ruview_is_active()) {
+        altheon_ruview_exit();
+        if (!strcmp(altheon_config_get("listen_mode", "tap"), "always")) altheon_audio_set_always(true);
+        altheon_ui_show_message("RuView sensing stopped. Altheon is listening again.");
+        return;
+    }
+    if (!altheon_ruview_server_ip()[0]) {
+        altheon_ui_show_message("Hold the RuView button first to set its server's address.");
+        return;
+    }
+    altheon_audio_set_always(false);                 // stop the mic from starting a new Gemini exchange
+    if (altheon_ruview_enter() != ESP_OK) {
+        altheon_ui_show_message("Could not start RuView sensing. Check the server address and that it's running.");
+        if (!strcmp(altheon_config_get("listen_mode", "tap"), "always")) altheon_audio_set_always(true);
+        return;
+    }
+    altheon_ui_show_message("RuView sensing on. Altheon's mic and voice are paused until you switch back.");
+}
+static void panel_ruview_set_ip(const char *ip){ altheon_ruview_set_server_ip(ip); }
 // Side buttons: BOOT = next agent, PWR = control panel.
 static void on_key(altheon_key_t k){
     if (k == ALTHEON_KEY_PWR) altheon_ui_panel_toggle();
@@ -1901,6 +1926,7 @@ void app_main(void) {
     cJSON_Hooks jh = { .malloc_fn = json_malloc, .free_fn = heap_caps_free };
     cJSON_InitHooks(&jh);
     altheon_config_init();
+    altheon_ruview_init();
     snprintf(s_jobs_url, sizeof s_jobs_url, "%s/jobs", cfg_relay());
     altheon_gemini_init(altheon_config_get("gemini_key", ""), on_ai_problem, NULL);
     const char *dev_token = altheon_config_get("device_token", "");
@@ -1922,7 +1948,8 @@ void app_main(void) {
     static const altheon_ui_wifi_cbs_t wcb = { .open=wifi_ui_open, .scan=wifi_ui_scan, .join=wifi_ui_join,
                                                .share=wifi_ui_share, .setup_page=wifi_ui_page };
     static const altheon_ui_panel_cbs_t pcb = { .info=panel_info, .agent=panel_agent, .always_listen=panel_always,
-                                                .volume=panel_volume, .mic=panel_mic, .brain=panel_brain, .agent_held=panel_held, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel };
+                                                .volume=panel_volume, .mic=panel_mic, .brain=panel_brain, .agent_held=panel_held, .phone_setup=panel_phone, .speaker=panel_speaker, .link_closed=altheon_xz_link_cancel,
+                                                .ruview_toggle=panel_ruview_toggle, .ruview_set_ip=panel_ruview_set_ip };
     altheon_ui_panel_set_cbs(&pcb);
     s_volume = atoi(altheon_config_get("volume", "70")); altheon_bsp_set_volume(s_volume);
     altheon_ui_wifi_set_cbs(&wcb, "Altheon-Setup", altheon_config_get("setup_pass", "altheon1234"));

@@ -73,7 +73,7 @@ void altheon_ui_set_net(const char *status);
 
 // --- control panel + listening choice ------------------------------------------
 #define ALTHEON_UI_AGENTS 7              // the last one: the xiaozhi agent, or "+ xiaozhi"
-typedef struct { const char *agents[ALTHEON_UI_AGENTS]; int agent, volume; bool always_listen; int mic; bool xiaozhi, own[ALTHEON_UI_AGENTS]; char status[200]; } altheon_ui_panel_info_t;
+typedef struct { const char *agents[ALTHEON_UI_AGENTS]; int agent, volume; bool always_listen; int mic; bool xiaozhi, own[ALTHEON_UI_AGENTS]; char status[200]; bool ruview_active; char ruview_ip[64]; } altheon_ui_panel_info_t;
 typedef struct {                              // called from the LVGL task: return at once
     void (*info)(altheon_ui_panel_info_t *out);
     void (*agent)(int index);
@@ -85,6 +85,8 @@ typedef struct {                              // called from the LVGL task: retu
     void (*agent_held)(int i);                // an agent held down: give it its own xiaozhi agent
     void (*speaker)(bool on);                 // Bluetooth speaker page: opened / turned off
     void (*link_closed)(void);                // the linking page was closed
+    void (*ruview_toggle)(void);               // switch RuView sensing on/off (never runs with Altheon's own mic/AI at the same time)
+    void (*ruview_set_ip)(const char *ip);     // RuView sensing server address typed on the panel
 } altheon_ui_panel_cbs_t;
 void altheon_ui_panel_set_cbs(const altheon_ui_panel_cbs_t *c);
 void altheon_ui_panel_toggle(void);           // any task: open, or close if open

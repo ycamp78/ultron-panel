@@ -27,6 +27,7 @@ idf_component_register(
         altheon_doorstep
         altheon_lesson
         altheon_daily
+        altheon_ruview
         esp_http_client
         esp_netif
         lwip
