@@ -37,6 +37,8 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
   <div class="hc" id="clk"><div id="clkT" aria-live="off"></div><div class="d" id="clkD"></div></div>
   <button class="hc" id="wxC" title="Refresh the weather" style="border:1px solid var(--line)"><div id="wxT">--</div><div id="wxS" class="d">Weather…</div><div id="wxP" class="d"></div></button>
   <div class="hc" id="calC"><div class="d"><b>Calendar</b></div><div id="calL"><span class="d">…</span></div></div>
+  <div class="hc" id="homeCamC" style="max-width:360px"><div class="d"><b>Cameras</b></div><div id="homeCams"><small class="d">…</small></div></div>
+  <div class="hc" id="homeDevC" style="max-width:360px"><div class="d"><b>Smart devices</b></div><div id="homeDevs"><small class="d">…</small></div></div>
  </div>
  <button id="face" aria-label="Talk"><canvas id="cv"></canvas></button>
  <div id="who"></div><div id="status" role="status"></div><div id="say" aria-live="polite"></div>
@@ -532,7 +534,7 @@ const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
 function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart"])$(k).checked=S[k];$("guard").checked=S.guard;$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
 const drawLook=()=>{drawPhoto();[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"||S.look=="photo"?S.look:"ring")?"on":"")};[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
-$("set").addEventListener("close",()=>{status("idle");kick()});
+$("set").addEventListener("close",()=>{status("idle");kick();drawHomeDevices()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
 for(const k of["control","popups","text","flirt","autostart"])$(k).onchange=e=>put({[k]:e.target.checked});$("guard").onchange=e=>put({noGuard:!e.target.checked}).then(()=>closeMic());
@@ -594,7 +596,7 @@ async function heaterRows(containerId){containerId=containerId||"tyHeaters";cons
  function paint(r){info.textContent=r.power?"On":"Off";if(r.hasTemp){info.textContent+=", set to "+r.setTemp.toFixed(1)+"°C";if(r.curTemp!=null)info.textContent+=", room is "+r.curTemp.toFixed(1)+"°C";if(temp)temp.value=r.setTemp.toFixed(1)}if(r.viaCloud)info.textContent+=" (via Tuya's cloud — your local network connection to it isn't working)"}
  call("/api/tuya/heater/status",{ID:h.id}).then(paint).catch(e=>info.textContent=e.message);
  return x}))}
-$("heatBtn").onclick=()=>{$("set").close();drawHeat();$("heat").showModal()};$("heat").addEventListener("close",()=>{status("idle");kick()});
+$("heatBtn").onclick=()=>{$("set").close();drawHeat();$("heat").showModal()};$("heat").addEventListener("close",()=>{status("idle");kick();drawHomeDevices()});
 
 // ---- Devices page: one place to see and control everything ---------------------------------------
 async function drawAllDevices(){
@@ -614,7 +616,7 @@ async function drawAllDevices(){
   const row=el("div","row");row.append(btn("Power off",act("power_off")),btn("Volume up",act("volume_up")),btn("Volume down",act("volume_down")),btn("Mute",act("mute")));
   x.append(row);return x}))}
 $("devicesTop").onclick=()=>{drawAllDevices();$("alldev").showModal()};
-$("alldev").addEventListener("close",()=>{status("idle");kick()});
+$("alldev").addEventListener("close",()=>{status("idle");kick();drawHomeDevices()});
 
 // ---- music ---------------------------------------------------------------------------------------
 const btAsk=async(action,id)=>call("/api/bt",{action,id});
@@ -673,6 +675,17 @@ async function home(){let q="";try{if(S.loc=="gps"){const c=await gps();if(c)q="
 }catch(e){$("wxS").textContent="Weather unavailable"}}
 $("wxC").onclick=()=>home();
 setInterval(()=>{if(!document.hidden)home()},15*60*1000);
+
+// ---- home: cameras and smart devices (lights, heaters, plugs) ------------------------------------
+async function drawHomeDevices(){
+ try{await cams("homeCams")}catch(e){$("homeCams").replaceChildren(el("small",0,e.message))}
+ try{
+  const hs=await call("/api/tuya/status");
+  if(hs.linked)await heaterRows("homeDevs");
+  else $("homeDevs").replaceChildren(el("small",0,"Not set up yet. Settings, Smart devices."));
+ }catch(e){$("homeDevs").replaceChildren(el("small",0,e.message))}
+}
+setInterval(()=>{if(!document.hidden&&!document.querySelector("dialog[open]"))drawHomeDevices()},30000);
 async function cals(){const l=await call("/api/cals");$("cals").replaceChildren(...(l.length?l:[null]).map(n=>{if(!n)return el("small",0,"No calendar yet.");const d=el("div","dv");d.append(el("b",0,n));const r=el("div","row");r.append(btn("Remove",()=>call("/api/cals?del="+encodeURIComponent(n),{}).then(()=>{cals();home()})));d.append(r);return d}))}
 $("calAdd").onclick=async()=>{$("calMsg").textContent="Checking the calendar…";try{const r=await call("/api/cals",{name:$("calName").value,url:$("calUrl").value});$("calUrl").value="";$("calName").value="";$("calMsg").textContent="Added. "+r.found+" events in the next 30 days.";cals();home()}catch(e){$("calMsg").textContent=e.message}};
 $("loc").onchange=e=>put({loc:e.target.value}).then(()=>home());
@@ -708,5 +721,5 @@ ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.pus
  else if(kind=="spotify"){load().then(()=>{drawSpot();$("spMsg").textContent="Spotify is connected."})}
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
-load().then(()=>{status("idle");home();if(!S.ready)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
+load().then(()=>{status("idle");home();drawHomeDevices();if(!S.ready)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
 </script></body></html>

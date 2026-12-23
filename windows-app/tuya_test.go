@@ -450,3 +450,106 @@ func TestTuyaCloudFallback(t *testing.T) {
 		t.Fatalf("expected Tuya's own (mock) state to reflect the change: %v", cloudState)
 	}
 }
+
+// TestTuyaSchemalessDevice checks the fallback for a device Tuya's specifications endpoint
+// refuses to describe (a real error seen in practice: code 2009, "not support this
+// device", reported for devices in "DP Instruction" mode rather than "Standard
+// Instruction"). Altheon should fall back to reading the device's own reported state and
+// recognizing a switch-shaped code from it, rather than refusing to add the device.
+func TestTuyaSchemalessDevice(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const accessID = "id123"
+	const accessSecret = "secret456"
+	const localKey = "abcdef0123456789"
+	const deviceID = "presatv1"
+
+	cloudState := map[string]any{"switch_1": false}
+
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("client_id") != accessID || r.Header.Get("sign") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1.0/token"):
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"access_token": "tok1", "expire_time": 7200}})
+		case r.URL.Path == "/v1.0/iot-01/associated-users/devices":
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"devices": []map[string]any{
+				{"id": deviceID, "name": "Presa tv", "local_key": localKey, "online": true, "version": "3.3"},
+			}}})
+		case r.URL.Path == "/v1.0/devices/"+deviceID:
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": map[string]any{"online": true, "version": "3.3"}})
+		case r.URL.Path == "/v1.1/devices/"+deviceID+"/specifications":
+			// the real-world failure this test is for: Tuya refuses to describe the device
+			json.NewEncoder(w).Encode(map[string]any{"success": false, "code": 2009, "msg": "not support this device"})
+		case r.URL.Path == "/v1.0/devices/"+deviceID+"/status" && r.Method == "GET":
+			var result []map[string]any
+			for k, v := range cloudState {
+				result = append(result, map[string]any{"code": k, "value": v})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result})
+		case r.URL.Path == "/v1.0/devices/"+deviceID+"/commands" && r.Method == "POST":
+			var body struct {
+				Commands []struct {
+					Code  string `json:"code"`
+					Value any    `json:"value"`
+				} `json:"commands"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			for _, c := range body.Commands {
+				cloudState[c.Code] = c.Value
+			}
+			json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer cloud.Close()
+	u, _ := url.Parse(cloud.URL)
+	oldHost := tuyaCloudHost
+	tuyaCloudHost = func(string) string { return u.Host }
+	defer func() { tuyaCloudHost = oldHost }()
+	oldClient, oldScheme := tuyaHTTP, tuyaScheme
+	tuyaHTTP, tuyaScheme = cloud.Client(), "http"
+	defer func() { tuyaHTTP, tuyaScheme = oldClient, oldScheme }()
+
+	w := httptest.NewRecorder()
+	hTuyaLink(w, httptest.NewRequest("POST", "/api/tuya/link", strings.NewReader(`{"AccessID":"`+accessID+`","Secret":"`+accessSecret+`","Region":"eu"}`)))
+	var out map[string]any
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("link: %s", w.Body)
+	}
+
+	oldLAN := isLAN
+	isLAN = func(ip net.IP) bool { return ip != nil }
+	defer func() { isLAN = oldLAN }()
+
+	w = httptest.NewRecorder()
+	hTuyaAdd(w, httptest.NewRequest("POST", "/api/tuya/add", strings.NewReader(`{"ID":"`+deviceID+`","Name":"Presa tv","Host":"127.0.0.1"}`)))
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out["ok"] != true {
+		t.Fatalf("add should succeed via the status-based fallback, got: %s", w.Body)
+	}
+	h, ok := heaterByID(deviceID)
+	if !ok {
+		t.Fatal("heater not stored")
+	}
+	if !h.Cloud {
+		t.Fatal("a schema-less device should be marked cloud-only from the start")
+	}
+	if h.PowerCode != "switch_1" {
+		t.Fatalf("expected the discovered switch code to be switch_1, got %q", h.PowerCode)
+	}
+
+	out2, err := tuyaDeviceControl(&h, map[string]any{h.PowerDP: true})
+	if err != nil {
+		t.Fatalf("control: %v", err)
+	}
+	if on, _ := out2[h.PowerDP].(bool); !on {
+		t.Fatalf("expected on after control: %v", out2)
+	}
+	if cloudState["switch_1"] != true {
+		t.Fatalf("expected Tuya's own (mock) state to reflect the change: %v", cloudState)
+	}
+}

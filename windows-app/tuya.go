@@ -361,7 +361,31 @@ type dpInfo struct {
 
 // works out which data-point numbers mean "power", "target temperature" and "current
 // temperature" for this device, using Tuya's own standard code names rather than guessing numbers.
-func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, err error) {
+// tuyaDiscoverSwitchCode is a fallback for devices Tuya's specifications endpoint won't
+// describe (error 2009, "not support this device" — seen in practice for devices whose
+// Tuya cloud project has them set to "DP Instruction" mode rather than "Standard
+// Instruction", or whose product category Tuya never mapped to a standard schema at all).
+// It reads the device's current reported state directly and guesses which code is the
+// on/off switch from the code names actually present, preferring the most common ones.
+func tuyaDiscoverSwitchCode(deviceID string) (string, error) {
+	status, err := tuyaCloudStatus(deviceID)
+	if err != nil {
+		return "", err
+	}
+	for _, want := range []string{"switch_1", "switch", "switch_led_1", "switch_led"} {
+		if _, ok := status[want]; ok {
+			return want, nil
+		}
+	}
+	for code, v := range status {
+		if _, ok := v.(bool); ok && strings.Contains(code, "switch") {
+			return code, nil
+		}
+	}
+	return "", errors.New("Tuya reports this device's state, but nothing in it looks like an on/off switch.")
+}
+
+func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, mustUseCloud bool, err error) {
 	b, err := tuyaGet("/v1.0/devices/" + deviceID)
 	if err != nil {
 		return
@@ -395,7 +419,15 @@ func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, 
 	}
 	json.Unmarshal(b, &sp)
 	if !sp.Success {
-		err = fmt.Errorf("Tuya would not describe this device's controls. What it said: %s", snippet(b))
+		// Fall back to reading the device's own reported state and guessing the switch
+		// from that, instead of failing outright — this is the common case for a device
+		// Tuya's schema endpoint won't describe (see tuyaDiscoverSwitchCode above).
+		if code, dErr := tuyaDiscoverSwitchCode(deviceID); dErr == nil {
+			power = dpInfo{Code: code, DP: code}
+			mustUseCloud = true
+			return
+		}
+		err = fmt.Errorf("Tuya would not describe this device's controls, and nothing in its reported state looked like an on/off switch either. What Tuya said: %s. This usually means the device is set to \"DP Instruction\" mode rather than \"Standard Instruction\" in the Tuya developer console (Cloud > Devices > this device), which can sometimes be changed there.", snippet(b))
 		return
 	}
 	for _, f := range sp.Result.Functions {
@@ -828,7 +860,7 @@ func hTuyaAdd(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("Tuya did not give this device's key. It may need a few minutes after being added to your account, or may not support local control."))
 		return
 	}
-	power, setTemp, curTemp, version, err := tuyaSpec(in.ID)
+	power, setTemp, curTemp, version, mustUseCloud, err := tuyaSpec(in.ID)
 	if err != nil {
 		fail(w, err)
 		return
@@ -838,6 +870,7 @@ func hTuyaAdd(w http.ResponseWriter, r *http.Request) {
 		PowerDP: power.DP, SetDP: setTemp.DP, CurDP: curTemp.DP,
 		SetUnit: setTemp.Unit, CurUnit: curTemp.Unit,
 		PowerCode: power.Code, SetCode: setTemp.Code, CurCode: curTemp.Code,
+		Cloud: mustUseCloud,
 	}
 	if h.SetUnit == 0 {
 		h.SetUnit = 1
