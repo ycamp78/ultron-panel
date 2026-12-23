@@ -207,18 +207,27 @@ func tuyaCloudStatus(deviceID string) (map[string]any, error) {
 }
 
 // tuyaCloudCommand sends one data-point change through Tuya's cloud, by its code name.
-func tuyaCloudCommand(deviceID, code string, value any) error {
+// tuyaCloudCommand sends one command and also returns exactly what Tuya said back — not
+// just whether it reports success. This matters here: Tuya's own API can report
+// success:true for a command that is correctly *formatted* without it actually reaching or
+// changing the device (seen in the wild for devices Tuya calls "DP Instruction" mode), so a
+// plain success/failure isn't enough to tell whether control is genuinely working.
+func tuyaCloudCommand(deviceID, code string, value any) (raw string, err error) {
 	body, _ := json.Marshal(obj{"commands": []obj{{"code": code, "value": value}}})
 	b, err := tuyaRequest("POST", "/v1.0/devices/"+deviceID+"/commands", body)
 	if err != nil {
-		return err
+		return "", err
 	}
-	var out struct{ Success bool }
+	raw = string(b)
+	var out struct {
+		Success bool
+		Result  any
+	}
 	json.Unmarshal(b, &out)
 	if !out.Success {
-		return tuyaCloudExplain(b)
+		return raw, tuyaCloudExplain(b)
 	}
-	return nil
+	return raw, nil
 }
 
 // tuyaLocalFailed reports whether an error from the local protocol means the device
@@ -284,6 +293,8 @@ func tuyaDeviceControl(h *heater, dps map[string]any) (map[string]any, error) {
 		}
 		tuyaMarkCloud(h)
 	}
+	sent := false
+	var lastRaw string
 	for dp, val := range dps {
 		code := ""
 		switch dp {
@@ -295,11 +306,28 @@ func tuyaDeviceControl(h *heater, dps map[string]any) (map[string]any, error) {
 		if code == "" {
 			continue
 		}
-		if err := tuyaCloudCommand(h.ID, code, val); err != nil {
+		raw, err := tuyaCloudCommand(h.ID, code, val)
+		lastRaw = raw
+		if err != nil {
 			return nil, fmt.Errorf("via Tuya's cloud: %w", err)
 		}
+		sent = true
 	}
-	return tuyaDeviceStatus(h)
+	if !sent {
+		// This device was added before Altheon started remembering each control's cloud
+		// code name (or Tuya never gave one) — there is nothing to send a command to.
+		// Removing and re-adding the device re-fetches it.
+		return nil, errors.New("this device has no saved cloud control code to send a command to — try removing it and adding it again so Altheon can look that up fresh")
+	}
+	out, err := tuyaDeviceStatus(h)
+	if err != nil {
+		return nil, err
+	}
+	// TEMPORARY diagnostic (remove once cloud control is confirmed working end to end):
+	// show exactly what Tuya's command endpoint said, since "success" there does not
+	// always mean the device actually acted on it.
+	out["_cloudCmdRaw"] = lastRaw
+	return out, nil
 }
 
 // tuyaMarkCloud remembers, from now on, that this device needs the cloud fallback, so
@@ -1083,6 +1111,9 @@ func hTuyaSet(w http.ResponseWriter, r *http.Request) {
 	if h.CurDP != "" {
 		cur, _ := dpFloat(out, h.CurDP)
 		reply2["curTemp"] = cur / h.CurUnit
+	}
+	if raw, ok := out["_cloudCmdRaw"].(string); ok && raw != "" {
+		reply2["debugRaw"] = raw
 	}
 	reply(w, reply2)
 }

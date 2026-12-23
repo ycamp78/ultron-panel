@@ -553,3 +553,17 @@ func TestTuyaSchemalessDevice(t *testing.T) {
 		t.Fatalf("expected Tuya's own (mock) state to reflect the change: %v", cloudState)
 	}
 }
+
+// TestTuyaControlMissingCode checks the real bug found on a real account: a device added
+// before Altheon started saving each control's cloud code name (PowerCode) has that field
+// empty. Before this fix, tuyaDeviceControl would silently skip sending any command and
+// just return the device's unchanged status — a "Turn on" that looked like it worked but
+// silently did nothing. It should now fail clearly instead, so the problem is visible
+// rather than mistaken for the physical device not responding.
+func TestTuyaControlMissingCode(t *testing.T) {
+	h := heater{ID: "old1", Name: "Old thermostat", PowerDP: "1", Cloud: true} // no PowerCode
+	_, err := tuyaDeviceControl(&h, map[string]any{h.PowerDP: true})
+	if err == nil {
+		t.Fatal("expected an error when no cloud code was ever saved for this control, not silent success")
+	}
+}
