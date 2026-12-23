@@ -33,18 +33,33 @@ func TestFreefallToolGatedSeparately(t *testing.T) {
 	}
 }
 
-// Turning PCDrive off must also turn off PCDriveLive, so a later re-enable never silently
-// starts in "may actually click and type" mode without the user choosing that again.
-func TestFreefallLiveClearsWithDrive(t *testing.T) {
+// Turning PCDrive off must also clear PCDriveMode, so a later re-enable never silently
+// starts in guide or live mode without the user choosing that again.
+func TestFreefallModeClearsWithDrive(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	stMu.Lock()
-	st.Set.PCDrive, st.Set.PCDriveLive = true, true
+	st.Set.PCDrive, st.Set.PCDriveMode = true, "live"
 	stMu.Unlock()
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/api/settings", strings.NewReader(`{"pcDrive":false}`))
 	hSettings(w, req)
-	if current().PCDriveLive {
-		t.Fatal("PCDriveLive stayed on after PCDrive was turned off")
+	if current().PCDriveMode != "" {
+		t.Fatal("PCDriveMode stayed set after PCDrive was turned off")
+	}
+}
+
+// An unrecognized mode value must never be accepted as-is (defense in depth: a stray or
+// future-version client sending something odd should fall back to the safest setting).
+func TestFreefallModeRejectsUnknown(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	stMu.Lock()
+	st.Set.PCDrive = true
+	stMu.Unlock()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/settings", strings.NewReader(`{"pcDriveMode":"sudo"}`))
+	hSettings(w, req)
+	if current().PCDriveMode != "" {
+		t.Fatalf("expected an unknown mode to fall back to \"\", got %q", current().PCDriveMode)
 	}
 }
 

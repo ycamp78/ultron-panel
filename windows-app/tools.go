@@ -112,7 +112,16 @@ func runTool(name string, a map[string]any) string {
 		if task == "" {
 			return "What should it do?"
 		}
-		out, err := runFreefall(task, current().PCDriveLive)
+		var out string
+		var err error
+		switch current().PCDriveMode {
+		case "live":
+			out, err = runFreefall(task, true)
+		case "guide":
+			out, err = runFreefallGuide(task)
+		default:
+			out, err = runFreefall(task, false)
+		}
 		if err != nil {
 			return "Couldn't do that: " + err.Error()
 		}

@@ -40,6 +40,10 @@ import (
 // upstream change can never silently change what gets installed on the user's PC without
 // this being reviewed and bumped on purpose.
 const freefallCommit = "5a7c114466317405913871e296779a846a07789e"
+
+// freefallProvider is a var, not a const, only so a test can point it at Freefall's own
+// no-key, no-network demo model ("fake:demo") instead of Gemini.
+var freefallProvider = "gemini:gemini-3.1-flash"
 const freefallZipURL = "https://github.com/virajverse/freefall/archive/" + freefallCommit + ".zip"
 
 func freefallSrcDir() string {
@@ -196,7 +200,7 @@ func runFreefall(task string, live bool) (string, error) {
 		return "", errors.New("setting up the Freefall helper for the first time failed: " + err.Error())
 	}
 	args := []string{"-m", "freefall", "run",
-		"--provider", "gemini:gemini-3.1-flash",
+		"--provider", freefallProvider,
 		"--decider", "local",
 		"--text", task,
 		"--quiet",

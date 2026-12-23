@@ -53,8 +53,8 @@ type settings struct {
 	Roku         string   `json:"roku"`       // address of the user's Roku on the home network
 	Loc          string   `json:"loc"`        // weather place: "" = automatic, ip, gps, city
 	Country      string   `json:"country"`    // shop country: it, uk, de, fr, es, com
-	PCDrive      bool     `json:"pcDrive"`     // may hand the mouse and keyboard to the Freefall helper for a task
-	PCDriveLive  bool     `json:"pcDriveLive"` // may actually click/type (off = describes the plan only, clicks nothing)
+	PCDrive     bool   `json:"pcDrive"`     // may hand the mouse and keyboard to the Freefall helper for a task
+	PCDriveMode string `json:"pcDriveMode"` // "" = describe the plan only, "guide" = point at things on screen, "live" = actually click/type
 }
 type tvKeys struct { // pairing keys the TVs gave this program, kept encrypted for this Windows account
 	Samsung string `json:"samsung"`
@@ -227,7 +227,7 @@ func publicSettings() map[string]any {
 		names = append(names, a.Name)
 	}
 	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "photoMeta": photoSideAgents(".json"), "photoVideo": photoSideAgents(".mp4"), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "vr": s.VR, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version, "pcDrive": s.PCDrive, "pcDriveLive": s.PCDriveLive, "pcDriveReady": freefallReady()}
+		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "photoMeta": photoSideAgents(".json"), "photoVideo": photoSideAgents(".mp4"), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "vr": s.VR, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version, "pcDrive": s.PCDrive, "pcDriveMode": s.PCDriveMode, "pcDriveReady": freefallReady()}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -271,9 +271,12 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		get("control", &s.Control)
 		get("pcDrive", &s.PCDrive)
-		get("pcDriveLive", &s.PCDriveLive)
+		get("pcDriveMode", &s.PCDriveMode)
+		if s.PCDriveMode != "guide" && s.PCDriveMode != "live" {
+			s.PCDriveMode = ""
+		}
 		if !s.PCDrive {
-			s.PCDriveLive = false
+			s.PCDriveMode = ""
 		}
 		get("popups", &s.Popups)
 		get("country", &s.Country)
