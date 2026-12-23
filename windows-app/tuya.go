@@ -25,6 +25,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -382,7 +383,30 @@ func tuyaDiscoverSwitchCode(deviceID string) (string, error) {
 			return code, nil
 		}
 	}
-	return "", errors.New("Tuya reports this device's state, but nothing in it looks like an on/off switch.")
+	// A device in Tuya's "DP Instruction" mode sometimes reports its codes as plain numbers
+	// ("1", "2") rather than names like "switch_1", so a name-based guess finds nothing. If
+	// there is exactly one true/false value at all, it's very likely the power state — a
+	// basic plug or light rarely reports more than one.
+	var boolCode string
+	boolCount := 0
+	for code, v := range status {
+		if _, ok := v.(bool); ok {
+			boolCode = code
+			boolCount++
+		}
+	}
+	if boolCount == 1 {
+		return boolCode, nil
+	}
+	if len(status) == 0 {
+		return "", errors.New("Tuya reports no state at all for this device.")
+	}
+	var seen []string
+	for code, v := range status {
+		seen = append(seen, fmt.Sprintf("%s=%v", code, v))
+	}
+	sort.Strings(seen)
+	return "", fmt.Errorf("Tuya reports this device's state, but nothing in it looks like a single clear on/off switch. What it reports: %s", strings.Join(seen, ", "))
 }
 
 func tuyaSpec(deviceID string) (power, setTemp, curTemp dpInfo, version string, mustUseCloud bool, err error) {
