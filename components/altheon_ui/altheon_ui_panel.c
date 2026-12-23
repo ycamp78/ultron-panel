@@ -65,30 +65,44 @@ static void rv_ip_submit(void) {
 }
 static void rv_kb_cb(lv_event_t *e) { if (lv_event_get_code(e) == LV_EVENT_READY) rv_ip_submit(); }
 static void rv_save_cb(lv_event_t *e) { (void)e; rv_ip_submit(); }
+static void rv_ip_close_cb(lv_event_t *e) { (void)e; rv_ip_close(); }
 static void ruview_held_cb(lv_event_t *e) {
     (void)e;
     if (s_rv_ip_box) return;
     altheon_ui_panel_info_t in = { 0 };
     if (s_cb.info) s_cb.info(&in);
+    // Nearly full-screen, like the Wi-Fi password page: a 70px-tall keyboard
+    // crammed into a small floating box was effectively invisible on real
+    // hardware (too little room, and missing the Wi-Fi page's key styling).
     s_rv_ip_box = lv_obj_create(s_scr);
-    lv_obj_set_size(s_rv_ip_box, 416, 180); lv_obj_center(s_rv_ip_box);
+    lv_obj_set_size(s_rv_ip_box, 456, 456); lv_obj_center(s_rv_ip_box);
+    lv_obj_clear_flag(s_rv_ip_box, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(s_rv_ip_box, COL_CARD, 0); lv_obj_set_style_radius(s_rv_ip_box, 12, 0);
+    button(s_rv_ip_box, LV_SYMBOL_CLOSE, 404, 10, 40, 36, rv_ip_close_cb, 0);
     lv_obj_t *l = lv_label_create(s_rv_ip_box);
     lv_label_set_text(l, "RuView sensing server address (its IP on this network)");
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 390); lv_obj_set_pos(l, 12, 10);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP); lv_obj_set_width(l, 390); lv_obj_set_pos(l, 12, 14);
     lv_obj_set_style_text_font(l, FONT, 0); lv_obj_set_style_text_color(l, COL_DIM, 0);
     s_rv_ip_ta = lv_textarea_create(s_rv_ip_box);
     lv_textarea_set_one_line(s_rv_ip_ta, true); lv_textarea_set_max_length(s_rv_ip_ta, 63);
     if (in.ruview_ip[0]) lv_textarea_set_text(s_rv_ip_ta, in.ruview_ip);
-    lv_obj_set_size(s_rv_ip_ta, 240, 42); lv_obj_set_pos(s_rv_ip_ta, 12, 56);
+    lv_obj_set_size(s_rv_ip_ta, 300, 42); lv_obj_set_pos(s_rv_ip_ta, 12, 76);
     lv_obj_set_style_text_font(s_rv_ip_ta, FONT, 0); lv_obj_set_style_bg_color(s_rv_ip_ta, COL_BG, 0);
     lv_obj_set_style_text_color(s_rv_ip_ta, COL_TEXT, 0); lv_obj_set_style_border_color(s_rv_ip_ta, COL_BLUE, 0);
-    lv_obj_t *go = button(s_rv_ip_box, "Save", 260, 56, 104, 42, rv_save_cb, 0);
+    lv_obj_t *go = button(s_rv_ip_box, "Save", 320, 76, 112, 42, rv_save_cb, 0);
     lv_obj_set_style_bg_color(go, COL_BLUE, 0);
     lv_obj_t *kb = lv_keyboard_create(s_rv_ip_box);
     lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
-    lv_obj_set_size(kb, 392, 70); lv_obj_set_pos(kb, 12, 104);
+    lv_obj_set_size(kb, 432, 300); lv_obj_set_pos(kb, 12, 136);
     lv_keyboard_set_textarea(kb, s_rv_ip_ta);
+    // Same key styling as the Wi-Fi password keyboard: without this, keys
+    // render with no visible background/text against the dark theme.
+    lv_obj_set_style_text_font(kb, FONT, 0); lv_obj_set_style_bg_color(kb, COL_BG, 0);
+    lv_obj_set_style_bg_color(kb, COL_CARD, LV_PART_ITEMS); lv_obj_set_style_text_color(kb, COL_TEXT, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(kb, COL_BLUE, LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(kb, COL_TEXT, LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(kb, COL_BLUE, LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_pad_all(kb, 4, 0); lv_obj_set_style_pad_gap(kb, 5, 0);
     lv_obj_add_event_cb(kb, rv_kb_cb, LV_EVENT_READY, NULL);
 }
 
