@@ -51,6 +51,9 @@ func toolList() []obj {
 	if current().Control {
 		t = append(t, pcTools()...)
 	}
+	if current().PCDrive {
+		t = append(t, fn("control_pc_screen", "Take over the mouse and keyboard to carry out a task on screen that nothing else here can do directly (fill in a form, click through a multi-step flow in some app or website, drag a file somewhere). Only use this when the user clearly asks for it, since it can see and act on anything visible on screen. If not allowed to actually click yet, it describes the steps instead.", []string{"task"}, obj{"task": str("the task, in the user's own words, e.g. 'open the PDF in Downloads and print it'")}))
+	}
 	if current().Control {
 		t = append(t,
 			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
@@ -100,6 +103,20 @@ func runTool(name string, a map[string]any) string {
 	}
 	if r, ok := runPCTool(name, a); ok {
 		return r
+	}
+	if name == "control_pc_screen" {
+		if !current().PCDrive {
+			return "Not allowed in Settings."
+		}
+		task := text(a, "task")
+		if task == "" {
+			return "What should it do?"
+		}
+		out, err := runFreefall(task, current().PCDriveLive)
+		if err != nil {
+			return "Couldn't do that: " + err.Error()
+		}
+		return out
 	}
 	if r, ok := runMusicTool(name, a); ok {
 		return r
