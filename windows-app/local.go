@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var ollamaURL = "http://127.0.0.1:11434"
+var ollamaURL = "http://localhost:11434" // localhost, so that Ollama inside Ubuntu (WSL) is found too
 
 const defaultLocalModel = "qwen3.5:2b"
 
@@ -35,17 +35,12 @@ func localModel() string {
 	return defaultLocalModel
 }
 
-func isLocal() bool { return current().Brain == "local" }
-
 // A small model does better with a short list: only the tools people use most.
 var localTools = map[string]bool{"weather": true, "calendar": true, "set_reminder": true, "cancel_reminder": true, "remember": true, "forget": true,
 	"web_search": true, "music": true, "open_website": true, "open_app": true, "media": true, "computer_volume": true, "look_through_camera": true,
-	"show_camera": true, "shop": true, "add_event": true}
+	"show_camera": true, "shop": true, "add_event": true, "mercuvane_status": true, "jarvis": true, "open_page": true, "watch": true, "ask_jarvis": true}
 
 func trimTools(t []obj) []obj {
-	if !isLocal() {
-		return t
-	}
 	out := []obj{}
 	for _, x := range t {
 		if f, ok := x["function"].(obj); ok && localTools[f["name"].(string)] {
@@ -58,13 +53,20 @@ func trimTools(t []obj) []obj {
 func askLocal(step string, body obj) (string, json.RawMessage, []toolCall, error) {
 	body["model"] = localModel()
 	body["stream"] = false
+	body["max_tokens"] = 220          // a spoken answer; also stops a small model that rambles
 	body["reasoning_effort"] = "none" // thinking models answer at once: this is a voice assistant
 	b, _ := json.Marshal(body)
-	rq, _ := http.NewRequest("POST", ollamaURL+"/v1/chat/completions", bytes.NewReader(b))
-	rq.Header.Set("Content-Type", "application/json")
-	r, err := localClient.Do(rq)
+	send := func() (*http.Response, error) {
+		rq, _ := http.NewRequest("POST", ollamaURL+"/v1/chat/completions", bytes.NewReader(b))
+		rq.Header.Set("Content-Type", "application/json")
+		return localClient.Do(rq)
+	}
+	r, err := send()
+	if err != nil && wakeOllama() {
+		r, err = send()
+	}
 	if err != nil {
-		return "", nil, nil, errors.New("The offline brain (Ollama) is not running. Install Ollama from ollama.com, open it, and try again. Or switch back to Gemini in Settings.")
+		return "", nil, nil, errors.New("The offline brain (Ollama) is not running. Open Ubuntu, or install Ollama from ollama.com and open it, and try again. Or switch back to Gemini in Settings.")
 	}
 	defer r.Body.Close()
 	rb, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
@@ -117,7 +119,7 @@ func fileOK(p string) bool { s, err := os.Stat(p); return err == nil && !s.IsDir
 func localHear(wav []byte) (string, error) {
 	exe, model := whisperFiles()
 	if exe == "" {
-		return "", errors.New("Offline hearing needs whisper.cpp: put whisper-cli.exe and a ggml-....bin speech file in a folder called whisper next to Altheon.exe (steps are in Settings, Offline). Until then, type to Altheon.")
+		return "", errors.New("With the offline brain, Jarvis does the listening. Open Settings and switch on: Use Jarvis on this computer.")
 	}
 	d, err := os.MkdirTemp("", "altheon-")
 	if err != nil {
@@ -160,6 +162,74 @@ func ollamaModels() ([]string, bool) {
 	return n, true
 }
 
+// Ollama may live in Ubuntu (WSL), which Windows stops when nothing uses it: start it and hold it open.
+var ubuntuMu sync.Mutex
+var ubuntuOn bool
+var ubuntuRun = func(done func()) error { // fixed command
+	c := exec.Command("wsl.exe", "-d", "Ubuntu-24.04", "-e", "sleep", "infinity")
+	quiet(c)
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go func() { c.Wait(); done() }()
+	return nil
+}
+var ollamaWait = 25 * time.Second
+
+func wakeOllama() bool {
+	if _, up := ollamaModels(); up {
+		return true
+	}
+	ubuntuMu.Lock()
+	if !ubuntuOn {
+		if ubuntuRun(func() { ubuntuMu.Lock(); ubuntuOn = false; ubuntuMu.Unlock() }) != nil {
+			ubuntuMu.Unlock()
+			return false
+		}
+		ubuntuOn = true
+	}
+	ubuntuMu.Unlock()
+	for end := time.Now().Add(ollamaWait); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+		if _, up := ollamaModels(); up {
+			return true
+		}
+	}
+	return false
+}
+
+// Loads the offline model when Altheon opens and keeps it loaded, so the first answer isn't the slow one.
+func preload() bool {
+	if !usesOffline() || !wakeOllama() {
+		return false
+	}
+	// While an online brain does the thinking, the graphics card is worth more to the voice and the hearing: the offline
+	// model then leaves it, and comes back by itself when it is needed (a private question, email, no internet).
+	var stay any = "15m"
+	if !isLocal() {
+		stay = 0
+	}
+	b, _ := json.Marshal(obj{"model": localModel(), "keep_alive": stay})
+	r, err := localClient.Post(ollamaURL+"/api/generate", "application/json", bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	defer r.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
+	return r.StatusCode == 200
+}
+func keepOfflineReady() {
+	freed := false
+	for {
+		if isLocal() {
+			preload()
+			freed = false
+		} else if !freed { // once: not while it is answering something private
+			freed = preload()
+		}
+		time.Sleep(4 * time.Minute)
+	}
+}
+
 func hasModel(models []string, want string) bool {
 	for _, m := range models {
 		if m == want || m == want+":latest" {
@@ -172,7 +242,17 @@ func hasModel(models []string, want string) bool {
 func hLocalStatus(w http.ResponseWriter, r *http.Request) {
 	ms, up := ollamaModels()
 	exe, _ := whisperFiles()
-	reply(w, obj{"ollama": up, "model": localModel(), "modelReady": up && hasModel(ms, localModel()), "whisper": exe != "", "pulling": pulling()})
+	if !up && usesOffline() {
+		go wakeOllama()
+	}
+	jv := false
+	if current().Jarvis {
+		_, jv = jarvisUp()
+	}
+	bothMu.Lock()
+	who, ms2 := lastAnswer.who, lastAnswer.ms
+	bothMu.Unlock()
+	reply(w, obj{"ollama": up, "models": ms, "jarvis": jv, "model": localModel(), "modelReady": up && hasModel(ms, localModel()), "whisper": exe != "", "pulling": pulling(), "lastWho": who, "lastMs": ms2})
 }
 
 var (

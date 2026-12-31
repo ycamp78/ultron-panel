@@ -141,7 +141,7 @@ func hFaceLib(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "max-age=86400")
 	w.Header().Set("Access-Control-Allow-Origin", "*") // the finder frame is sealed (no origin of its own); these are public library files
-	if n == "finder.html" {
+	if n == "finder.html" || n == "eyes.html" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'; worker-src blob:; img-src blob: data:")
 	}

@@ -64,7 +64,7 @@ func TestOfflineBrain(t *testing.T) {
 	for _, x := range got["tools"].([]any) {
 		names = append(names, x.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	if len(names) < 8 || len(names) > 16 || strings.Contains(strings.Join(names, ","), "create_addon") || strings.Contains(strings.Join(names, ","), "scan_network") {
+	if len(names) < 8 || len(names) > 19 || strings.Contains(strings.Join(names, ","), "create_addon") || strings.Contains(strings.Join(names, ","), "scan_network") {
 		t.Fatal(names)
 	}
 	// a tool call comes back parsed
@@ -119,7 +119,7 @@ func TestOfflineBrain(t *testing.T) {
 
 func TestOfflineHearing(t *testing.T) {
 	st.Set.Brain = "local"
-	if _, err := localHear(make([]byte, 2000)); err == nil || !strings.Contains(err.Error(), "whisper.cpp") {
+	if _, err := localHear(make([]byte, 2000)); err == nil || !strings.Contains(err.Error(), "Use Jarvis") {
 		t.Fatal("missing whisper must explain itself:", err)
 	}
 	// a stand-in whisper-cli that prints a transcript next to the program

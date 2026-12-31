@@ -273,7 +273,7 @@ func hVRState(w http.ResponseWriter, r *http.Request) {
 		list = append(list, obj{"name": a.Name, "color": c})
 	}
 	s := current()
-	reply(w, obj{"agents": list, "agent": s.Agent, "photos": photoAgents(), "meta": photoSideAgents(".json"), "videos": photoSideAgents(".mp4"), "ready": s.Key != "" || s.Brain == "local", "local": s.Brain == "local"})
+	reply(w, obj{"agents": list, "agent": s.Agent, "photos": photoAgents(), "meta": photoSideAgents(".json"), "videos": photoSideAgents(".mp4"), "ready": s.Key != "" || usesOffline(), "local": isLocal()})
 }
 
 // the pictures, face data and videos, only for agents that exist

@@ -53,7 +53,7 @@ func problem(step string, code int, body string) error {
 	case code <= 0:
 		m = "I can't reach Gemini. Check the internet connection."
 	}
-	return errors.New(m)
+	return &gemErr{code, m}
 }
 func post(url string, body any, compat bool) (*http.Response, error) {
 	b, _ := json.Marshal(body)
@@ -84,6 +84,9 @@ func ask(step string, body obj) (content string, msg json.RawMessage, calls []to
 		}
 		return askLocal(step, body)
 	}
+	return askGemini(step, body)
+}
+func askGemini(step string, body obj) (content string, msg json.RawMessage, calls []toolCall, err error) {
 	if current().Key == "" {
 		return "", nil, nil, errors.New("Add your Gemini key in Settings.")
 	}
@@ -126,54 +129,23 @@ func ask(step string, body obj) (content string, msg json.RawMessage, calls []to
 	return "", nil, nil, problem(step, code, text)
 }
 
-// --- hearing ---------------------------------------------------------------------
-func hHear(w http.ResponseWriter, r *http.Request) {
-	wav, err := io.ReadAll(r.Body)
-	if err != nil || len(wav) < 1000 {
-		fail(w, errors.New("no sound"))
-		return
-	}
-	names := []string{}
-	for _, a := range agents {
-		names = append(names, a.Name)
-	}
-	if s := current(); s.XzURL != "" {
-		names = append(names, s.XzName)
-	}
-	if isLocal() {
-		t, err := localHear(wav)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		reply(w, obj{"text": t, "lang": "", "called": called(t, names)})
-		return
-	}
-	c, _, _, err := ask("hear", obj{"messages": []obj{{"role": "user", "content": []obj{
-		{"type": "text", "text": "Transcribe the speech in this recording word for word, in the language spoken. Do not answer it or translate it. " +
-			"The speaker may call an assistant: " + strings.Join(names, ", ") + ". Reply only with JSON: {\"language\":\"two-letter code\",\"text\":\"the words\"}. If nobody speaks, text is empty."},
-		{"type": "input_audio", "input_audio": obj{"format": "wav", "data": base64.StdEncoding.EncodeToString(wav)}}}}}})
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	var h struct{ Language, Text string }
-	if a, z := strings.Index(c, "{"), strings.LastIndex(c, "}"); a >= 0 && z > a {
-		json.Unmarshal([]byte(c[a:z+1]), &h)
-	}
-	reply(w, obj{"text": strings.TrimSpace(h.Text), "lang": h.Language, "called": called(h.Text, names)})
-}
-
 // Which of the names is said, as a word of its own ("" = none).
 func called(t string, names []string) string {
 	words := strings.FieldsFunc(strings.ToLower(t), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r > 127) })
-	alias := map[string]string{"alteon": "altheon", "althion": "altheon", "altion": "altheon", "emilie": "emily", "emili": "emily", "fay": "faye", "maia": "maya", "cassy": "cassie", "kassie": "cassie"}
+	alias := map[string]string{"alteon": "altheon", "althion": "altheon", "altion": "altheon", "emilie": "emily", "emili": "emily", "fay": "faye", "maia": "maya", "jervis": "jarvis", "giarvis": "jarvis", "jarvi": "jarvis", "cassy": "cassie", "kassie": "cassie"}
 	for _, w := range words {
 		if a, ok := alias[w]; ok {
 			w = a
 		}
 		for _, n := range names {
 			if strings.EqualFold(w, n) {
+				return n
+			}
+		}
+	}
+	for i, w := range words { // "alteon", "al teon", "jarvi"
+		for _, n := range names {
+			if soundsLike(w, n) || i+1 < len(words) && len(w) < 5 && soundsLike(w+words[i+1], n) {
 				return n
 			}
 		}
@@ -218,6 +190,7 @@ func systemPrompt(a agent) string {
 	if !s.Flirt {
 		p += " Do not use [flirty]."
 	}
+	p += eyesPrompt()
 	stMu.Lock()
 	defer stMu.Unlock()
 	if len(st.Notes) > 0 {
@@ -238,6 +211,20 @@ func hChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, errors.New("bad request"))
 		return
 	}
+	glasses := strings.HasPrefix(r.URL.Path, "/v/") // email and calendar stay on the computer's own screen
+	jarvisAnswers := func(did []string) {
+		a, _, err := jarvisTell(r.Context(), strings.TrimSpace(in.Text), false)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, obj{"text": a, "feeling": "", "did": did, "by": "Jarvis", "private": true})
+	}
+	if in.Text != "" && !glasses && jarvisDayOn() && jarvisDayQ(in.Text) {
+		jarvisAnswers([]string{})
+		return
+	}
+	jarvisHush() // on a small video card he would slow this answer down
 	chatMu.Lock()
 	defer chatMu.Unlock()
 	var turn []any
@@ -263,27 +250,115 @@ func hChat(w http.ResponseWriter, r *http.Request) {
 		pending.msgs = nil
 		turn = []any{obj{"role": "user", "content": in.Text}}
 	}
-	sys := obj{"role": "system", "content": systemPrompt(findAgent(in.Agent))}
+	private := both() && privateRe.MatchString(in.Text)
+	offline, note := isLocal() || private, ""
+	sys, past, tools := obj{"role": "system", "content": systemPrompt(findAgent(in.Agent))}, history, toolList()
+	lean := func() {
+		sys["content"], tools = leanPrompt(findAgent(in.Agent)), trimTools(pickTools(tools, lastSaid(turn)))
+		if len(past) > 6 {
+			past = past[len(past)-6:]
+		}
+		if private { // a web search would leave this computer
+			keep := []obj{}
+			for _, x := range tools {
+				if x["function"].(obj)["name"] != "web_search" {
+					keep = append(keep, x)
+				}
+			}
+			tools = keep
+		}
+	}
+	if offline {
+		lean()
+	}
+	cloud, grok := !offline && cloudOK(), !offline && grokOK()
+	race, begun := cloud && freeMode(), time.Now()
+	var chosen thinker // whoever answered first also does the steps after a tool
 	did := []string{}
 	for round := 0; round < 6; round++ {
-		msgs := append(append([]any{sys}, history...), turn...)
+		msgs := append(append([]any{sys}, past...), turn...)
 		body := obj{"messages": msgs}
-		if round < 5 {
-			body["tools"] = toolList()
+		if round < 5 && len(tools) > 0 {
+			body["tools"] = tools
 		}
-		text, msg, calls, err := ask("think", body)
+		think := askGemini
+		if offline {
+			think = askLocal
+		} else if cloud {
+			if think = askClaude; grok {
+				think = askGrok
+			}
+		}
+		var text string
+		var msg json.RawMessage
+		var calls []toolCall
+		var err error
+		if cloud && race && chosen == nil {
+			text, msg, calls, chosen, err = askFast(body)
+		} else {
+			if cloud && chosen != nil {
+				think = chosen
+			}
+			if text, msg, calls, err = think("think", body); err == nil && (offline || !race) {
+				name := "Gemini"
+				if offline {
+					name = "the offline model"
+				} else if cloud {
+					if name = claudeModel(current()); grok {
+						name = "Grok 4.7"
+					}
+				}
+				noteAnswer(name, begun)
+			}
+		}
+		if cloud && err != nil { // same question again, with Gemini or offline
+			if chosen = nil; race && !noGemini() { // Gemini was in the race too; ask it alone, with its own retries
+				pauseCloud(err)
+				cloud = false
+				round--
+				continue
+			}
+			cloud, note = false, pauseCloud(err)
+			if noGemini() {
+				offline = true
+				lean()
+			}
+			round--
+			continue
+		}
+		if n, ok := pauseGemini(err); ok && !offline { // same question again, offline; tools already used are not run twice
+			offline = true
+			if note != "" {
+				n = note + ". " + n
+			}
+			note = n
+			lean()
+			round--
+			continue
+		}
 		if err != nil {
+			if round == 0 && in.Image == "" && in.Failed == "" {
+				if t, ok := jarvisRescue(in.Text); ok {
+					reply(w, obj{"text": t, "feeling": "", "did": did, "by": "Jarvis", "private": private})
+					return
+				}
+			}
 			fail(w, err)
 			return
 		}
 		if len(calls) == 0 {
 			feel, say := feeling(text)
-			history = append(history, plain(turn)...)
-			history = append(history, obj{"role": "assistant", "content": text})
+			if !private { // what was said in private is not kept, or Gemini would read it next time
+				history = append(history, plain(turn)...)
+				history = append(history, obj{"role": "assistant", "content": text})
+			}
 			if len(history) > 40 {
 				history = history[len(history)-40:]
 			}
-			reply(w, obj{"text": say, "feeling": feel, "did": did})
+			reply(w, obj{"text": say, "feeling": feel, "did": did, "offline": offline, "note": note, "private": private})
+			if in.Text != "" && !private {
+				jarvisListen(in.Text, findAgent(in.Agent).Name, say, feel, did, joinsOnline())
+			}
 			return
 		}
 		turn = append(turn, msg)
@@ -296,6 +371,10 @@ func hChat(w http.ResponseWriter, r *http.Request) {
 			}
 			var a map[string]any
 			json.Unmarshal([]byte(c.Function.Arguments), &a)
+			if c.Function.Name == "jarvis" && argText(a, "action") == "briefing" && in.Text != "" && !glasses && jarvisDayOn() {
+				jarvisAnswers(did) // the brain only passed the question on; the answer does not go back to it
+				return
+			}
 			res := runTool(c.Function.Name, a)
 			did = append(did, c.Function.Name)
 			turn = append(turn, obj{"role": "tool", "tool_call_id": c.ID, "content": res})
@@ -344,9 +423,23 @@ func feeling(t string) (string, string) {
 // --- speaking --------------------------------------------------------------------------
 // Streams 24 kHz 16-bit mono sound to the window while it arrives.
 func hSpeak(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Text, Agent string }
+	var in struct {
+		Text, Agent, Lang string
+		Private           bool // only a voice on this computer
+	}
 	json.NewDecoder(r.Body).Decode(&in)
 	a := findAgent(in.Agent)
+	speaker := a.Name
+	if in.Agent == "Jarvis" {
+		speaker = "Jarvis"
+	}
+	if in.Text != "" && current().Jarvis && jarvisSpeaks(in.Text, in.Lang) && jarvisSpeak(w, r, in.Text, speaker, in.Lang) {
+		return
+	}
+	if in.Private || noGemini() { // offline stays offline: the page uses the Windows voices instead
+		http.Error(w, "use the Windows voice", 503)
+		return
+	}
 	if in.Text == "" || current().Key == "" {
 		http.Error(w, "nothing to say", 400)
 		return

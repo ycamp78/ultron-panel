@@ -19,3 +19,4 @@ func setAutostart(on bool)                           {}
 func openPopup(u string, w, h int)                   { fmt.Println("POPUP", u, w, h) }
 func quiet(c *exec.Cmd)                              {}
 func runQuiet(n string, a ...string) ([]byte, error) { return exec.Command(n, a...).Output() }
+func stayAwake(on bool) bool                         { return true }

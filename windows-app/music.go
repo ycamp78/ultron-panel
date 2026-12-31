@@ -255,11 +255,8 @@ func spotPlay(query, kind string) string {
 		return err.Error()
 	}
 	if code == 404 { // no device is "active": use one that is open
-		if c, d, e := spotReq("GET", "/me/player/devices", nil); e == nil && c == 200 {
-			if ds, _ := d["devices"].([]any); len(ds) > 0 {
-				id, _ := ds[0].(map[string]any)["id"].(string)
-				code, m, _ = spotReq("PUT", "/me/player/play?device_id="+url.QueryEscape(id), body)
-			}
+		if id := spotDevice(true); id != "" {
+			code, m, _ = spotReq("PUT", "/me/player/play?device_id="+url.QueryEscape(id), body)
 		}
 	}
 	if code != 204 && code != 200 {
@@ -323,6 +320,8 @@ func musicWeb(service, q string) (string, string) {
 	switch service {
 	case "apple":
 		return "https://music.apple.com/" + cc + "/search?term=" + e, "Apple Music"
+	case "amazon":
+		return "https://music.amazon." + map[string]string{"it": "it", "gb": "co.uk", "de": "de", "fr": "fr", "es": "es", "us": "com"}[cc] + "/search/" + url.PathEscape(q), "Amazon Music"
 	case "youtube":
 		return "https://music.youtube.com/search?q=" + e, "YouTube Music"
 	}
@@ -340,14 +339,19 @@ func music(service, query, kind string) string {
 	if service == "spotify" && spotConnected() {
 		return spotPlay(query, kind)
 	}
+	if service == "spotify" {
+		if s := spotOpenSearch(query); s != "" {
+			return s
+		}
+	}
 	u, name := musicWeb(service, query)
 	popup(u, 1000, 720)
 	return name + " is open at a search for \"" + query + "\" in a small window, in the user's own browser. They press play there. (Altheon cannot sign in to " + name + " by itself" + map[bool]string{true: "; Spotify can be connected in Settings, which needs Spotify Premium.", false: ".)"}[service == "spotify"]
 }
 
 func musicTools() []obj {
-	t := []obj{fn("music", "Play music. service: spotify, apple (Apple Music, iTunes) or youtube. Spotify that is connected plays at once; otherwise the service's search page opens in a small window and the user presses play. Do not promise more.", []string{"query"},
-		obj{"query": str("song, artist, album or playlist"), "service": obj{"type": "string", "enum": []string{"spotify", "apple", "youtube"}}, "kind": obj{"type": "string", "enum": []string{"track", "artist", "album", "playlist"}}})}
+	t := []obj{fn("music", "Play music. service: spotify (the default), apple (Apple Music, iTunes), amazon (Amazon Music) or youtube. Spotify that is connected plays at once; otherwise the service's search page opens in a small window and the user presses play. Do not promise more.", []string{"query"},
+		obj{"query": str("song, artist, album or playlist"), "service": obj{"type": "string", "enum": []string{"spotify", "apple", "youtube", "amazon"}}, "kind": obj{"type": "string", "enum": []string{"track", "artist", "album", "playlist"}}})}
 	if spotConnected() {
 		t = append(t, fn("spotify_control", "Control the user's Spotify: pause, play, next, previous, volume (0-100) or now (what is playing).", []string{"action"},
 			obj{"action": obj{"type": "string", "enum": []string{"pause", "play", "next", "previous", "volume", "now"}}, "volume": obj{"type": "number", "description": "0-100"}}))

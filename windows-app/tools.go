@@ -40,8 +40,13 @@ func toolList() []obj {
 		fn("look_at_screen", "See the user's screen, only when they ask about something on it. Windows asks them which window to show.", nil, nil),
 		fn("look_through_camera", "Take one picture with the webcam, only when the user asks you to look at something.", nil, nil),
 	}
+	t = append(t, pageTools()...)
+	t = append(t, jarvisTools()...)
 	t = append(t, addonTools()...)
 	t = append(t, musicTools()...)
+	if current().Control {
+		t = append(t, streamTools()...)
+	}
 	t = append(t, calTools()...)
 	t = append(t, rokuTools()...)
 	t = append(t, fireTools()...)
@@ -56,9 +61,8 @@ func toolList() []obj {
 	}
 	if current().Control {
 		t = append(t,
-			fn("open_website", "Open a web page in the user's browser, or a search: for videos or music use https://www.youtube.com/results?search_query=...", []string{"url"}, obj{"url": str("full https address")}),
+			fn("open_website", "Open a web page in the user's browser, or a search. For films and videos use the watch tool, for songs the music tool", []string{"url"}, obj{"url": str("full https address")}),
 			fn("open_app", "Open a program from the Windows Start menu.", []string{"name"}, obj{"name": str("e.g. Word, Spotify, Calculator")}),
-			fn("media", "Control the music or video playing on the computer.", []string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"play_pause", "next", "previous", "stop"}}}),
 			fn("computer_volume", "Change the computer's volume.", []string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"up", "down", "mute"}}, "steps": obj{"type": "integer", "description": "1 step = 2 percent, default 5"}}))
 	}
 	if current().Control {
@@ -83,6 +87,12 @@ func num(a map[string]any, k string) float64 { f, _ := a[k].(float64); return f 
 
 func runTool(name string, a map[string]any) string {
 	ctl := current().Control
+	if r, ok := runJarvisTool(name, a); ok {
+		return r
+	}
+	if r, ok := runPageTool(name, a); ok {
+		return r
+	}
 	if r, ok := runAddonTool(name, a); ok {
 		return r
 	}
@@ -126,6 +136,9 @@ func runTool(name string, a map[string]any) string {
 			return "Couldn't do that: " + err.Error()
 		}
 		return out
+	}
+	if r, ok := runStreamTool(name, a); ok {
+		return r
 	}
 	if r, ok := runMusicTool(name, a); ok {
 		return r
@@ -303,13 +316,6 @@ func runTool(name string, a map[string]any) string {
 			return "Not allowed in Settings."
 		}
 		return openApp(text(a, "name"))
-	case "media":
-		k, ok := map[string]int{"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2}[text(a, "action")]
-		if !ctl || !ok {
-			return "Not possible."
-		}
-		pressKey(k, 1)
-		return "Key pressed. (Whether something was playing is not known.)"
 	case "computer_volume":
 		k, ok := map[string]int{"up": 0xAF, "down": 0xAE, "mute": 0xAD}[text(a, "action")]
 		if !ctl || !ok {
@@ -422,9 +428,13 @@ func webSearch(q string) string {
 	if q == "" {
 		return "What should be searched?"
 	}
-	if isLocal() { // the search needs Google's cloud model; the offline brain can't do it
+	if noGemini() { // the search needs Google's cloud model; the offline brain can't do it
 		popup("https://www.google.com/search?q="+url.QueryEscape(q), 1000, 720)
-		return "Offline mode: Altheon cannot search by itself. A Google results page for the question is open in a small window and the user reads it. Say so."
+		mode := "Offline mode: "
+		if !isLocal() {
+			mode = "No working Gemini key: "
+		}
+		return mode + "Altheon cannot search by itself. A Google results page for the question is open in a small window and the user reads it. Say so."
 	}
 	for _, m := range chatModels {
 		r, err := post(base+"/models/"+m+":generateContent", obj{"contents": []obj{{"role": "user", "parts": []obj{{"text": q + "\n(Answer in at most 120 words, with dates and the names of the sources.)"}}}},

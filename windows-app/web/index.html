@@ -28,11 +28,18 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 #clkT{font-size:14px;font-weight:600;letter-spacing:.3px}#wxT{font-size:13px;font-weight:600}.hc .d{color:var(--d);font-size:9px}.hc b{font-weight:600}
 #home{padding:0 16px 2px}
 #calL div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#calL .t{color:var(--c)}
+#top{flex-wrap:wrap}#pages button{flex:none;border:1px solid var(--line)}#pages button[aria-pressed=true]{border-color:var(--c);color:var(--c)}#jDot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5b667a;margin-right:7px;vertical-align:1px}#jDot.on{background:#4fe08a}#jDot.starting{background:#ffc14d}#jDot.sick{background:#ff6b5a}
+#mv{flex:1;min-height:0;width:100%;border:0;background:#07090c}#jv{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:860px;margin:0 auto;padding:0 16px}
+#mv[hidden],#jv[hidden],#jSet[hidden]{display:none}
+.p-mercuvane :is(#home,#face,#who,#status,#say,#agents,#bar),.p-jarvis :is(#home,#face,#who,#say,#agents){display:none!important}
+#jHead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:4px 0 12px}#jHead div{flex:1 1 220px}#jHead b{display:block;font-size:18px}#jHead button{padding:8px 11px;font-size:15px}
+#jLog{flex:1;min-height:0;overflow:auto;padding:14px 0;display:flex;flex-direction:column;gap:10px}#jLog>div{max-width:84%;padding:9px 13px;border-radius:14px;background:var(--card);white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start}#jLog .you{align-self:flex-end;background:#1b3158}#jLog .note{border:1px dashed #56657f}#jLog .bad{color:#ffb4a8;background:none;padding-left:0}#jLog .none{align-self:center;background:none;color:var(--d);text-align:center;margin:auto;white-space:normal}
 @media(max-height:480px){#home{display:none}}
 @media(max-height:620px){#say{min-height:52px}#who{font-size:20px}}
 </style></head><body>
 <div id="app">
  <div id="top"><div class="seg" role="group" aria-label="Listening"><button id="mTap">Tap to listen</button><button id="mAlways">Always listen</button></div>
+  <div class="seg" id="pages" role="group" aria-label="Pages"><button data-p="altheon" aria-pressed="true">Altheon</button><button data-p="mercuvane" aria-pressed="false">Mercuvane</button><button data-p="jarvis" aria-pressed="false"><span id="jDot"></span>Jarvis</button></div>
   <div class="row" style="flex:none"><button id="devicesTop">Devices</button><button id="full" title="Full screen (F11)">Full screen</button><button id="gear">Settings</button></div></div>
  <div id="home">
   <button class="hc" id="wxC" title="Refresh the weather" style="border:1px solid var(--line)">
@@ -40,10 +47,14 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
    <div class="d" id="clkD"></div><div id="wxS" class="d">Weather…</div><div id="wxP" class="d"></div>
   </button>
   <div class="hc" id="calC"><div class="d"><b>Calendar</b></div><div id="calL"><span class="d">…</span></div></div>
+  <button class="hc" id="eyC" title="Open the camera settings" style="border:1px solid var(--line);max-width:200px" hidden><div class="d"><b>Camera eyes on</b></div><div id="eyN"></div></button>
+  <button class="hc" id="dayC" title="Let Jarvis read it to you" style="border:1px solid var(--line)" hidden><div class="d"><b>Messages and today</b></div><div id="dayL"><span class="d">…</span></div></button>
   <div class="hc" id="homeCamC" style="max-width:220px"><div class="d"><b>Cameras</b></div><div id="homeCams"><small class="d">…</small></div></div>
+  <div class="hc" id="strC" style="flex:0 0 330px;max-width:330px"><div class="d" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>Music and films</b> <span id="strT" role="status"></span></div><div class="row" id="strB" style="gap:4px;flex-wrap:nowrap"></div><div class="row" id="strK" style="gap:4px;flex-wrap:nowrap"></div></div>
   <div class="hc" id="homeDevC" style="max-width:220px"><div class="d"><b>Smart devices</b></div><div id="homeDevs"><small class="d">…</small></div></div>
  </div>
  <button id="face" aria-label="Talk"><canvas id="cv"></canvas></button>
+ <section id="jv" hidden aria-label="Jarvis"><div id="jHead"><div><b>Jarvis</b><small id="jState" role="status"></small></div><button id="jGo">Start</button><button id="jOpen">Open his own window</button><button id="jNew">Clear</button></div><div id="jLog" aria-live="polite"></div></section>
  <div id="who"></div><div id="status" role="status"></div><div id="say" aria-live="polite"></div>
  <div id="agents"></div>
  <form id="bar"><input id="type" placeholder="Type a message" autocomplete="off" aria-label="Type a message"><button id="send">Send</button><button type="button" id="talk">Talk</button></form>
@@ -51,10 +62,29 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
 <dialog id="set"><header><h2>Settings</h2><button data-x>Close</button></header><div class="in">
  <h3>Gemini</h3><label for="key">Gemini key <span id="haskey"></span></label><div class="row"><input id="key" type="password" autocomplete="off" placeholder="Paste your key"><button id="savekey">Save</button></div>
  <small>Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays on this computer, encrypted for your Windows account.</small>
- <h3>Brain</h3><label for="brain">Who thinks</label><select id="brain"><option value="">Gemini (online, smartest)</option><option value="local">Offline model on this computer (Ollama)</option></select>
- <div id="offBox" hidden><small id="offMsg"></small><div class="row"><input id="offModel" maxlength="60" aria-label="Offline model name"><button id="offDl" type="button">Download model</button></div><small id="offPct"></small>
+ <h3>Grok</h3><label for="gkKey">Grok key (xAI, paid) <span id="hasgrok"></span></label><div class="row"><input id="gkKey" type="password" autocomplete="off" placeholder="Paste your xAI key"><button id="gkSave" type="button">Save</button><button id="gkTest" type="button">Test</button></div>
+ <label for="gkCap">Most Grok questions per day, for the whole app</label><input id="gkCap" type="number" min="1" max="5000" step="1" inputmode="numeric" style="max-width:140px">
+ <small id="gkMsg" role="status"></small><small>Get a key at <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>. Each question costs money there. An answer that needs a tool, such as a web search or a light, uses two or more. When the limit is used up, Gemini answers, then the offline model. The key stays on this computer, encrypted for your Windows account. Saving a key makes Grok the one who thinks.</small>
+ <h3>Brain</h3><label for="brain">Who thinks</label><select id="brain"><option value="grok">Grok 4.7 first, then Gemini, then offline (paid)</option><option value="">Gemini (online, smartest)</option><option value="claude">OmniRoute first, then Gemini, then offline</option><option value="both">Both: Gemini first, offline as backup</option><option value="local">Only the offline model on this computer (Ollama)</option></select>
+ <small>With Both, say "in private" or "offline" and that question stays on this computer. Without a Gemini key, the offline model answers.</small><div id="clBox" hidden><label for="clKey">OmniRoute key <span id="hasclaude"></span></label><div class="row"><input id="clKey" type="password" autocomplete="off" placeholder="Paste the key made in OmniRoute"><button id="saveclaude" type="button">Save</button></div>
+ <label for="clModel">Model</label><select id="clModel"><option value="free">Free models: the quickest answers, the strongest thinks on</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (paid, cheapest)</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6 (paid, smarter)</option><option value="claude-opus-5-6">Claude Opus 5.6 (paid, smartest)</option></select><small>With the free models each question goes to a few quick ones at once (and to Gemini, if its key is saved), and the first answer is used. Free models need a free NVIDIA, Groq or Z.ai account connected in OmniRoute; each has its own limits. Claude is paid per use. A Claude key (sk-ant-…) works here too, without OmniRoute. Gemini still does the listening and web search when its key is saved; otherwise Jarvis listens.</small></div><div id="offBox" hidden><small id="offMsg"></small><div class="row"><input id="offModel" list="offList" maxlength="60" placeholder="qwen3.5:2b" aria-label="Offline model name"><datalist id="offList"></datalist><button id="offDl" type="button">Download model</button></div><small id="offPct"></small>
  <details><summary>How to set up offline (about 10 minutes)</summary><small><b>1. Thinking.</b> Install Ollama from ollama.com (free), open it once, then press Download model here. The default, qwen3.5:2b, fits a 4 GB video card.<br><b>2. Speaking.</b> Uses the voices already in Windows. Nothing to install.<br><b>3. Hearing (optional).</b> Make a folder called <b>whisper</b> next to Altheon.exe. Put in it whisper-cli.exe from the whisper.cpp releases on GitHub (ggml-org/whisper.cpp) and a speech file such as ggml-small-q5_1.bin (190 MB) from huggingface.co/ggerganov/whisper.cpp. Until then, type to Altheon.<br>Web search can't work offline: it opens a Google page for you to read. Weather and calendar still use the internet.</small></details></div>
- <h3>Sound</h3><label for="mic">Microphone</label><select id="mic"></select><label for="spk">Speaker</label><select id="spk"></select>
+ <h3>Jarvis</h3><label class="ck"><input type="checkbox" id="jarvis"><span>Use Jarvis on this computer<small>Agents speak Italian and English with Jarvis's voices instead of Gemini's. With the offline brain, Jarvis also does the listening. Other languages still use Gemini.</small></span></label>
+ <div class="row"><button type="button" id="jvStart">Start Jarvis</button><button type="button" id="jvOpen">Open Jarvis window</button></div><small id="jvMsg"></small><div id="jvVoices"></div>
+ <h3>Talking to Jarvis</h3><small id="jState2"></small>
+ <label class="ck"><input type="checkbox" id="jOn"><span>Always on with Altheon<small>Altheon starts Jarvis when he is not running, and starts him again if he stops. He uses memory and the video card while he is on.</small></span></label>
+ <label class="ck"><input type="checkbox" id="jHelp"><span>He may help on his own<small>He hears the questions and answers in this window and speaks up only when he has something useful to add.</small></span></label>
+ <label class="ck"><input type="checkbox" id="jFun"><span>He may joke now and then<small>Not every time, and not about serious things.</small></span></label>
+ <label class="ck"><input type="checkbox" id="jGreet"><span>He greets me when Altheon opens<small>Also at your first touch in the morning, and when the camera sees you arrive. The time, your new email and WhatsApp messages, your next appointment and how Mercuvane is doing.</small></span></label><label for="jGL">Language of the greeting</label><select id="jGL"><option value="">Same as Windows</option><option value="it">Italiano</option><option value="en">English</option></select>
+ <label class="ck"><input type="checkbox" id="jWa"><span>He tells me about new WhatsApp messages<small>He reads the notifications that WhatsApp for Windows shows, so that app must be installed, signed in and running. He can't send. The words stay on this computer.</small></span></label><div class="row"><button type="button" id="waTry">Test WhatsApp</button><button type="button" id="waWin">Open the Windows setting</button></div><small id="waMsg" role="status"></small>
+ <label class="ck"><input type="checkbox" id="jVoice"><span>He speaks aloud<small>Off: his words are only written.</small></span></label>
+ <details><summary>Jarvis asks for an API key</summary><small>Only if you set one in Jarvis yourself. Most people did not.</small><div class="row"><input id="jKey" type="password" autocomplete="off" aria-label="Jarvis API key"><button id="jKeyS" type="button">Save</button></div></details>
+ <h3 id="eyH">Eyes</h3><label class="ck"><input type="checkbox" id="eyOn"><span>Altheon and Jarvis see who is here<small>They use this computer's camera to recognise the people you add, and greet them by name. The camera light stays on. Pictures are never saved or sent; only the name of who is there may go to the online brain with your question. This is for greetings, not a lock.</small></span></label>
+ <div id="eyP"></div><label for="eyName">Add a person</label><div class="row"><input id="eyName" maxlength="30" placeholder="Name"><select id="eyWho" aria-label="Who is it"><option value="me">This is me</option><option value="other">Someone else</option></select><button id="eyAdd" type="button">Learn this face</button></div>
+ <video id="eyV" muted playsinline hidden style="width:100%;max-width:320px;border-radius:12px;transform:scaleX(-1)"></video><small id="eyMsg" role="status"></small><small>Someone else must be in front of the camera themselves, and agree. Your email is read out unasked only to you.</small>
+ <label for="eyCam">Camera</label><select id="eyCam"></select>
+ <h3>Agents together</h3><label class="ck"><input type="checkbox" id="join"><span>Others may join in<small>After an answer, another agent can add something important or correct a mistake, without being asked. Usually nobody does. The first answer comes from the quickest model; a stronger one thinks on in the background, and someone speaks up if there is something better to say. It uses one extra request per question. Not with only the offline model: that would double the wait.</small></span></label>
+ <h3>Sound</h3><label for="mic">Microphone</label><select id="mic"></select><div class="row"><button type="button" id="micTry">Test microphone</button><button type="button" id="micWin">Windows permission</button><button type="button" id="micSnd">Windows sound</button></div><meter id="micBar" min="0" max="1" low=".15" optimum=".6" hidden style="width:100%;height:14px"></meter><small id="micMsg" role="status"></small><label for="spk">Speaker</label><select id="spk"></select>
  <small>Bluetooth speakers and USB microphones show up here once they work in Windows. An Amazon Echo can be used as a Bluetooth speaker.</small>
  <label>Bluetooth</label><div class="row"><button id="btScan" type="button">Look for Bluetooth devices</button></div><div id="btList"></div><small id="btMsg">Put the speaker in pairing mode first (usually hold its Bluetooth button until it blinks), then press the button. Takes about 15 seconds. Once paired, choose it as the Speaker above.</small>
  <label for="vol">Altheon's volume</label><input id="vol" type="range" min="0" max="1" step=".05">
@@ -63,7 +93,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>You</h3><div class="row"><div><label for="name">Your name</label><input id="name" maxlength="40"></div><div><label for="city">Your city</label><input id="city" maxlength="60"></div></div>
  <label for="loc">Where I am, for the weather</label><select id="loc"><option value="">Automatic (my city if set, else internet location)</option><option value="ip">Internet location (about the town)</option><option value="gps">GPS of this computer</option><option value="city">My city above</option></select>
  <small>Internet location asks a free lookup site which town your connection is in. GPS needs Windows Location turned on and your OK when Edge asks.</small>
- <h3>Look</h3><div class="seg" id="look"><button data-l="ring">Ring</button><button data-l="face">Face</button><button data-l="live">Living</button><button data-l="photo">Photo</button></div>
+ <h3>Look</h3><div class="seg" id="look"><button data-l="holo">Hologram</button><button data-l="ring">Ring</button><button data-l="face">Face</button><button data-l="live">Living</button><button data-l="photo">Photo</button></div>
  <div id="phBox"><small>Photo avatar: choose a picture for each agent. Use a photo of yourself, or of someone who has agreed, or a made-up person you made yourself. Never use a real person without their permission. Altheon finds the face on this computer and moves the lips with the voice and blinks the eyes. It is not a video of the person. If no face is found, only a simple jaw movement is used.</small><div class="row"><select id="phAgent" aria-label="Agent"></select><button id="phPick">Choose photo</button><button id="phDel">Remove</button><input type="file" id="phFile" accept="image/jpeg,image/png" hidden></div><label>Where the mouth is: <input type="range" id="phJaw" min="45" max="90" aria-label="Mouth line"></label><div class="row"><button id="vdPick" type="button">Idle video (VR)</button><button id="vdDel" type="button">Remove video</button><input type="file" id="vdFile" accept="video/mp4" hidden></div><small>The idle video (silent, mp4, up to 11 MB) plays in the VR room while the agent is not talking.</small><small id="phMsg" role="status"></small>
  <h4>Show it on the panel</h4><small>Needs the panel's newest firmware (photo support) and the same Wi-Fi. The setup password is the one of the panel's Altheon-Setup Wi-Fi. It is sent over your home network without encryption, so do this at home only.</small>
  <div class="row"><input id="pnIp" placeholder="Panel address, e.g. 192.168.1.40" inputmode="decimal" aria-label="Panel address"><button id="pnFind">Find</button></div>
@@ -72,6 +102,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <label class="ck"><input type="checkbox" id="control"><span>Allow agents to open programs and websites, and control music and volume<small>Only when you ask. They can't delete, install or send anything.</small></span></label>
  <label class="ck"><input type="checkbox" id="popups"><span>Open a small window for each task<small>The forecast for the weather, the results for a search, the live picture of a camera.</small></span></label>
  <label class="ck"><input type="checkbox" id="text"><span>Show what is said</span></label>
+ <label class="ck"><input type="checkbox" id="sync"><span>Words appear as they are spoken<small>Off: the whole answer is shown as soon as it is there, before the voice.</small></span></label>
  <label class="ck"><input type="checkbox" id="flirt"><span>Flirty replies<small>Turn off if children use this computer.</small></span></label>
  <label class="ck"><input type="checkbox" id="autostart"><span>Start with Windows</span></label>
  <h3>PC control (Freefall)</h3>
@@ -82,7 +113,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>Calendar</h3><div id="cals"></div>
  <div class="row"><input id="calName" maxlength="40" placeholder="Name, e.g. Google" aria-label="Calendar name"><input id="calUrl" autocomplete="off" placeholder="Paste the iCal address" aria-label="iCal address"><button id="calAdd" type="button">Add</button></div><small id="calMsg"></small>
  <details><summary>Where do I find the address?</summary><small><b>Google Calendar</b> (on a computer, calendar.google.com): Settings, pick the calendar on the left, Integrate calendar, copy <b>Secret address in iCal format</b>.<br><b>iPhone / iCloud</b>: Calendar app, Calendars, the (i) next to the calendar, turn on <b>Public Calendar</b>, Share Link, copy it. Anyone who has that link can read the calendar, so keep it private.<br>The address is a secret: Altheon keeps it encrypted for your Windows account. It can only read, never change your calendar.</small></details>
- <h3>Music</h3>
+ <h3>Music and films</h3><small><b>Netflix, Disney+, Prime Video, YouTube, RaiPlay, Apple TV, NOW, DAZN, Paramount+ and Amazon Music:</b> sign in once in Microsoft Edge, on their own pages. Then say "Altheon, watch ... on Netflix". Altheon opens the title, you press play, and after that you can say pause, resume, full screen, or ask what is playing. Those services do not let any program sign in or press the first play for you.<br><b>Spotify:</b> works at once with the Spotify app: open, pause, next, what is playing. Connect it below to let Altheon start songs by itself.</small>
  <label for="spId">Spotify Client ID <span id="spOn"></span></label><div class="row"><input id="spId" autocomplete="off" placeholder="paste your Client ID"><button id="spBtn" type="button">Connect Spotify</button></div><small id="spMsg"></small>
  <details><summary>How to connect Spotify (needs Spotify Premium)</summary><small>1. Open developer.spotify.com/dashboard and sign in. Choose Create app.<br>2. Any name. As Redirect URI type exactly: <b>http://127.0.0.1:47615/spotify/callback</b><br>3. Tick "Web API", save, open Settings and copy the Client ID here.<br>4. Press Connect Spotify, sign in on Spotify's own page and press Agree. Altheon never sees your password.<br>Spotify's rules: the app's owner must have Premium, up to 5 people can use it, and playing needs the Spotify app open on a computer or phone.</small></details>
  <small>Apple Music, iTunes and iCloud can't be connected: Apple only allows paid developers. "Play ... on Apple Music" opens its search page in your browser, where you are already signed in, and you press play. Without a connection, Spotify works the same way.</small>
@@ -109,6 +140,7 @@ h3{font-size:14px;color:var(--d);margin:22px 0 8px;font-weight:600}label{display
  <h3>Shopping</h3><label for="country">Shops for which country (it, uk, de, fr, es, com)</label><input id="country" maxlength="3" style="max-width:120px"><small>"Find a phone case on Amazon" opens the store's search. You press Buy yourself: Altheon never buys or orders for you.</small>
  <h3>Devices and cameras</h3><button id="devBtn">Open devices and cameras</button>
  <h3>Smart devices</h3><button id="heatBtn">Open smart devices</button>
+ <h3>Mercuvane</h3><div class="row"><button type="button" id="mercBtn">Open Mercuvane</button></div><small>Your market desk with six bots. Practice money only: it cannot buy or sell anything real. By voice: "open Mercuvane" or "how is Mercuvane doing?". The bots work only while Altheon is open and the computer is awake: the "24 hours" button on its page keeps it awake.</small>
  <h3>Add-ons</h3><div id="addons"></div><small>Ask for new features, for example "make me a timer" or "add a to-do list". Altheon writes a small page; you read what it does and press Allow. Add-ons run in a closed box: no internet, no files, no camera, no microphone.</small>
  <h3>xiaozhi agent</h3><div class="row"><input id="xzName" maxlength="14" aria-label="Name of the xiaozhi agent"><button id="xzBtn"></button></div>
  <small>What you call your agent from xiaozhi.me.</small>
@@ -182,6 +214,7 @@ let S={agents:[]},agent="Altheon";
 const LOOK={Altheon:{c:"#4f8ff7",w:46,h:60,r:.62,gap:82,lid:0,sl:0,sm:.25,m:34,live:.8},Buddy:{c:"#35d4e8",w:56,h:58,r:1,gap:84,lid:0,sl:0,sm:.85,m:44,live:1.4},
  Bob:{c:"#b9c3d1",w:54,h:42,r:.36,gap:80,lid:.3,sl:0,sm:.05,m:36,live:.5,brow:1},Faye:{c:"#4fe08a",w:56,h:44,r:.92,gap:84,lid:.08,sl:-.22,sm:.5,m:36,live:.9,she:1},
  Maya:{c:"#ff4438",w:50,h:52,r:.7,gap:80,lid:.16,sl:.26,sm:.35,m:38,live:1,she:1,brow:1},Cassie:{c:"#ab87ff",w:38,h:66,r:1,gap:70,lid:0,sl:0,sm:.45,m:30,live:1.1,she:1},
+ Jarvis:{c:"#6db8ff",w:52,h:50,r:.8,gap:80,lid:.06,sl:0,sm:.3,m:36,live:.7},
  xiaozhi:{c:"#ff7ab8",w:50,h:60,r:1,gap:80,lid:0,sl:0,sm:.7,m:34,live:1.2,she:1,spark:1}};
 const cv=$("cv"),g=cv.getContext("2d"),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=()=>Math.random()*2-1;
 const P={lx:0,ly:0,lid:0,lid2:0,sl:0,hap:0,wide:1,tall:1,tilt:0,sm:.25,op:0,mw:1,sk:0,oo:0},Q={...P};
@@ -236,11 +269,65 @@ function ring(t,dt,L,dpr,k,W,H){const R=92,MAX=40,T=t/1000,talk=mode=="speaking"
  g.lineWidth=3.1;for(let i=0;i<BARS;i++){const a=i*2*Math.PI/BARS-Math.PI/2,c=Math.cos(a),q=Math.sin(a);g.globalAlpha=Math.min(1,bg[i]);g.strokeStyle=bl[i]>20?mixc(L.c,"#ffffff",Math.min(.75,(bl[i]-20)*.035)):L.c;g.beginPath();g.moveTo(c*R,q*R);g.lineTo(c*(R+bl[i]),q*(R+bl[i]));g.stroke()}
  g.globalAlpha=1;if(feel=="flirt")for(let n=0;n<3;n++){const q=(t/1900+n/3)%1,z=10*Math.min(1,q*5,(1-q)*4),hx=(n-1)*22+6*Math.sin(q*7+n),hy=34-70*q;g.fillStyle="#ff5c8a";g.beginPath();g.moveTo(hx,hy+z);g.bezierCurveTo(hx-z*1.9,hy-z*.2,hx-z*.9,hy-z*1.5,hx,hy-z*.5);g.bezierCurveTo(hx+z*.9,hy-z*1.5,hx+z*1.9,hy-z*.2,hx,hy+z);g.fill()}
  g.restore()}
-function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-last)/1000);last=t;
+const REDUCED=matchMedia("(prefers-reduced-motion:reduce)");
+// ---- holograms: a bust of light for each agent, built from points. Same feelings and mouth as the faces.
+const HOLO={Altheon:{a:"#ffb454",jaw:.8,hair:"swept",sh:1.95,eye:.92,tie:"collar"},Buddy:{a:"#ffd166",jaw:.9,hair:"curly",sh:1.9,eye:1.06,tie:"tee"},Bob:{a:"#e8c48a",jaw:.86,hair:"side",sh:1.85,eye:.9,tie:"bow"},
+ Faye:{a:"#ff9e6b",jaw:.68,hair:"wavy",sh:1.5,eye:1.16,tie:"vee"},Maya:{a:"#ffb1a3",jaw:.7,hair:"bob",sh:1.55,eye:1.1,tie:"collar"},Cassie:{a:"#7fe3ff",jaw:.66,hair:"long",sh:1.45,eye:1.14,tie:"vee"},Jarvis:{a:"#d6ecff",jaw:.84,hair:"none",sh:1.8,eye:.96,tie:"collar"},xiaozhi:{a:"#ffe08a",jaw:.74,hair:"buns",sh:1.4,eye:1.22,tie:"tee"}};
+const hs={who:"",p:null,form:0,t:0,yaw:0,pit:0};
+function holoPoints(n){let s=7;for(const c of n)s=s*31+c.charCodeAt(0)>>>0;const R=()=>((s=Math.imul(s^s>>>15,2246822519)+1>>>0)/4294967296),o=[],h=HOLO[n],G=(x,m,w)=>Math.exp(-(((x-m)/w)**2));
+ const add=(x,y,z,nx,nz,k,b=1)=>o.push([x,y,z,nx,nz,k,b,R()*6.283,.35+R()]);
+ // half width of the head at height v (-1 chin .. 1 crown)
+ const wide=v=>v>.15?.74*Math.sqrt(Math.max(0,1-((v-.15)/.87)**2)):.74-(.74-.3*h.jaw/.8)*Math.pow((.15-v)/1.15,1.9+1.2*h.jaw);
+ for(let i=0;i<58;i++){const v=-1+2*i/57,w=wide(v),d=w*(1.05+.12*v)+.02;for(let j=0,m=Math.max(10,Math.round(104*w));j<m;j++){const a=(j/m-.5)*Math.PI*1.72,x=Math.sin(a)*w,f=Math.cos(a);let z=f*d;
+  if(f>0){z+=.17*G(x,0,.085)*(v<.08?G(v,-.2,.17):G(v,.08,.2)*.4);z+=.05*G(v,.2,.07)*G(Math.abs(x),.27,.16);z-=.07*G(v,.05,.09)*G(Math.abs(x),.27,.13);z+=.055*G(v,-.52,.09)*G(x,0,.17);z+=.05*G(v,-.88,.1)*G(x,0,.17);z+=.04*G(v,-.14,.13)*G(Math.abs(x),.4,.14)}
+  add(x,v,z,Math.sin(a),f,0)}}
+ for(const sd of[-1,1])for(let i=0;i<46;i++){const a=i/46*6.283;add(sd*(.74+.045*Math.cos(a)),-.02+.17*Math.sin(a),-.06,sd,.1,0,1.2)}
+ for(let i=0;i<13;i++){const q=i/12,r=(.36-.05*Math.sin(q*3.14))*(h.jaw>.75?1.08:.88);for(let j=0;j<40;j++){const a=(j/40-.5)*3.6;add(Math.sin(a)*r,-.92-q*.6,Math.cos(a)*r-.08,Math.sin(a),Math.cos(a),0,.8)}}
+ for(let i=0;i<30;i++){const q=i/29,w=.4+(h.sh-.4)*Math.pow(Math.sin(Math.min(1,q*1.25)*1.5708),.62),y=-1.46-.34*Math.pow(q,.8)-q*.85,dp=.34+.28*q;for(let j=0,m=Math.round(66+46*q);j<m;j++){const a=(j/m-.5)*3.14,x=Math.sin(a)*w;add(x,y-.16*(Math.abs(x)/h.sh)**2,Math.cos(a)*dp-.1,Math.sin(a),Math.cos(a),2,1-q*.9)}}
+ const T=(x0,y0,x1,y1,z,m,b=1.5)=>{for(let i=0;i<m;i++){const u=i/m;add(x0+(x1-x0)*u,y0+(y1-y0)*u,z-.1*Math.abs(u-.5),0,1,3,b)}};
+ for(const sd of[-1,1]){if(h.tie=="collar"){T(sd*.4,-1.36,sd*.06,-1.78,.36,34);T(sd*.06,-1.78,sd*.5,-1.86,.4,30)}else if(h.tie=="bow"){for(let k=0;k<4;k++)T(0,-1.6,sd*.27,-1.5-k*.07,.42,24);T(sd*.27,-1.5,sd*.27,-1.71,.42,18);T(sd*.42,-1.38,sd*.1,-1.56,.36,26)}else if(h.tie=="vee")T(sd*.46,-1.42,0,-2.02,.4,52,1.3)}
+ if(h.tie=="tee")for(let i=0;i<70;i++){const a=(i/70-.5)*2.6;add(Math.sin(a)*.47,-1.42-.17*Math.cos(a),.34*Math.cos(a)+.05,0,1,3,1.4)}
+ const cap=h.hair=="none"?0:h.hair=="curly"?900:760;for(let i=0;i<cap;i++){const v=.38+.62*Math.pow(R(),.75),w=wide(v)*1.05,a=(R()-.5)*6.283,f=Math.cos(a),x=Math.sin(a)*w,edge=.7-.42*Math.min(1,Math.abs(x)/.62)**2;if(f>0&&v<edge)continue;add(x*1.02,v*1.035,f*w*1.12,Math.sin(a),f>0?.7:.05,1,.75)}
+ // hair grows as strands: from a root on the scalp along a path given by the style
+ const strand=(a,v,len,m,f)=>{const w=wide(v)*1.03;let x=Math.sin(a)*w,y=v,z=Math.cos(a)*w*1.12;for(let i=0;i<m;i++){const q=i/m,d=f(q,x,y,z);x+=d[0]*len/m;y+=d[1]*len/m;z+=d[2]*len/m;add(x,y,z,Math.sign(x)*Math.min(1,Math.abs(x)/.8),z>0?.7:.05,1,1.15-q*.5)}},big={swept:190,side:190,curly:330,wavy:210,bob:220,long:230,buns:150}[h.hair]||0;
+ for(let n=0;n<big;n++){const a=(R()-.5)*6.283,front=Math.cos(a),line=.6+(front>0?.05:-.75*-front),v=line+(1-line)*Math.pow(R(),.8)*.97,sx=Math.sin(a)||.01,r=R();
+  if(h.hair=="swept")strand(a,v,.5+.25*r,17,q=>[.22*sx,.62-1.35*q,-.95]);
+  else if(h.hair=="side")strand(a,v,.42+.2*r,15,(q,x)=>[(x>-.22?1:-.8)*.85,.5-1.7*q,-.25]);
+  else if(h.hair=="curly")strand(a,v,.34+.2*r,12,q=>[sx*.7+Math.sin(q*13+r*6)*1.3,.75+Math.cos(q*13+r*6)*1.2,front*.35]);
+  else if(h.hair=="buns")strand(a,v,.5,14,(q,x)=>[(x>0?1:-1)*.75,.35-.5*q,-.55]);
+  else{const L=h.hair=="bob"?1.25:h.hair=="wavy"?2.1:2.5,way=(r-.5)*.3;strand(a,v,L*(.85+.15*r),h.hair=="bob"?26:38,(q,x,y,z)=>{const s=x>way*.3?1:-1,goal=.8-Math.max(0,-y-.3)*(h.hair=="bob"?.25:0),out=(goal-Math.abs(x))*(q<.4?4.2:1.4);return[s*out+(h.hair=="wavy"?Math.sin(y*8+r*2)*.55:0),q<.1?.1:-Math.min(1,.25+q*2.6),z>.28&&Math.abs(x)<.62?-.2:-.25]})}}
+ if(h.hair=="buns")for(const sd of[-1,1])for(let i=0;i<230;i++){const u=2*R()-1,a=R()*6.283,q=Math.sqrt(1-u*u);add(sd*.62+.27*q*Math.cos(a),1.02+.27*u,.27*q*Math.sin(a)-.1,q*Math.cos(a),q*Math.sin(a),1,1)}
+ return o}
+const hCol=(c,n)=>[...Array(n)].map((_,i)=>c+Math.round(255*Math.pow((i+1)/n,1.35)).toString(16).padStart(2,"0"));
+function holo(t,dt,dpr,W,H,shut){const L=LOOK[agent],h=HOLO[agent];if(hs.who!=agent){hs.who=agent;hs.p=holoPoints(agent);hs.form=0;hs.c=[hCol(L.c,20),hCol(mixc(L.c,"#ffffff",.35),20),hCol(mixc(L.c,"#0b1020",.25),20),hCol(h.a,20)]}
+ const calm=REDUCED.matches,quiet=mode=="idle"&&!feel&&lv<.04?t-still:0,dim=quiet>24e4?.45:quiet>6e4?.75:1;hs.form=calm?1:Math.min(1,hs.form+dt/1.5);hs.t+=dt;const T0=hs.t,e=1-(1-hs.form)**3,talk=lv,
+  yaw=P.lx*.42+(calm?0:.05*Math.sin(T0*.6)),pit=P.ly*.2+(calm?0:.018*Math.sin(T0*.9)),rol=P.tilt*.07,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pit),sp=Math.sin(pit),cr=Math.cos(rol),sr=Math.sin(rol),z0=Math.min(W/4.3,H/3.75);
+ g.setTransform(dpr,0,0,dpr,dpr*W/2,dpr*(H/2-z0*.52));
+ const head=(x,y,z,k)=>{const f=k==2||k==3?.16:y<-1?.16+.84*Math.max(0,1+(y+1)/.5):1,X=x*cy+z*sy,Z=z*cy-x*sy,Y=y*cp-Z*sp,Z2=Z*cp+y*sp,a=X*cr-Y*sr,b=X*sr+Y*cr;const px=x+(a-x)*f,py=y+(b-y)*f,pz=z+(Z2-z)*f,q=1/(1-pz*.13);return[px*q*z0,-py*q*z0,pz]};
+ let gr=g.createRadialGradient(0,0,z0*.1,0,0,z0*2.1);gr.addColorStop(0,L.c+(mode=="idle"?"30":"4c"));gr.addColorStop(1,L.c+"00");g.fillStyle=gr;g.fillRect(-W,-H,W*2,H*2);
+ // halo of ticks behind the head: it answers the voice
+ g.lineWidth=1.6;g.strokeStyle=L.c;for(let i=0;i<72;i++){const a=i/72*6.283,m=Math.abs(i-36)/36,b=mode=="thinking"?Math.max(0,1-((T0*.7-i/72)%1+1)%1*2.6):mode=="listening"?.45+.3*Math.sin(T0*3+m*9):.16+talk*Math.abs(Math.sin(m*17+T0*8)),r=z0*1.5,l=z0*(.03+.17*b);g.globalAlpha=(.1+.55*b)*e*dim;g.beginPath();g.moveTo(Math.sin(a)*r,-Math.cos(a)*r);g.lineTo(Math.sin(a)*(r+l),-Math.cos(a)*(r+l));g.stroke()}
+ g.globalAlpha=1;g.globalCompositeOperation="lighter";const jaw=P.op*.1,scan=calm?9:1.4-((T0*.42)%1.6)*2.6,px=Math.max(1.3,z0/78);
+ for(const q of hs.p){let[x,y,z,nx,nz,k,b,sd,rr]=q;if(k==0&&y<-.42&&y>-1.02)y-=jaw*Math.min(1,(-.42-y)*4);if(k==1&&!calm){x+=Math.sin(T0*1.3+sd)*.012*(1+talk*2);y+=Math.cos(T0*1.1+sd)*.01}
+  const fz=nz*cy-nx*sy;if(k!=1&&fz<-.12)continue;const p=head(x,y,z,k);if(k==1&&p[2]<-.25&&Math.abs(p[0])<z0*.5&&y<.35)continue;
+  let al=k==0?.27+.73*(1-Math.max(0,fz))**2:k==1?(p[2]>-.1?.56:.3)*b:k==2?(.24+.76*(1-Math.max(0,fz))**2)*b:.7*b;if(k==0)al+=.3*Math.exp(-((y+.5)**2+x*x*1.6)*9)*(.35+talk*1.6);al+=.4*Math.exp(-(((y-scan)*9)**2));al*=dim;
+  let X=p[0],Y=p[1];if(e<1){const u=Math.min(1,Math.max(0,e*1.5-rr*.37)),a=sd+(1-u)*2.5,r=z0*(1.2+rr*1.5);X=X*u+(Math.cos(a)*r)*(1-u);Y=Y*u+(Math.sin(a)*r*.8+z0*.8)*(1-u);al*=.25+.75*u}
+  const c=k==3?3:k==0&&Math.exp(-((y+.5)**2+x*x*1.6)*9)*(.3+talk)>.22?3:k==1?1:k==2?2:0;g.fillStyle=hs.c[c][Math.max(0,Math.min(19,al*20|0))];const w=px*(k==1?.95:1.1);g.fillRect(X-w/2,Y-w/2,w,w);if(al>.62&&k!=3){g.fillStyle=hs.c[c][1];g.fillRect(X-w*3,Y-w*3,w*6,w*6);g.fillStyle=hs.c[c][3];g.fillRect(X-w*1.5,Y-w*1.5,w*3,w*3)}}
+ if(e>.5){const m=head(0,-.36,.7,0),fr=z0*(.62+.25*talk);gr=g.createRadialGradient(m[0],m[1],0,m[0],m[1],fr);gr.addColorStop(0,h.a+Math.round((e-.5)*2*dim*(62+120*talk)).toString(16).padStart(2,"0"));gr.addColorStop(1,h.a+"00");g.fillStyle=gr;g.fillRect(m[0]-fr,m[1]-fr,fr*2,fr*2)}
+ g.globalCompositeOperation="source-over";if(e>.75){g.globalAlpha=(e-.75)*4*dim;
+  const eye=(s,cl)=>{const c=head(s*.275,.05,.62,0),w=z0*.135*h.eye*(1-.13*Math.max(0,s*P.lx)),op=(1-cl)*Math.min(1.25,P.tall),up=z0*.075*h.eye*op*(1-(s>0?P.lid2:P.lid)*.8),dn=z0*.045*h.eye*op*(1-.9*clamp(P.hap,0,1)),sl=-s*P.sl*z0*.05-(L.she?s*z0*.018:0),p=new Path2D(),hp=clamp(P.hap,0,1)*z0*.03;
+   p.moveTo(c[0]-w,c[1]);p.quadraticCurveTo(c[0],c[1]-up*2-hp+sl,c[0]+w,c[1]);p.quadraticCurveTo(c[0],c[1]+dn*2-hp,c[0]-w,c[1]);
+   g.fillStyle="#04081299";g.fill(p);g.save();g.clip(p);const ix=c[0]+P.lx*w*.5,iy=c[1]-up*.15+P.ly*z0*.035,r=z0*.062*h.eye;const ig=g.createRadialGradient(ix,iy,r*.15,ix,iy,r);ig.addColorStop(0,"#ffffff");ig.addColorStop(.35,mixc(h.a,"#ffffff",.4));ig.addColorStop(1,h.a);g.fillStyle=ig;g.beginPath();g.arc(ix,iy,r,0,7);g.fill();g.restore();
+   g.strokeStyle=mixc(L.c,"#ffffff",.55);g.lineWidth=z0*(L.she?.021:.013);g.lineCap="round";g.shadowColor=L.c;g.shadowBlur=9*dpr;g.beginPath();g.moveTo(c[0]-w,c[1]);g.quadraticCurveTo(c[0],c[1]-up*2-hp+sl,c[0]+w,c[1]);if(L.she&&s>0){g.lineTo(c[0]+w*1.24,c[1]-z0*.045)}g.stroke();if(L.she&&s<0){g.beginPath();g.moveTo(c[0]-w,c[1]);g.lineTo(c[0]-w*1.24,c[1]-z0*.045);g.stroke()}
+   const by=z0*(.17+(feel=="surprise"?.05:0)+.03*clamp(P.hap,0,1)),tl=-s*P.sl*z0*.07;g.lineWidth=z0*(L.she?.017:.027);g.globalAlpha*=.8;g.beginPath();g.moveTo(c[0]-w*1.02,c[1]-by+(s<0?z0*.02:0)+(s<0?-tl:tl));g.quadraticCurveTo(c[0]+s*w*.2,c[1]-by-z0*.045,c[0]+w*1.02,c[1]-by+(s>0?z0*.02:0)+(s<0?tl:-tl));g.stroke();g.globalAlpha=(e-.75)*4*dim;g.shadowBlur=0};
+  eye(-1,shut);eye(1,Math.max(shut,wink));
+  const m=head(0,-.52-jaw*.35,.71,0),mw=z0*.205*P.mw*(1-.5*P.oo)*(L.she?.9:1),pth=mouthPath(m[0],m[1],mw,P.sm*z0*.07*(1-P.oo),z0*.013+(P.op*.022+P.oo*.06)*z0,z0*.013+(P.op*.12+P.oo*.06)*z0,P.sk*z0*.035,0);g.shadowColor=h.a;g.shadowBlur=(8+lv*16)*dpr;g.fillStyle=P.op>.12||P.oo>.2?"#0a0713":mixc(h.a,"#ffffff",.2);g.fill(pth);g.strokeStyle=mixc(h.a,"#ffffff",.25);g.lineWidth=z0*(L.she?.022:.014);g.lineJoin="round";g.stroke(pth);g.shadowBlur=0}
+ g.globalAlpha=1}
+function frame(){requestAnimationFrame(frame);const t=now(),dt=Math.min(.05,(t-last)/1000);last=t;lipTick();lv=level(lv,dt); // also while another page is shown: the microphone must not hear Altheon himself
  const dpr=Math.min(2,devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;if(cv.width!=Math.round(W*dpr)||cv.height!=Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
- lv=level(lv,dt);const shut=pose(t,dt),L=LOOK[agent],k=Math.min(W/430,H/262);
+ const shut=pose(t,dt),L=LOOK[agent],k=Math.min(W/430,H/262);
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.setTransform(dpr*k,0,0,dpr*k,dpr*W/2,dpr*(H/2-126*k));
- const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look=="photo"&&photoOK(agent))return photo(t,dt,dpr,W,H,shut);if(S.look=="live"||S.look=="photo")return living(t,dt,dpr,W,H,shut);if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
+ const light=mixc(L.c,"#ffffff",.66),rim=mixc(L.c,"#05070c",.5),gl=g.createRadialGradient(0,0,10,0,0,130);gl.addColorStop(0,L.c+(mode=="idle"?"22":"38"));gl.addColorStop(1,L.c+"00");g.save();g.translate(0,126);g.scale(Math.min(2.2,W/k/262),1);g.fillStyle=gl;g.fillRect(-131,-131,262,262);g.restore();if(S.look=="holo")return holo(t,dt,dpr,W,H,shut);if(S.look=="photo"&&photoOK(agent))return photo(t,dt,dpr,W,H,shut);if(S.look=="live"||S.look=="photo")return living(t,dt,dpr,W,H,shut);if(S.look!="face")return ring(t,dt,L,dpr,k,W,H);
  if(feel=="flirt"){g.fillStyle="#8a3350";for(const s of[-1,1]){g.beginPath();g.ellipse(s*(L.gap+36),182,22,8,0,0,7);g.fill()}}
  for(const s of[-1,1]){const away=s*P.lx,sh=Math.max(shut,s>0?wink:0),op=1-sh;let hw=L.w*P.wide*(away>0?1-.3*away:1-.06*-away)*(1+.1*sh),hh=L.h*P.tall*(away>0?1-.1*away:1)*(1-.35*P.hap);hh=hh*op+4*sh;
   const cx=s*L.gap*(1-.1*Math.abs(P.lx))+P.lx*62,cy=104+P.ly*26+s*P.tilt*10,r=L.r+(1-L.r)*clamp(P.hap,0,1),lid=(s>0?P.lid2:P.lid)*op,sl=-s*P.sl*op;
@@ -445,7 +532,7 @@ function living(t,dt,dpr,W,H,shut){const L=LOOK[agent],V=LIVE[agent]||LIVE.Althe
 let out,gain,ana,buf,t0=0,srcs=new Set(),speakUntil=0;
 async function openOut(){if(!out){out=new AudioContext({sampleRate:24000});gain=out.createGain();ana=out.createAnalyser();ana.fftSize=512;buf=new Float32Array(512);gain.connect(ana);ana.connect(out.destination)}
  gain.gain.value=S.volume;try{if(out.setSinkId&&out.sinkId!==(S.speaker||""))await out.setSinkId(S.speaker||"")}catch(e){try{await out.setSinkId("")}catch(_){}}if(out.state!="running")await out.resume()}
-function play(f32){const b=out.createBuffer(1,f32.length,24000);b.copyToChannel(f32,0);const s=out.createBufferSource();s.buffer=b;s.connect(gain);if(t0<out.currentTime+.02)t0=out.currentTime+.12;s.start(t0);t0+=b.duration;srcs.add(s);s.onended=()=>srcs.delete(s)}
+function play(f32){const b=out.createBuffer(1,f32.length,24000);b.copyToChannel(f32,0);const s=out.createBufferSource();s.buffer=b;s.connect(gain);if(t0<out.currentTime+.02)t0=out.currentTime+.12;s.start(t0);t0+=b.duration;if(lip)lip.sound+=b.duration;if(askAt){call("/api/speed",{text:textAt?textAt-askAt:0,sound:now()-askAt,spoken:askVoice}).catch(()=>{});askAt=textAt=0}srcs.add(s);s.onended=()=>srcs.delete(s)}
 function silence(){for(const s of srcs)try{s.stop()}catch(e){}srcs.clear();t0=0;ttsOn=false;try{speechSynthesis.cancel()}catch(e){}}
 const sounding=()=>ttsOn||(out&&t0>out.currentTime-.05);
 function level(o,dt){let v=0;if(ttsOn){v=.22+.4*Math.abs(Math.sin(now()/85))*(.55+.45*Math.random());speakUntil=now()+450}else if(sounding()){ana.getFloatTimeDomainData(buf);let a=0;for(const x of buf)a+=x*x;v=Math.min(1,Math.sqrt(a/512)*5/Math.max(.2,S.volume||1));speakUntil=now()+450}return o+(v-o)*(1-Math.exp(-dt*(v>o?38:14)))}
@@ -454,19 +541,22 @@ function chime(){for(const[f,d]of[[660,0],[880,.1]]){const o=out.createOscillato
 // ---- sound in: 20 ms pieces at 16 kHz -------------------------------------------------
 let mic,micCtx,onFrame=null;
 const WORK=`registerProcessor("cap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(320);this.n=0}process(i){const x=i[0][0];if(x)for(const v of x){this.b[this.n++]=v;if(this.n==320){this.port.postMessage(this.b.slice());this.n=0}}return true}})`;
+// what the microphone test found out about this microphone: how much louder to make it, and whether Windows' sound processing silences it
+const micMem={get(){try{return JSON.parse(localStorage.getItem("mic")||"{}")}catch(e){return{}}},set(o){try{localStorage.setItem("mic",JSON.stringify({...this.get(),...o}))}catch(e){}}};let micNote="";
 async function openMic(){if(mic&&mic.getAudioTracks()[0].readyState=="live"){if(micCtx.state!="running")await micCtx.resume();return}
- closeMic();const want={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
- try{mic=await navigator.mediaDevices.getUserMedia({audio:S.mic?{...want,deviceId:{exact:S.mic}}:want})}
- catch(e){if(S.mic&&(e.name=="OverconstrainedError"||e.name=="NotFoundError"))try{mic=await navigator.mediaDevices.getUserMedia({audio:want})}catch(x){e=x}
-  if(!mic)throw Error(e.name=="NotAllowedError"?"The microphone is blocked. Click the icon at the top of this window and allow it; also check Windows Settings > Privacy > Microphone.":e.name=="NotFoundError"?"No microphone was found. Plug one in, or type instead.":"The microphone can't be used: "+e.message)}
+ closeMic();const M=micMem.get(),p=!(M.raw&&M.id==S.mic),want={echoCancellation:p,noiseSuppression:p,autoGainControl:p,channelCount:1};micNote="";let id=S.mic;
+ if(id&&M.label&&M.id==id){const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind=="audioinput");if(l.some(d=>d.label)&&!l.some(d=>d.deviceId==id)){const s=l.find(d=>d.label==M.label&&d.deviceId!="default"&&d.deviceId!="communications");if(s)id=s.deviceId}} // plugged into another socket
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:id?{...want,deviceId:{exact:id}}:want})}
+ catch(e){if(S.mic&&(e.name=="OverconstrainedError"||e.name=="NotFoundError"))try{mic=await navigator.mediaDevices.getUserMedia({audio:want});micNote="The microphone you chose was not found, so I am using: "+mic.getAudioTracks()[0].label}catch(x){e=x}
+  if(!mic)throw Error(e.name=="NotAllowedError"?"The microphone is blocked. Click the icon at the top of this window and allow it; also check Windows Settings > Privacy > Microphone.":e.name=="NotFoundError"?"No microphone was found. Plug one in, or type instead.":e.name=="NotReadableError"?"Windows will not open this microphone. Another program may be using it: close it, or unplug the microphone and plug it in again.":"The microphone can't be used: "+e.message)}
  micCtx=new AudioContext({sampleRate:16000});await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORK],{type:"text/javascript"})));
- const n=new AudioWorkletNode(micCtx,"cap",{numberOfOutputs:0});const src=micCtx.createMediaStreamSource(mic);if(S.guard){const hp=micCtx.createBiquadFilter();hp.type="highpass";hp.frequency.value=100;src.connect(hp);hp.connect(n)}else src.connect(n);n.port.onmessage=e=>{if(onFrame)onFrame(e.data)};if(micCtx.state!="running")await micCtx.resume()}
+ const n=new AudioWorkletNode(micCtx,"cap",{numberOfOutputs:0});const raw=micCtx.createMediaStreamSource(mic),src=micCtx.createGain();src.gain.value=M.id==S.mic&&M.boost||1;raw.connect(src);if(S.guard){const hp=micCtx.createBiquadFilter();hp.type="highpass";hp.frequency.value=100;src.connect(hp);hp.connect(n)}else src.connect(n);n.port.onmessage=e=>{if(onFrame)onFrame(e.data)};if(micCtx.state!="running")await micCtx.resume()}
 function closeMic(){if(mic)mic.getTracks().forEach(t=>t.stop());if(micCtx)micCtx.close().catch(()=>{});mic=micCtx=null}
 // when does someone start and stop speaking (the panel's method)
 const vad={floor:0,peak:0,on:0,off:0,voiced:0,speaking:false};
 function feed(l){const q=[1,.7,.45][S.sens]||1,v=vad;if(v.floor<=0)v.floor=l<.02?l+.0005:.02;v.floor=l<v.floor?v.floor+(l-v.floor)*.25:Math.min(.08,v.floor*1.007);
  if(!v.speaking){v.on=l>Math.max(v.floor*(1.8+1.2*q),.008*q)?v.on+20:0;if(v.on<60)return 0;v.speaking=true;v.peak=l;v.off=0;v.voiced=v.on;v.on=0;return 1}
- v.peak=l>v.peak?l:v.peak*.998;let h=Math.max(v.peak*.14,v.floor*1.6);h=Math.max(Math.min(h,v.peak*.5),.005*q);if(l>h){v.off=0;v.voiced+=20}else v.off+=20;if(v.off<650)return 2;v.speaking=false;v.on=0;return 3}
+ v.peak=l>v.peak?l:v.peak*.998;let h=Math.max(v.peak*.14,v.floor*1.6);h=Math.max(Math.min(h,v.peak*.5),.005*q);if(l>h){v.off=0;v.voiced+=20}else v.off+=20;if(v.off<520)return 2;v.speaking=false;v.on=0;return 3}
 // Speech rises and falls: loud syllables, quiet gaps. A fan, a hum or a music bed stays level. Only used when nobody tapped to talk.
 function modOK(fr){const n=fr.length-32;if(n<25)return true;const e=[];for(let i=0;i<n;i++){let a=0;for(const x of fr[i])a+=x*x;e.push(Math.sqrt(a/320))}
  const s=e.slice().sort((a,b)=>a-b),lo=s[Math.floor(n*.25)]+1e-5,hi=s[Math.floor(n*.9)];return hi/lo>=2.2}
@@ -481,35 +571,94 @@ function wav(fr){const n=fr.length*320,b=new ArrayBuffer(44+n*2),d=new DataView(
 // ---- the conversation -------------------------------------------------------------------
 let run=0,busy=false,stopper={},abort=null,xz=null;
 const ST={idle:"",listening:"Listening",thinking:"Thinking",speaking:"Speaking"};
-function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(S.always?"Say a name to call someone":(S.look=="live"||S.look=="photo"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
+function status(m,t){setMode(m);$("status").textContent=t||ST[m]||(page=="jarvis"?"Press Talk or the Space key to speak":S.always?"Say a name to call someone":(S.look=="live"||S.look=="photo"||S.look=="holo"?"Tap the avatar":S.look=="face"?"Tap the face":"Tap the ring")+" or press Space to talk");$("talk").textContent=m=="idle"?"Talk":"Stop"}
 function show(t,cls){const d=document.createElement("div");d.textContent=t;if(cls)d.className=cls;if(cls!="a2")$("say").replaceChildren();else for(const x of[...$("say").children])if(x.className!="u")x.remove();$("say").append(d)}
 function caption(t,cls){if(S.text||cls=="bad")show(t,cls)}
+// Words appear in step with the voice. They take their place at once, unseen, so nothing jumps; and they never wait long for a voice that does not come.
+var lip=null,askAt=0,textAt=0,askVoice=false;const lipOn=()=>{try{return localStorage.getItem("sync")!="0"}catch(e){return true}};
+function saying(t,said){lipEnd();caption(t,"a2");const d=$("say").querySelector(".a2:last-of-type");if(!d||!S.text||!lipOn())return;let at=said-t.length;const els=[];d.replaceChildren(...t.split(/(?<=\s)/).map(w=>{const s=document.createElement("span");s.textContent=w;s.style.transition="opacity .18s";s.style.opacity=at<0?1:0;els.push([s,at]);at+=w.length;return s}));
+ lip={els,len:said,sound:0,done:false,from:now(),voice:0,n:0};if(mode=="thinking")$("status").textContent="Preparing the voice"}
+function lipEnd(){if(lip)for(const[s]of lip.els)s.style.opacity=1;lip=null}
+function lipTick(){const l=lip;if(!l)return;const wait=now()-l.from;if(!l.sound&&!l.voice)return wait>3500?lipEnd():0;
+ const sec=l.voice?(now()-l.voice)/1000:l.sound-Math.max(0,t0-out.currentTime),rate=l.done&&l.sound?l.len/l.sound:15;l.n=Math.max(l.n,sec>0?sec*rate+4:0);while(l.els.length&&l.els[0][1]<=l.n)l.els.shift()[0].style.opacity=1;if(!l.els.length)lip=null}
 function heard(t){const d=document.createElement("div");d.className="u fix";d.textContent="You: "+t;d.title="Not what you said? Tap to fix it";d.tabIndex=0;
  const fix=()=>{halt();status("idle","Fix the words and press Send");$("type").value=t;$("type").focus();$("type").select()};d.onclick=fix;d.onkeydown=e=>{if(e.key=="Enter")fix()};
  $("say").replaceChildren(d);const h=document.createElement("small");h.className="hint";h.textContent="Wrong? Tap your words to fix them.";$("say").append(h);setTimeout(()=>h.remove(),6000)}
-function trouble(e){if(e.name=="AbortError")return;status("idle");setFeel("worry",3000);show(e.message,"bad")}
-function setAgent(a,save){if(a!="xiaozhi"&&!S.agents.includes(a))a="Altheon";if(a=="xiaozhi"&&!S.xzLinked)a="Altheon";const ch=a!=agent;agent=a;S.agent=a;document.documentElement.style.setProperty("--c",LOOK[a].c);$("who").textContent=a=="xiaozhi"?S.xzName:a;
+function trouble(e){if(e.name=="AbortError")return;if(page=="jarvis"){status("idle");jAdd({who:"bad",text:e.message});return}status("idle");setFeel("worry",3000);show(e.message,"bad")}
+function setAgent(a,save){if(a!="xiaozhi"&&!(a=="Jarvis"&&S.jarvis)&&!S.agents.includes(a))a="Altheon";if(a=="xiaozhi"&&!S.xzLinked)a="Altheon";const ch=a!=agent;agent=a;S.agent=a;document.documentElement.style.setProperty("--c",LOOK[a].c);$("who").textContent=a=="xiaozhi"?S.xzName:a;
  if(ch)setFeel("happy",1600);drawAgents();if(save)call("/api/settings",{agent:a}).catch(trouble)}
 function drawAgents(){$("agents").replaceChildren(...S.agents.concat("xiaozhi").map(a=>{const b=document.createElement("button");b.textContent=a=="xiaozhi"?(S.xzLinked?S.xzName:"+ xiaozhi"):a;if(a==agent){b.className="on";b.setAttribute("aria-pressed","true")}b.onclick=()=>{if(a=="xiaozhi"&&!S.xzLinked)return startLink();halt();setAgent(a,true);status("idle");kick()};return b}))}
-function halt(){run++;if(abort)abort.abort();abort=null;if(stopper.fn)stopper.fn();stopper={};silence();if(xz)xz.close();xz=null;busy=false}
-async function speak(text,who){if(S.brain=="local")return speakLocal(text,who);if(abort)abort.abort();abort=new AbortController();const me=run,r=await fetch("/api/speak",{method:"POST",headers:{"X-Altheon":TOKEN},body:JSON.stringify({text,agent:who}),signal:abort.signal});
- if(!r.ok)throw Error((await r.text()).trim());const rd=r.body.getReader();let odd=null;status("speaking");
+function halt(){run++;if(abort)abort.abort();abort=null;if(stopper.fn)stopper.fn();stopper={};lipEnd();silence();if(xz)xz.close();xz=null;busy=false}
+async function speak(text,who,priv){if((S.brain=="local"||priv)&&!S.jarvis)return speakLocal(text,who);if(abort)abort.abort();abort=new AbortController();const me=run,r=await fetch("/api/speak",{method:"POST",headers:{"X-Altheon":TOKEN},body:JSON.stringify({text,agent:who,lang:langOf(text),private:!!priv}),signal:abort.signal});
+ if(!r.ok&&(S.brain||priv))return speakLocal(text,who);if(!r.ok)throw Error((await r.text()).trim());const rd=r.body.getReader();let odd=null;status("speaking");
  for(;;){const{done,value}=await rd.read();if(done||me!=run)break;let v=value;if(odd!==null){v=new Uint8Array(value.length+1);v[0]=odd;v.set(value,1);odd=null}const n=v.length>>1;if(v.length&1)odd=v[v.length-1];const d=new DataView(v.buffer,v.byteOffset),f=new Float32Array(n);for(let i=0;i<n;i++)f[i]=d.getInt16(i*2,true)/32768;if(n)play(f)}
- while(me==run&&sounding())await new Promise(z=>setTimeout(z,60))}
+ if(me==run&&lip)lip.done=true;while(me==run&&sounding())await new Promise(z=>setTimeout(z,60));if(me==run)lipEnd()}
 async function picture(kind){const s=kind=="look_at_screen"?await navigator.mediaDevices.getDisplayMedia({video:true}):await navigator.mediaDevices.getUserMedia({video:{width:1280}});
  try{const v=document.createElement("video");v.muted=true;v.srcObject=s;await v.play();await new Promise(z=>setTimeout(z,kind=="look_at_screen"?250:900));const k=Math.min(1,1568/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement("canvas");c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.85)}finally{s.getTracks().forEach(t=>t.stop())}}
-async function answer(text){const me=run,who=agent;status("thinking");let r=await call("/api/chat",{text,agent:who});
+let asked=0;
+async function answer(text){const me=run,who=agent,mine=++asked;status("thinking");let r=await call("/api/chat",{text,agent:who});
  for(let i=0;i<3&&r.need&&me==run;i++){let m={agent:who};status("thinking",r.need=="look_at_screen"?"Choose what to show":"Looking");try{m.image=await picture(r.need)}catch(e){m.failed=e.name=="NotAllowedError"?"the user did not allow it":"it is not available"}r=await call("/api/chat",m)}
- if(me!=run||!r.text)return;caption(r.text,"a2");setFeel(r.feeling);await openOut();await speak(r.text,who)}
+ if(me!=run||!r.text)return;textAt=now();saying((r.by?r.by+": ":"")+r.text,r.text.length);if(r.note||r.private){const x=document.createElement("small");x.className="hint";x.textContent=r.private?"Answered privately, on this computer.":r.note+(r.offline?". Answered offline.":". Gemini answered.");$("say").append(x)}setFeel(r.feeling);await openOut();
+ // meanwhile, see whether another agent has something worth adding (offline: only afterwards, one thing at a time)
+ const more=()=>S.join&&!r.private&&!r.by?call("/api/join",{question:text,answer:r.text,agent:who,did:r.did||[]}).catch(()=>null):null,early=S.brain=="local"||r.offline?null:more();
+ await speak(r.text,r.by?jvName():who,r.private);if(me==run)joinIn(early||more(),text,r.text,who,mine)}
+// Runs in the background: the user can go on. It waits for silence, and lets it go when something new was asked.
+async function joinIn(p,q,a,who,mine){const j=await p;if(!j||!j.who)return;const fresh=()=>mine==asked&&page=="altheon",calm=()=>!(busy&&mode!="idle")&&!sounding()&&!noting&&!greeting&&!document.querySelector("dialog[open]");
+ for(let i=0;i<60&&fresh()&&!calm();i++)await new Promise(z=>setTimeout(z,300));if(!fresh()||!calm())return;halt();await go(()=>joinSay(j,q,a,who))}
+async function joinSay(j,q,a,who){const me=run;const back=()=>{if(agent==j.who)setAgent(who,false)};
+ try{setAgent(j.who,false);await new Promise(z=>setTimeout(z,350));if(me!=run)return;if(j.who=="xiaozhi")return await xiaozhi(`The user asked: "${q.slice(0,300)}". ${who} answered: "${a.slice(0,500)}". Add one useful thing that was missing, in one or two short sentences, in the user's language.`);
+  setFeel(j.feeling);saying(j.who+": "+j.say,j.say.length);await speak(j.say,j.who)}finally{back()}}
 async function turn(tapped){const me=run;await openMic();await openOut();if(me!=run)return;if(tapped)chime(),status("listening");
  const st=stopper={},rec=await record(tapped,st);if(me!=run)return;if(!rec){if(tapped)status("idle","I didn't hear anything");return}
- if(tapped)status("thinking");const h=await call("/api/hear",wav(rec),true);if(me!=run)return;if(!h.text){if(tapped)status("idle","I didn't catch that");return}
- if(!tapped&&!h.called)return;
+ if(!tapped)return void waitingFor(rec);
+ status("thinking");askAt=now();textAt=0;askVoice=true;const h=await call("/api/hear",wav(rec),true);if(me!=run)return;if(!h.text){if(tapped)status("idle","I didn't catch that");return}
+ await heardIt(h)}
+// While waiting for a name, the ears stay open: each piece of speech is judged in the background, and the next one is already being recorded.
+// "Altheon" … "what time is it": the name alone may be recognised while the question is already being spoken; claim then keeps the name for it.
+// The Mercuvane page looks at this before it starts heavy work.
+var lastUse=Date.now();setInterval(()=>{if(mode!="idle")lastUse=Date.now()},500);for(const e of["pointerdown","keydown"])addEventListener(e,()=>lastUse=Date.now(),{passive:true,capture:true});
+let judging=0,judged=0,claim=null;async function waitingFor(rec){if(judging>2)return;judging++;const at=now(),nr=++judged;let h;try{h=await call("/api/hear"+(claim&&claim.till>at?"":"?waiting=1"),wav(rec),true)}catch(e){console.log(e);return}finally{judging--}
+ if(!h.called&&h.text&&claim&&claim.till>at){h.called=claim.name;h.only=false}
+ if(h.only&&(vad.speaking||judged>nr)){claim={name:h.called,till:now()+8000};status("listening");return}
+ if(h.called)claim=null;
+ if(!h.called||!S.always||busy&&mode!="idle"||document.querySelector("dialog[open]"))return;halt();
+ if(h.only)return go(async()=>{const a=S.xzLinked&&h.called==S.xzName?"xiaozhi":h.called;if(h.called!="Jarvis"&&a!=agent)setAgent(a,true);hereFor=h.called=="Jarvis"?"Jarvis":"";try{await turn(true)}finally{hereFor=""}});
+ askAt=at;textAt=0;askVoice=true;go(()=>{status("thinking");return heardIt(h)})}
+let hereFor="";async function heardIt(h){const me=run;
+ if(hereFor=="Jarvis"&&!h.called)h.called="Jarvis";
+ if(h.called=="Jarvis"||page=="jarvis"&&!h.called)return jarvisTurn(h.text);
  if(h.called){const a=S.xzLinked&&h.called==S.xzName?"xiaozhi":h.called;if(a!=agent)setAgent(a,true)}
  heard(h.text);if(agent=="xiaozhi")return xiaozhi(h.text);await answer(h.text)}
 async function go(f){if(busy)return;busy=true;const me=++run;try{await f()}catch(e){if(me==run)trouble(e);else if(e.name!="AbortError")console.log(e);if(me==run&&S.always)await new Promise(z=>setTimeout(z,6000))}finally{if(me==run){busy=false;if(!$("status").textContent.startsWith("I didn't"))status("idle");kick()}}}
 function kick(){if(S.always&&S.ready&&!busy&&!document.querySelector("dialog[open]"))setTimeout(()=>{if(S.always&&!busy)go(()=>turn(false))},50)}
-function talk(){if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi")return go(()=>xiaozhi(null));if(!S.ready)return openSettings();go(()=>turn(true))}
+function talk(){if(noting){halt();noting=false;status("idle");kick();return}if(busy&&mode!="idle"){halt();status("idle");kick();return}halt();if(agent=="xiaozhi"&&page!="jarvis")return go(()=>xiaozhi(null));if(!S.ready){if(page=="jarvis")return trouble(Error("To speak, add a Gemini key or the offline model in Settings: they do the listening. Typing to Jarvis works without them."));return openSettings()}go(()=>turn(true))}
+
+// ---- pages: Altheon, Mercuvane, Jarvis ---------------------------------------------------------
+var page="altheon",noting=false,J={state:"off",log:[]};const jvName=()=>S.jarvis?"Jarvis":"Bob"; // without Jarvis's own voices he borrows the butler's
+function mvFrame(){if($("mv"))return;const f=document.createElement("iframe");f.id="mv";f.title="Mercuvane, the practice trading desk";f.hidden=page!="mercuvane";f.src="/mercuvane?t="+TOKEN;$("jv").before(f);try{localStorage.setItem("mvUsed","1")}catch(e){}}
+function setPage(p){page=p;for(const x of["altheon","mercuvane","jarvis"])$("app").classList.toggle("p-"+x,x==p);if(p=="mercuvane")mvFrame();if($("mv"))$("mv").hidden=p!="mercuvane";$("jv").hidden=p!="jarvis";
+ for(const b of $("pages").children)b.setAttribute("aria-pressed",b.dataset.p==p);$("type").placeholder=p=="jarvis"?"Type to Jarvis":"Type a message";if(mode=="idle")status("idle");if(p=="jarvis"){jLoad();$("type").focus()}}
+for(const b of $("pages").children)b.onclick=()=>setPage(b.dataset.p);
+try{if(localStorage.getItem("mvUsed"))setTimeout(mvFrame,20000)}catch(e){} // once used, the desk keeps its hourly meetings while Altheon is open
+const jSay=()=>J.state=="on"?"Ready"+(J.model?" · "+J.model:"")+(J.help?" · listening to help Altheon":""):J.state=="starting"?"Starting. The first time can take a few minutes.":J.why||(J.on?"Not running.":"Switched off.");
+function jDraw(){$("jDot").className=J.state;$("jState").textContent=$("jState2").textContent=jSay();$("jGo").textContent=J.state=="off"?"Start":"Stop";$("jGo").disabled=false;for(const[i,k]of[["jOn","on"],["jHelp","help"],["jFun","fun"],["jGreet","greet"],["jWa","whatsapp"],["jVoice","voice"]])$(i).checked=!!J[k];$("jGL").value=J.greetLang||""}
+function jBox(m){const d=document.createElement("div");d.className=m.who;if(m.re){const h=document.createElement("small");h.textContent="On his own, about: "+m.re;d.append(h)}d.append(m.text);return d}
+function jAdd(m){const n=$("jLog").querySelector(".none");if(n)n.remove();$("jLog").append(jBox(m));$("jLog").scrollTop=1e9}
+async function jSend(b){try{J=await call("/api/jarvispage",b);jDraw()}catch(e){if(page=="jarvis")jAdd({who:"bad",text:e.message});else $("jState2").textContent=e.message}}
+async function jLoad(){await jSend();$("jLog").replaceChildren(...(J.log||[]).map(jBox));if(!(J.log||[]).length)jAdd({who:"none",text:"Talk to Jarvis directly here. He answers by himself, without Altheon's agents. Ordinary questions go to the quick online models; email, messages and calendar stay on this computer. When he adds something to an Altheon conversation, it shows here too."});$("jLog").scrollTop=1e9}
+$("jGo").onclick=()=>{$("jGo").disabled=true;jSend({do:J.state=="off"?"start":"stop"}).then(()=>setTimeout(jSend,1500))};$("jOpen").onclick=()=>jSend({do:"open"});$("jNew").onclick=()=>jSend({do:"new"}).then(jLoad);
+for(const[i,k]of[["jOn","on"],["jHelp","help"],["jFun","fun"],["jGreet","greet"],["jWa","whatsapp"],["jVoice","voice"]])$(i).onchange=e=>jSend({[k]:e.target.checked});
+$("waWin").onclick=()=>call("/api/whatsapp?open=1").catch(e=>$("waMsg").textContent=e.message);
+$("waTry").onclick=async()=>{$("waMsg").textContent="Looking…";try{const w=await call("/api/whatsapp");$("waMsg").textContent=w.state=="ok"?(w.count?"It works. New: "+w.count+", from "+w.from.join(", ")+".":"It works. Nothing new from WhatsApp right now. Ask someone to write to you, then test again."):w.state=="off"?"Switch it on first.":w.why}catch(e){$("waMsg").textContent=e.message}};
+$("jGL").onchange=e=>jSend({greetLang:e.target.value});
+$("jKeyS").onclick=()=>jSend({key:$("jKey").value}).then(()=>$("jKey").value="");
+async function jarvisTurn(t){const me=run;status("thinking","Jarvis is thinking");if(page=="jarvis")jAdd({who:"you",text:t});else caption("You: "+t,"u");
+ const r=await call("/api/jarvispage/chat",{text:t});textAt=now();if(page=="jarvis")jAdd({who:"jarvis",text:r.text});else if(me==run)(J.voice!==false&&S.ready?saying("Jarvis: "+r.text,r.text.length):caption("Jarvis: "+r.text,"a2"));if(me!=run)return;if(J.voice!==false&&S.ready)try{await openOut();await speak(r.text,jvName(),r.private)}catch(e){if(e.name!="AbortError")console.log(e)}}
+// Jarvis speaks on his own: he waits until the others have finished, and lets it go if the talk moved on.
+async function jarvisNote(d){const me=run;if(page=="jarvis")jAdd({who:"note",text:d.text,re:d.about});
+ for(let i=0;i<60&&me==run&&(busy&&mode!="idle"||sounding()||document.querySelector("dialog[open]"));i++)await new Promise(z=>setTimeout(z,500));
+ if(sounding()||busy&&mode!="idle")return;if(page=="altheon")show("Jarvis: "+d.text,"a2");if(!d.voice||!S.ready)return;
+ noting=true;const now2=run;try{await openOut();await speak(d.text,jvName())}catch(e){}finally{if(noting&&now2==run)status("idle");noting=false}}
 
 // ---- xiaozhi: hearing, thinking and voice happen there -------------------------------------
 function xiaozhi(heard){return new Promise(async(done,bad)=>{const me=run;let sid="",lastT=now(),speaking=false,stopping=false,enc,dec,tick;
@@ -537,23 +686,37 @@ function startLink(){halt();$("code").textContent="";$("linktext").textContent="
 $("link").addEventListener("close",()=>{api("/api/xz/link?stop=1",{});status("idle");kick()});
 
 // ---- settings --------------------------------------------------------------------------------
-async function load(p){S=p||await call("/api/settings");$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();loadPhotos();setAgent(S.agent)}
+async function load(p){S=p||await call("/api/settings");if($("mv"))$("mv").contentWindow.postMessage("brains",location.origin);$("mTap").className=S.always?"":"on";$("mAlways").className=S.always?"on":"";if(gain)gain.gain.value=S.volume;if(!S.text)$("say").replaceChildren();loadPhotos();setAgent(S.agent)}
+addEventListener("message",e=>{if(e.origin==location.origin&&e.data==="settings"&&$("mv")&&e.source===$("mv").contentWindow)load().catch(()=>{})});
 const put=p=>call("/api/settings",p).then(load).catch(trouble);
 async function devices(){const l=await navigator.mediaDevices.enumerateDevices();for(const[id,k,v,d]of[["mic","audioinput",S.mic,"Windows' own choice"],["spk","audiooutput",S.speaker,"Windows' own choice"]]){const s=$(id);s.replaceChildren(new Option(d,""),...l.filter(x=>x.kind==k&&x.deviceId&&x.deviceId!="default"&&x.deviceId!="communications").map((x,i)=>new Option(x.label||(k=="audioinput"?"Microphone ":"Speaker ")+(i+1),x.deviceId)));if(v&&![...s.options].some(o=>o.value==v))s.add(new Option("(not connected now)",v));s.value=v||""}}
-function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart","pcDrive"])$(k).checked=S[k];$("pcdMsg").textContent=S.pcDriveReady?"Python found.":"Python not found yet.";drawPCDriveMode();$("guard").checked=S.guard;$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
-const drawLook=()=>{drawPhoto();[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"||S.look=="photo"?S.look:"ring")?"on":"")};[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
+function openSettings(){halt();drawLook();status("idle");$("haskey").textContent=S.hasKey?"(saved)":"(missing)";for(const k of["control","popups","text","flirt","autostart","pcDrive"])$(k).checked=S[k];$("pcdMsg").textContent=S.pcDriveReady?"Python found.":"Python not found yet.";drawPCDriveMode();$("guard").checked=S.guard;$("vol").value=S.volume;$("name").value=S.name;$("city").value=S.city;$("xzName").value=S.xzName;$("xzBtn").textContent=S.xzLinked?"Remove":"Link";[...$("sens").children].forEach((b,i)=>b.className=i==S.sens?"on":"");addons().catch(()=>{});drawWx();drawSpot();drawTV();offline().catch(()=>{});jarvisBox().catch(()=>{});eyCams().catch(()=>{});$("loc").value=S.loc||"";cals().catch(()=>{});$("calMsg").textContent="";$("spMsg").textContent="";$("country").value=S.country||"";if(!$("set").open)$("set").showModal();if(!S.hasKey)$("key").focus();devices().catch(()=>{})}
+const drawLook=()=>{drawPhoto();[...$("look").children].forEach(b=>b.className=b.dataset.l==(S.look=="face"||S.look=="live"||S.look=="photo"||S.look=="holo"?S.look:"ring")?"on":"")};[...$("look").children].forEach(b=>b.onclick=async()=>{await put({look:b.dataset.l});drawLook()});
 const drawPCDriveMode=()=>{[...$("pcDriveMode").children].forEach(b=>b.className=b.dataset.m==(S.pcDriveMode||"")?"on":"")};[...$("pcDriveMode").children].forEach(b=>b.onclick=async()=>{S.pcDriveMode=b.dataset.m;await put({pcDriveMode:b.dataset.m});drawPCDriveMode()});
 $("set").addEventListener("close",()=>{status("idle");kick();drawHomeDevices()});
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("gear").onclick=openSettings;$("savekey").onclick=async()=>{const k=$("key").value;if(!k.trim())return;await put({key:k});$("key").value="";$("haskey").textContent="(saved)"};$("key").onkeydown=e=>{if(e.key=="Enter")$("savekey").click()};
 for(const k of["control","popups","text","flirt","autostart","pcDrive"])$(k).onchange=e=>put({[k]:e.target.checked});$("pcDrive").addEventListener("change",e=>{if(!e.target.checked){S.pcDriveMode="";put({pcDriveMode:""});drawPCDriveMode()}});$("guard").onchange=e=>put({noGuard:!e.target.checked}).then(()=>closeMic());
 $("name").onchange=e=>put({name:e.target.value});$("city").onchange=e=>put({city:e.target.value});$("xzName").onchange=e=>put({xzName:e.target.value});
-$("mic").onchange=async e=>{await put({mic:e.target.value});closeMic();vad.floor=0};$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
+$("mic").onchange=async e=>{const o=e.target.selectedOptions[0];await put({mic:e.target.value});micMem.set({id:e.target.value,label:e.target.value&&o?o.textContent:"",boost:1,raw:false});closeMic();vad.floor=0;micTest()};
+// Listens for a few seconds, shows the level, and says in plain words what is wrong. It also makes a quiet microphone louder.
+let micTesting=false;async function micHear(sec,say){let top=0,any=0;const l=[];onFrame=f=>{let a=0;for(const x of f){a+=x*x;if(x)any++}const v=Math.sqrt(a/320);l.push(v);top=Math.max(top*.9,v);$("micBar").value=Math.min(1,Math.sqrt(top)*2)};
+ for(let i=sec;i>0;i--){$("micMsg").textContent=say+" "+i;await new Promise(z=>setTimeout(z,1000))}onFrame=null;const s=l.sort((a,b)=>a-b);return{any,frames:l.length,quiet:s[Math.floor(l.length*.2)]||0,loud:s[Math.floor(l.length*.93)]||0}}
+async function micTest(){if(micTesting)return;micTesting=true;halt();const out=t=>$("micMsg").textContent=t,ask="Speak now, as you normally do…";$("micBar").hidden=false;$("micBar").value=0;
+ try{out("Opening the microphone…");micMem.set({id:S.mic,boost:1,raw:false});closeMic();await openMic();let r=await micHear(5,ask);
+  if(!r.any||r.loud<.0004){micMem.set({raw:true});closeMic();await openMic();r=await micHear(5,"Nothing yet. "+ask);if(!r.any||r.loud<.0004)micMem.set({raw:false})}
+  const t=mic&&mic.getAudioTracks()[0],name=t?t.label:"the microphone",pre=micNote?micNote+". ":"Microphone: "+name+". ";
+  if(!r.frames||!r.any)out(pre+"It sends complete silence. Check its mute button, plug it into another USB socket, and in the Windows setting allow the microphone for desktop apps.");
+  else if(r.loud<.0004)out(pre+"I hear almost nothing. Check its mute button and turn its volume up in the Windows sound settings.");
+  else if(r.loud<r.quiet*1.8)out(pre+"I hear noise, but no voice stands out. Come closer and test again.");
+  else{const b=r.loud<.05?Math.min(12,.06/r.loud):1;micMem.set({boost:b});out(pre+(b>4?"It works, but it is very quiet. I made it "+Math.round(b)+" times louder; speak close to it.":b>1.3?"It works. It was a little quiet, so I made it louder.":"It works well."))}
+ }catch(e){out(e.message)}finally{onFrame=null;closeMic();vad.floor=0;micTesting=false;$("micBar").hidden=true}}
+$("micTry").onclick=micTest;$("sync").checked=lipOn();$("sync").onchange=e=>{try{localStorage.setItem("sync",e.target.checked?"1":"0")}catch(x){}};$("micWin").onclick=()=>call("/api/winsetting?what=microphone").catch(()=>{});$("micSnd").onclick=()=>call("/api/winsetting?what=sound").catch(()=>{});$("spk").onchange=async e=>{await put({speaker:e.target.value});await openOut();chime()};
 $("vol").onchange=async e=>{await put({volume:+e.target.value});await openOut();chime()};[...$("sens").children].forEach((b,i)=>b.onclick=async()=>{await put({sens:i});vad.floor=0;[...$("sens").children].forEach((c,j)=>c.className=j==i?"on":"")});
 $("xzBtn").onclick=async()=>{if(S.xzLinked){await put({xzUnlink:true});$("xzBtn").textContent="Link"}else startLink()};$("fresh").onclick=()=>{call("/api/new",{});$("say").replaceChildren();$("set").close()};
 $("mTap").onclick=async()=>{halt();await put({always:false});closeMic();status("idle")};$("mAlways").onclick=async()=>{halt();if(!S.ready)return openSettings();try{await openMic();await openOut()}catch(e){return trouble(e)}await put({always:true});status("idle");kick()};
 $("face").onclick=$("talk").onclick=talk;$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
-$("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;if(!S.ready&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
+$("bar").onsubmit=e=>{e.preventDefault();const t=$("type").value.trim();if(!t)return;askAt=now();textAt=0;askVoice=false;if(page=="jarvis"){$("type").value="";halt();return go(()=>jarvisTurn(t))}if(!S.ready&&agent!="xiaozhi")return openSettings();$("type").value="";halt();caption("You: "+t,"u");go(()=>agent=="xiaozhi"?xiaozhi(t):answer(t))};
 addEventListener("keydown",e=>{if(document.querySelector("dialog[open]")||/INPUT|SELECT/.test(e.target.tagName))return;if(e.code=="Space"){e.preventDefault();if(!e.repeat)talk()}else if(e.key=="Escape"&&busy){halt();status("idle");kick()}});
 
 // ---- devices and cameras ---------------------------------------------------------------------
@@ -651,9 +814,16 @@ $("spBtn").onclick=async()=>{try{if(S.spotifyOn){await call("/api/spotify",{off:
  await call("/api/spotify",{clientId:$("spId").value});$("spMsg").textContent="Spotify's page is open in your browser. Sign in and press Agree, then come back here."}catch(e){$("spMsg").textContent=e.message}};
 
 // ---- offline brain -------------------------------------------------------------------------------
-async function offline(){$("offBox").hidden=S.brain!="local";$("brain").value=S.brain||"";if(S.brain!="local")return;$("offModel").value=S.localModel||"";
- try{const o=await call("/api/local/status");$("offMsg").textContent=(o.ollama?"Ollama is running. ":"Ollama is not running: install it from ollama.com and open it. ")+(o.ollama?(o.modelReady?"The model is ready. ":"The model is not downloaded yet. "):"")+(o.whisper?"Offline hearing is ready.":"Offline hearing: not set up, so type to Altheon.")}catch(e){$("offMsg").textContent=e.message}}
+let gkSaid="";function drawGrok(msg=gkSaid){gkSaid=msg;$("hasgrok").textContent=S.hasGrok?"(saved)":"(missing)";if(document.activeElement!=$("gkCap"))$("gkCap").value=S.grokCap;$("gkTest").disabled=!S.hasGrok;
+ $("gkMsg").textContent=(msg?msg+" ":"")+(S.hasGrok?"Used today: "+S.grokUsed+" of "+S.grokCap+"."+(S.brain!="grok"?" Grok is not chosen under Who thinks.":""):"")}
+async function saveGrok(){const k=$("gkKey").value;if(!k.trim())return S.hasGrok;await put({grokKey:k});$("gkKey").value="";offline().catch(()=>{});drawGrok(S.hasGrok?"Saved. Press Test.":"");return S.hasGrok}
+$("gkSave").onclick=saveGrok;$("gkKey").onkeydown=e=>{if(e.key=="Enter")saveGrok()};$("gkKey").oninput=()=>{$("gkTest").disabled=!S.hasGrok&&!$("gkKey").value.trim()};
+$("gkCap").onchange=async e=>{const n=Math.min(5000,Math.max(1,Math.floor(+e.target.value)||S.grokCap));await put({grokCap:n});e.target.value=S.grokCap;drawGrok("")};
+$("gkTest").onclick=async()=>{$("gkTest").disabled=true;try{if(!await saveGrok())return;drawGrok("Asking Grok…");$("gkTest").disabled=true;const r=await call("/api/grok/test",{});S.grokUsed=r.used;drawGrok(r.ok?"Grok works. It answered in "+(r.ms/1000).toFixed(1)+" seconds.":"Problem: "+r.why+".")}catch(e){drawGrok("Problem: "+e.message)}finally{$("gkTest").disabled=!S.hasGrok}};
+async function offline(){drawGrok();$("clBox").hidden=S.brain!="claude";$("hasclaude").textContent=S.hasClaude?"(saved)":"(missing)";$("clModel").value=S.claudeModel;$("offBox").hidden=!S.brain;$("brain").value=S.brain||"";if(!S.brain)return;$("offModel").value=S.localModel||"";
+ try{const o=await call("/api/local/status");$("offList").replaceChildren(...(o.models||[]).map(m=>new Option(m,m)));$("offMsg").textContent=(o.ollama?"Ollama is running. Models here: "+((o.models||[]).join(", ")||"none")+". ":"Starting Ollama in Ubuntu… If this stays, open Ubuntu once, or install Ollama from ollama.com. ")+(o.ollama?(o.modelReady?"The model is ready. ":"The model is not downloaded yet. "):"")+(o.jarvis?"Jarvis does the listening."  :o.whisper?"Offline hearing is ready.":"Offline hearing: switch on Jarvis below, or type to Altheon.")+(o.lastWho?" The last answer came from "+o.lastWho+" in "+(o.lastMs/1000).toFixed(1)+" seconds.":"");if(!o.ollama&&$("set").open)setTimeout(()=>offline().catch(()=>{}),4000)}catch(e){$("offMsg").textContent=e.message}}
 $("brain").onchange=async e=>{await put({brain:e.target.value});offline();if(S.ready&&!$("set").open)kick()};
+$("saveclaude").onclick=async()=>{const k=$("clKey").value;if(!k.trim())return;await put({claudeKey:k});$("clKey").value="";offline()};$("clKey").onkeydown=e=>{if(e.key=="Enter")$("saveclaude").click()};$("clModel").onchange=async e=>{await put({claudeModel:e.target.value})};
 $("offModel").onchange=async e=>{await put({localModel:e.target.value.trim()});offline()};
 $("offDl").onclick=async()=>{$("offPct").textContent="Starting…";try{await call("/api/local/pull",{model:$("offModel").value.trim()||"qwen3.5:2b"})}catch(e){$("offPct").textContent=e.message}};
 // speaking with the Windows voices, no cloud
@@ -663,7 +833,7 @@ const FEM=/elsa|zira|hedda|helena|hortense|sabina|paola|maria|susan|hazel|katja|
 async function voices(){let v=speechSynthesis.getVoices();if(!v.length)await new Promise(z=>{speechSynthesis.onvoiceschanged=z;setTimeout(z,600)});return speechSynthesis.getVoices()}
 async function speakLocal(text,who){const me=run,code=langOf(text),she=!!(LOOK[who]&&LOOK[who].she),all=(await voices()).filter(v=>v.localService!==false),
  ofl=all.filter(v=>v.lang.toLowerCase().startsWith(code)),pool=ofl.length?ofl:all,v=pool.find(x=>(she?FEM:MAL).test(x.name))||pool[0];
- const parts=text.match(/[^.!?…]+[.!?…]*/g)||[text];status("speaking");ttsOn=true;
+ const parts=text.match(/[^.!?…]+[.!?…]*/g)||[text];status("speaking");ttsOn=true;if(lip)lip.voice=now()+250;
  try{for(const part of parts){if(me!=run)break;const t=part.trim();if(!t)continue;await new Promise(done=>{const u=new SpeechSynthesisUtterance(t);if(v){u.voice=v;u.lang=v.lang}else u.lang=code;u.pitch=she?1.1:.95;u.volume=S.volume;u.onend=u.onerror=done;speechSynthesis.speak(u)})}}
  finally{ttsOn=false;speakUntil=now()+400}}
 
@@ -672,6 +842,49 @@ function tick(){const d=new Date();$("clkT").textContent=d.toLocaleTimeString([]
 tick();setInterval(tick,10000);
 const gps=()=>new Promise(r=>{if(!navigator.geolocation)return r(null);navigator.geolocation.getCurrentPosition(p=>r(p.coords),()=>r(null),{timeout:8000,maximumAge:600000})});
 function dayName(ms){const d=new Date(ms),t=new Date(),n=(a,b)=>a.toDateString()==b.toDateString();if(n(d,t))return"Today";const m=new Date(t);m.setDate(t.getDate()+1);return n(d,m)?"Tomorrow":d.toLocaleDateString([],{weekday:"short",day:"numeric"})}
+// He speaks first: when Altheon opens, at the first touch in the morning, or when the camera sees someone arrive. Never while someone is talking.
+let greeting=false,mornAt=0;
+async function greet(why){if(greeting)return;greeting=true;const end=now()+(why=="open"?180000:15000);try{for(;;){const g=await call("/api/greet?why="+why+"&lang="+encodeURIComponent(navigator.language||""));
+  if(g.state=="off")return;if(g.state=="ok"){const calm=()=>!(busy&&mode!="idle")&&!sounding()&&!noting&&!document.querySelector("dialog[open]");for(let i=0;i<120&&!calm();i++)await new Promise(z=>setTimeout(z,500));if(!calm())return;halt();return await go(()=>greetSay(g.text))}
+  if(now()>end)return;await new Promise(z=>setTimeout(z,2000))}}catch(e){}finally{greeting=false}}
+for(const k of["pointerdown","keydown"])addEventListener(k,()=>{const h=new Date().getHours();if(h<4||h>12||now()-mornAt<60000)return;mornAt=now();setTimeout(()=>greet("morning"),1500)});
+async function greetSay(t){const me=run,was=agent;if(page=="jarvis")jAdd({who:"jarvis",text:t});else setAgent("Jarvis",false);
+ try{setFeel("happy");if(page!="jarvis")J.voice===false?show("Jarvis: "+t,"a2"):saying("Jarvis: "+t,t.length);if(J.voice===false)return await new Promise(z=>setTimeout(z,6000));
+  openOut().catch(()=>{});await new Promise(z=>setTimeout(z,700));
+  if(!out||out.state!="running"){lipEnd();status("idle","Click anywhere to hear Jarvis");await new Promise(z=>{const f=()=>{removeEventListener("pointerdown",f,true);removeEventListener("keydown",f,true);z()};addEventListener("pointerdown",f,true);addEventListener("keydown",f,true);setTimeout(f,60000)});if(me!=run)return;await openOut()}
+  if(me==run)await speak(t,"Jarvis",true)}finally{if(agent=="Jarvis"&&was!="Jarvis")setAgent(was,false)}}
+// ---- eyes: who is in front of the computer. The picture goes to a sealed frame on this computer and is thrown away; only names come back.
+let E={on:false,people:[]},eyF=null,eyR=null,eyId=0,eyV=null,eyS=null,eyT=0,eyLearn=false,eyBad="",eyAt=0;const eyW={};
+function eyLoad(){return eyR||(eyR=new Promise((ok,bad)=>{const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.style.cssText="position:fixed;left:-9px;top:-9px;width:1px;height:1px;border:0;opacity:0;pointer-events:none";f.setAttribute("aria-hidden","true");f.tabIndex=-1;
+ const no=m=>{eyR=null;f.remove();bad(Error(m))};addEventListener("message",e=>{if(e.source!==f.contentWindow)return;const d=e.data||{};if(d.ready===true){eyF=f;ok(f)}else if(d.ready===false)no("The eyes could not start: "+(d.err||""));else if(eyW[d.id]){const w=eyW[d.id];delete eyW[d.id];d.err?w.bad(Error(d.err)):w.ok(d.faces)}});
+ f.src="/mp/eyes.html";document.body.append(f);setTimeout(()=>{if(!eyF)no("The eyes did not start")},60000)}))}
+async function eyOpen(){if(eyS&&eyS.getVideoTracks()[0].readyState=="live")return;const v={width:{ideal:640},height:{ideal:480},frameRate:{ideal:10}};if(E.cam)v.deviceId={exact:E.cam};
+ try{eyS=await navigator.mediaDevices.getUserMedia({video:v})}catch(e){if(E.cam&&e.name!="NotAllowedError"){delete v.deviceId;eyS=await navigator.mediaDevices.getUserMedia({video:v})}else throw Error(e.name=="NotAllowedError"?"The camera is not allowed. Allow it for Altheon in the browser and in Windows.":"No camera found, or another program is using it.")}
+ eyV=$("eyV");eyV.srcObject=eyS;await eyV.play()}
+function eyClose(){clearTimeout(eyT);if(eyS)eyS.getTracks().forEach(t=>t.stop());eyS=null;if(eyV)eyV.srcObject=null}
+async function eyLook(){const f=await eyLoad();if(!eyV||!eyV.videoWidth)return[];const k=Math.min(1,640/eyV.videoWidth),bm=await createImageBitmap(eyV,{resizeWidth:Math.round(eyV.videoWidth*k),resizeHeight:Math.round(eyV.videoHeight*k)}),id=++eyId;
+ return new Promise((ok,bad)=>{eyW[id]={ok,bad};setTimeout(()=>{if(eyW[id]){delete eyW[id];bad(Error("The eyes took too long"))}},40000);f.contentWindow.postMessage({id,bitmap:bm},"*",[bm])})}
+async function eyLoop(){clearTimeout(eyT);if(!E.on||!E.people.length)return eyDraw({});let wait=3000;if(!eyLearn&&busy&&(mode=="thinking"||mode=="speaking")&&now()-eyAt<12000)wait=1000;else if(!eyLearn)try{eyAt=now();await eyOpen();const l=(await eyLook()).filter(f=>f.w>.07).map(f=>f.d.map(x=>+x.toFixed(4))),r=await call("/api/eyes",{do:"see",faces:l});eyBad="";eyDraw(r);if(r.arrived&&r.arrived.some(n=>n)||r.names&&!r.names.length)wait=1500;if(r.arrived&&r.arrived.some(n=>n)&&!greeting)greet("seen")}catch(e){eyBad=e.message;eyDraw({});wait=15000}
+ clearTimeout(eyT);eyT=setTimeout(eyLoop,wait)}
+function eyDraw(r){$("eyC").hidden=!E.on||!E.people.length;$("eyN").textContent=eyBad||(r.names&&r.names.length?"I see "+r.names.join(", ")+(r.stranger?" and someone new":""):r.stranger?"Someone I don't know":"Nobody in view");if(eyBad)$("eyMsg").textContent=eyBad}
+async function eyesStart(e){E=e||await call("/api/eyes");$("eyOn").checked=E.on;$("eyP").replaceChildren(...E.people.map(p=>{const d=el("div","row");d.append(el("span",0,p.name+(p.me?" (you)":"")),btn("Forget",async()=>eyesStart(await call("/api/eyes",{do:"forget",name:p.name}))));return d}));if(E.on&&E.people.length)eyLoop();else{eyClose();eyDraw({})}}
+async function eyCams(){const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind=="videoinput"&&d.deviceId);$("eyCam").replaceChildren(new Option("Windows' own choice",""),...l.map((d,i)=>new Option(d.label||"Camera "+(i+1),d.deviceId)));$("eyCam").value=E.cam||""}
+$("eyOn").onchange=async e=>{await eyesStart(await call("/api/eyes",{do:"on",on:e.target.checked}));if(e.target.checked&&!E.people.length)$("eyMsg").textContent="Now add yourself below."};
+$("eyCam").onchange=async e=>{eyClose();await eyesStart(await call("/api/eyes",{do:"cam",cam:e.target.value}))};$("eyC").onclick=()=>{openSettings();$("eyH").scrollIntoView()};
+$("eyAdd").onclick=async()=>{const name=$("eyName").value.trim(),say=t=>$("eyMsg").textContent=t;if(!name)return say("Type the name first.");if(eyLearn)return;eyLearn=true;$("eyAdd").disabled=true;const got=[];
+ try{say("Opening the camera…");await eyOpen();eyCams().catch(()=>{});$("eyV").hidden=false;say("Loading. The first time takes a moment…");await eyLoad();for(let i=$("eyWho").value=="me"?3:8;i>0;i--){say(`Only ${name} in front of the camera, please. Starting in ${i}…`);await new Promise(z=>setTimeout(z,1000))}const end=now()+60000;
+  while(got.length<10&&now()<end){const a=(await eyLook()).filter(f=>f.w>.1).sort((x,y)=>y.w-x.w),l=a.filter(f=>f.w>a[0].w*.5);if(l.length==1&&l[0].s<.6)say("Not clear enough. More light, and look at the camera.");else if(l.length==1){got.push(l[0].d);say(`${got.length} of 10. Keep looking at the camera, and move your head only a little.`)}else say(l.length?"Only one person, please.":"I can't see a face. Come closer, with light on your face.");await new Promise(z=>setTimeout(z,450))}
+  const r=await call("/api/eyes",{do:"learn",name,me:$("eyWho").value=="me",faces:got});$("eyName").value="";$("eyV").hidden=true;eyLearn=false;await eyesStart(r);say("Done. I will recognise "+name+".")}
+ catch(e){say(e.message)}finally{eyLearn=false;$("eyV").hidden=true;$("eyAdd").disabled=false;if(!E.on||!E.people.length)eyClose()}};
+// ---- music and films: open a service, and the buttons for whatever plays
+const strDo=b=>call("/api/stream",b).then(r=>$("strT").textContent=$("strT").title=r.text).catch(e=>$("strT").textContent=e.message),strBtn=(t,l,b)=>{const x=btn(t,()=>strDo(b));x.style.cssText="padding:3px 7px;min-height:0;font-size:12px;flex:none;white-space:nowrap;border-radius:8px";x.title=l;x.setAttribute("aria-label",l);return x};
+$("strB").append(...[["Spotify","spotify"],["Netflix","netflix"],["Disney+","disney"],["Prime","prime"],["YouTube","youtube"]].map(([t,s])=>strBtn(t,"Open "+t,{do:"open",service:s})));
+$("strK").append(strBtn("⏮","Previous",{do:"previous"}),strBtn("⏯","Play or pause",{do:"play_pause"}),strBtn("⏭","Next",{do:"next"}),strBtn("⛶","Full screen",{do:"fullscreen"}),strBtn("?","What is playing",{do:"now"}));
+// Jarvis reads email and calendar on this computer; the card only shows how many and what is next.
+async function day(){try{const d=await call("/api/jarvisday"),L=$("dayL"),row=(t,c)=>L.append(el("div",c||0,t));$("dayC").hidden=d.state=="off";L.replaceChildren();
+ if(d.state=="ok"){row(d.mail?d.mail+(d.more?"+":"")+(d.mail==1?" new email":" new emails")+(d.ads?", "+d.ads+" adverts":""):"No new personal email");for(const e of d.next)row(e.when+"  "+e.what);if(!d.next.length)row("Nothing today or tomorrow","d");if(d.wa)row("WhatsApp: "+d.wa+", "+d.waFrom.join(", "))}
+ else row(d.state=="reconnect"?"Google must be connected again.":d.state=="failed"?"Can't be read right now.":"Jarvis is starting…","d");setTimeout(day,d.state=="ok"?300000:30000)}catch(e){setTimeout(day,60000)}}
+$("dayC").onclick=()=>{if(busy&&mode!="idle")return;halt();setPage("altheon");const t=/^it/i.test(navigator.language)?"Leggimi la posta, i messaggi WhatsApp e gli appuntamenti di oggi":"Read me my email, my WhatsApp messages and my appointments for today";caption("You: "+t,"u");go(()=>answer(t))};
 async function home(){let q="";try{if(S.loc=="gps"){const c=await gps();if(c)q="?lat="+c.latitude.toFixed(4)+"&lon="+c.longitude.toFixed(4)}
  const h=await call("/api/home"+q);
  if(h.wx){$("wxT").textContent=Math.round(h.wx.Temp)+"°C";$("wxS").textContent=h.wx.Sky+" · "+Math.round(h.wx.Lo)+"° / "+Math.round(h.wx.Hi)+"°";$("wxP").textContent=h.wx.Place+(h.src=="gps"?" (GPS)":h.src=="gps-denied"?" (GPS was refused, using internet location)":h.src=="ip"?" (internet location)":"")}
@@ -714,6 +927,15 @@ $("oGet").onclick=async()=>{$("oGet").disabled=true;$("oMsg").textContent="Askin
  $("cKind").value=k;$("cUrl").value=u;if(!$("cName").value)$("cName").value=(r.name||"Camera").trim();$("oMsg").textContent=(r.name?r.name+": ":"")+how+" Check the name below and press Save camera."}catch(e){$("oMsg").textContent=e.message}$("oGet").disabled=false};
 
 // ---- add-ons ---------------------------------------------------------------------------------
+// ---- Jarvis: offline voices and hearing on this computer
+let jvT=0;async function jarvisBox(){clearTimeout(jvT);$("jarvis").checked=!!S.jarvis;$("join").checked=!!S.join;const j=await call("/api/jarvis");$("jvMsg").textContent=j.up?"Jarvis is running."+(j.models&&j.models.length?" Offline models: "+j.models.join(", ")+".":" Ollama is not answering.")+(j.fastVoice?" The voice uses the graphics card.":" The voice uses the processor (slow).")+(j.fastEars?" So does the listening.":"")+(j.wait?" The last voice started after "+(j.wait/1000).toFixed(1)+" seconds.":""):S.jarvis?"Jarvis is not running yet. Starting takes up to a minute.":"Jarvis is off.";$("jvStart").hidden=j.up;
+ if(j.up&&!$("jvVoices").contains(document.activeElement))$("jvVoices").replaceChildren(...Object.keys(j.chosen).map(a=>{const d=el("div","dv");d.append(el("b",0,a));const r=el("div","row");["it","en"].forEach((l,i)=>{const s=document.createElement("select");s.setAttribute("aria-label",a+(i?" English voice":" Italian voice"));s.append(...j.voices.filter(v=>v.lang==l).map(v=>new Option(v.id+" "+v.label+(v.she?" (female)":" (male)"),v.id)));s.value=j.chosen[a][i];s.onchange=async()=>{try{await put({jarvisVoice:{agent:a,voice:s.value}});await jvTry(a,l)}catch(e){$("jvMsg").textContent=e.message}};r.append(s,btn("Hear",()=>jvTry(a,l)))});d.append(r);return d}));
+ if($("set").open)jvT=setTimeout(()=>jarvisBox().catch(()=>{}),j.up?20000:3000)}
+async function jvTry(a,l){if(!S.jarvis){$("jvMsg").textContent="Switch on Use Jarvis first.";return}halt();try{await openOut();await speak(l=="it"?`Ciao, sono ${a}. Questa è la mia voce, come ti sembra?`:`Hello, I am ${a}. This is my voice, how is it for you?`,a)}catch(e){$("jvMsg").textContent=e.message}status("idle")}
+$("join").onchange=e=>put({noJoin:!e.target.checked});
+$("jarvis").onchange=async e=>{try{await put({jarvis:e.target.checked});if(e.target.checked)await call("/api/jarvis",{do:"start"})}catch(x){$("jvMsg").textContent=x.message;return}jarvisBox().catch(()=>{})};
+for(const[b,d]of[["jvStart","start"],["jvOpen","open"]])$(b).onclick=async()=>{$("jvMsg").textContent="Starting Jarvis…";try{await call("/api/jarvis",{do:d})}catch(e){$("jvMsg").textContent=e.message}};
+$("mercBtn").onclick=()=>{$("set").close();setPage("mercuvane")};
 async function addons(){const l=await call("/api/addons");$("addons").replaceChildren(...(l.length?l:[{none:1}]).map(a=>{if(a.none)return el("small",0,"No add-ons yet.");const d=el("div","dv");d.append(el("b",0,a.name),el("small",0,a.desc));const r=el("div","row");r.append(btn("Open",()=>call("/api/addons?open="+a.id,{})),btn("Remove",async()=>{await call("/api/addons?del="+a.id,{});addons()}));d.append(r);return d}))}
 function askAddon(d){halt();status("idle");if($("set").open)$("set").close();if($("dev").open)$("dev").close();$("askT").textContent=d.update?"Change to add-on: "+d.name:"New add-on: "+d.name;$("askD").textContent=d.desc||"";$("askC").textContent=d.html;$("ask").returnValue="";if(!$("ask").open)$("ask").showModal();$("askNo").focus()}
 $("askYes").onclick=async()=>{$("ask").close();try{await call("/api/addon/decide",{yes:true});show("Done. It opens in a small window.")}catch(e){trouble(e)}};
@@ -726,9 +948,12 @@ let due=[];async function remind(){if(!due.length||busy&&mode!="idle")return;con
 setInterval(remind,1000);
 ev.onmessage=m=>{const{kind,data}=JSON.parse(m.data);if(kind=="reminder")due.push(data);
  else if(kind=="addon")askAddon(data);
+ else if(kind=="jarvis"){J={...J,...data};jDraw()}
+ else if(kind=="jarvisnote")jarvisNote(data);
+ else if(kind=="page")setPage(data);
  else if(kind=="pull"){if(data.error)$("offPct").textContent=data.error;else if(data.done){$("offPct").textContent="Downloaded: "+data.model;load().then(offline)}else $("offPct").textContent=(data.status||"")+(data.pct>=0?" "+data.pct+"%":"")}
  else if(kind=="spotify"){load().then(()=>{drawSpot();$("spMsg").textContent="Spotify is connected."})}
  else if(kind=="xzlink"){$("code").textContent=data.code;$("linktext").textContent=data.text||"1. Open xiaozhi.me in your browser and sign in.\n2. Open the console and choose your agent.\n3. Add a device and type this code.";$("linktext").style.whiteSpace="pre-line";if(data.done)load().then(()=>{setAgent("xiaozhi",true);setTimeout(()=>$("link").close(),1500)})}
  else if(kind=="xzgone"){load().then(()=>show("This computer is no longer in your xiaozhi account. Add it again.","bad"))}};
-load().then(()=>{status("idle");home();drawHomeDevices();if(!S.ready)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);
+load().then(()=>{status("idle");home();drawHomeDevices();if(!S.ready)openSettings();else kick()}).catch(trouble);requestAnimationFrame(frame);jSend().then(()=>eyesStart().catch(()=>{})).then(()=>greet("open"));day();
 </script></body></html>

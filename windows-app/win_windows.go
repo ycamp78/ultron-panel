@@ -77,7 +77,7 @@ func openApp2(url string, w, h int) {
 		for _, d := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {
 			p := filepath.Join(os.Getenv(d), x)
 			if _, err := os.Stat(p); os.Getenv(d) != "" && err == nil {
-				if exec.Command(p, "--app="+url, fmt.Sprintf("--window-size=%d,%d", w, h)).Start() == nil {
+				if exec.Command(p, "--autoplay-policy=no-user-gesture-required", "--app="+url, fmt.Sprintf("--window-size=%d,%d", w, h)).Start() == nil {
 					return
 				}
 			}
@@ -118,3 +118,15 @@ func setAutostart(on bool) {
 	v, _ := syscall.UTF16FromString(`"` + e + `"`)
 	advapi.NewProc("RegSetValueExW").Call(uintptr(h), wide("Altheon"), 0, 1, uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2))
 }
+
+// ES_CONTINUOUS, and ES_SYSTEM_REQUIRED while it is on. The screen is not asked for, so it may switch off.
+func stayAwake(on bool) bool {
+	f := uintptr(0x80000000)
+	if on {
+		f |= 1
+	}
+	r, _, _ := kernelAwake.Call(f)
+	return r != 0
+}
+
+var kernelAwake = syscall.NewLazyDLL("kernel32.dll").NewProc("SetThreadExecutionState")

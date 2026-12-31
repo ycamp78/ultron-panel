@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>eyes</title><script src="face-api.js"></script><script>
+// Runs in a sealed frame. It receives one small camera picture and answers with numbers that describe each face; the picture is thrown away.
+"use strict";
+async function boot(){const n=faceapi.nets;await faceapi.tf.setBackend("webgl").catch(()=>faceapi.tf.setBackend("cpu"));await faceapi.tf.ready();
+ for(const m of[n.tinyFaceDetector,n.faceLandmark68Net,n.faceRecognitionNet])await m.loadFromUri("/mp")}
+const ready=boot();let c=null;
+addEventListener("message",async e=>{const d=e.data;if(!d||typeof d.id!="number"||!(d.bitmap instanceof ImageBitmap))return;
+ try{await ready;c=c||document.createElement("canvas");c.width=d.bitmap.width;c.height=d.bitmap.height;c.getContext("2d").drawImage(d.bitmap,0,0);d.bitmap.close();
+  let r=[];for(const[s,q]of[[416,.5],[224,.5]]){ // the first is good at a normal distance, the second for a face close by or in the dark
+   r=await faceapi.detectAllFaces(c,new faceapi.TinyFaceDetectorOptions({inputSize:s,scoreThreshold:q})).withFaceLandmarks().withFaceDescriptors();if(r.length)break}
+  c.getContext("2d").clearRect(0,0,c.width,c.height);
+  parent.postMessage({id:d.id,faces:r.map(f=>({w:f.detection.box.width/c.width,s:f.detection.score,d:Array.from(f.descriptor)}))},"*")}catch(x){parent.postMessage({id:d.id,err:String(x&&x.message||x)},"*")}});
+ready.then(()=>parent.postMessage({ready:true},"*"),x=>parent.postMessage({ready:false,err:String(x&&x.message||x)},"*"));
+</script>

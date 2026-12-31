@@ -16,45 +16,54 @@ import (
 )
 
 type settings struct {
-	Key          string   `json:"key"`
-	Agent        string   `json:"agent"`
-	Always       bool     `json:"always"`
-	Mic          string   `json:"mic"`
-	Speaker      string   `json:"speaker"`
-	Sens         int      `json:"sens"` // 0 near, 1 room, 2 far
-	Volume       float64  `json:"volume"`
-	Text         bool     `json:"text"`    // show what is said
-	NoGuard      bool     `json:"noGuard"` // true = the noise guard is switched off
-	City         string   `json:"city"`
-	Name         string   `json:"name"`
-	Look         string   `json:"look"`     // ring, face, live or photo
-	VR           bool     `json:"vr"`       // the VR room is served
-	PanelIP      string   `json:"panelIp"`  // the panel that gets photos
-	PhotoJaw     int      `json:"photoJaw"` // where the mouth line sits in a photo avatar, percent from the top
-	Flirt        bool     `json:"flirt"`
-	Control      bool     `json:"control"` // may open things on this PC
-	XzName       string   `json:"xzName"`
-	XzURL        string   `json:"xzUrl"`
-	XzToken      string   `json:"xzToken"`
-	XzID         string   `json:"xzId"`
-	XzMac        string   `json:"xzMac"`
-	Popups       bool     `json:"popups"` // small window for each task
-	WeatherOrder []string `json:"weatherOrder"`
-	SpotifyID    string   `json:"spotifyId"`
-	Brain        string   `json:"brain"`      // "" or "gemini" = Gemini, "local" = Ollama on this computer
-	LocalModel   string   `json:"localModel"` // Ollama model name
-	Samsung      string   `json:"samsung"`    // address of the user's Samsung TV
-	LG           string   `json:"lg"`         // address of the user's LG TV
-	Remote       bool     `json:"remote"`     // the phone remote is switched on
-	RemotePIN    string   `json:"remotePin"`  // kept encrypted for this Windows account
-	Frigate      string   `json:"frigate"`    // address of the user's Frigate camera system
-	Proj         string   `json:"proj"`       // address of the user's Android projector
-	Fire         string   `json:"fire"`       // address of the user's Fire TV on the home network
-	Roku         string   `json:"roku"`       // address of the user's Roku on the home network
-	Loc          string   `json:"loc"`        // weather place: "" = automatic, ip, gps, city
-	Country      string   `json:"country"`    // shop country: it, uk, de, fr, es, com
-	PCDrive     bool   `json:"pcDrive"`     // may hand the mouse and keyboard to the Freefall helper for a task
-	PCDriveMode string `json:"pcDriveMode"` // "" = describe the plan only, "guide" = point at things on screen, "live" = actually click/type
+	Key          string               `json:"key"`
+	Agent        string               `json:"agent"`
+	Always       bool                 `json:"always"`
+	Mic          string               `json:"mic"`
+	Speaker      string               `json:"speaker"`
+	Sens         int                  `json:"sens"` // 0 near, 1 room, 2 far
+	Volume       float64              `json:"volume"`
+	Text         bool                 `json:"text"`    // show what is said
+	NoGuard      bool                 `json:"noGuard"` // true = the noise guard is switched off
+	City         string               `json:"city"`
+	Name         string               `json:"name"`
+	Look         string               `json:"look"`     // ring, face, live or photo
+	VR           bool                 `json:"vr"`       // the VR room is served
+	PanelIP      string               `json:"panelIp"`  // the panel that gets photos
+	PhotoJaw     int                  `json:"photoJaw"` // where the mouth line sits in a photo avatar, percent from the top
+	Flirt        bool                 `json:"flirt"`
+	Control      bool                 `json:"control"` // may open things on this PC
+	XzName       string               `json:"xzName"`
+	XzURL        string               `json:"xzUrl"`
+	XzToken      string               `json:"xzToken"`
+	XzID         string               `json:"xzId"`
+	XzMac        string               `json:"xzMac"`
+	Popups       bool                 `json:"popups"` // small window for each task
+	WeatherOrder []string             `json:"weatherOrder"`
+	SpotifyID    string               `json:"spotifyId"`
+	Brain        string               `json:"brain"`        // "" or "gemini" = Gemini, "local" = Ollama on this computer
+	LocalModel   string               `json:"localModel"`   // Ollama model name
+	ClaudeKey    string               `json:"claudeKey"`    // OmniRoute key, or a Claude key; kept encrypted for this Windows account
+	GrokKey      string               `json:"grokKey"`      // xAI key; kept encrypted for this Windows account
+	GrokCap      int                  `json:"grokCap"`      // most Grok questions a day; 0 = grokCapDefault
+	ClaudeModel  string               `json:"claudeModel"`  // one of claudeModels
+	Samsung      string               `json:"samsung"`      // address of the user's Samsung TV
+	LG           string               `json:"lg"`           // address of the user's LG TV
+	Remote       bool                 `json:"remote"`       // the phone remote is switched on
+	RemotePIN    string               `json:"remotePin"`    // kept encrypted for this Windows account
+	Frigate      string               `json:"frigate"`      // address of the user's Frigate camera system
+	Proj         string               `json:"proj"`         // address of the user's Android projector
+	Fire         string               `json:"fire"`         // address of the user's Fire TV on the home network
+	Roku         string               `json:"roku"`         // address of the user's Roku on the home network
+	Loc          string               `json:"loc"`          // weather place: "" = automatic, ip, gps, city
+	Country      string               `json:"country"`      // shop country: it, uk, de, fr, es, com
+	NoJoin       bool                 `json:"noJoin"`       // true = other agents never add something on their own
+	Jarvis       bool                 `json:"jarvis"`       // Jarvis (offline, on this computer) speaks, and hears for the offline brain
+	JarvisVoices map[string][2]string `json:"jarvisVoices"` // agent -> Italian, English voice
+	Awake        bool                 `json:"awake"`        // 24 hours: the computer does not fall asleep while Altheon is open
+	AwakeAuto    bool                 `json:"awakeAuto"`    // "Start with Windows" was switched on by that
+	PCDrive      bool                 `json:"pcDrive"`      // may hand the mouse and keyboard to the Freefall helper for a task
+	PCDriveMode  string               `json:"pcDriveMode"`  // "" = describe the plan only, "guide" = point at things on screen, "live" = actually click/type
 }
 type tvKeys struct { // pairing keys the TVs gave this program, kept encrypted for this Windows account
 	Samsung string `json:"samsung"`
@@ -118,7 +127,8 @@ type store struct {
 	Blink     blinkAccount      `json:"blink"`
 	Tuya      tuyaAccount       `json:"tuya"`
 	Heaters   []heater          `json:"heaters"`
-	Mig       int               `json:"mig"` // settings upgrades already applied
+	Grok      grokCount         `json:"grok"` // questions asked today
+	Mig       int               `json:"mig"`  // settings upgrades already applied
 }
 
 var (
@@ -156,7 +166,7 @@ func unlock(s string) string {
 	return string(b)
 }
 func loadStore() {
-	st.Set = settings{Agent: "Altheon", Look: "live", Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
+	st.Set = settings{Agent: "Altheon", Look: "holo", Brain: "claude", LocalModel: defaultLocalModel, Jarvis: true, Sens: 1, Volume: .8, Text: true, Flirt: true, Control: true, Popups: true, XzName: "Emily", WeatherOrder: defaultWeatherOrder, Country: guessCountry()}
 	if b, err := os.ReadFile(dataFile()); err == nil {
 		st.Mig = 0
 		json.Unmarshal(b, &st)
@@ -174,6 +184,25 @@ func loadStore() {
 			st.Set.Look = "live"
 			st.Mig = 2
 		}
+		if st.Mig < 3 { // 2.0: every agent is a hologram, as asked (changeable in Settings)
+			st.Set.Look = "holo"
+			st.Mig = 3
+		}
+		if st.Mig < 4 { // 2.1: the offline model in Ubuntu thinks and Jarvis speaks from the start, as asked (changeable in Settings)
+			st.Set.Brain, st.Set.LocalModel, st.Set.Jarvis = "local", defaultLocalModel, true
+			st.Mig = 4
+		}
+		if st.Mig < 5 { // 2.3: Gemini and the offline model together, as asked
+			st.Set.Brain = "both"
+			st.Mig = 5
+		}
+		if st.Mig < 6 { // 2.4: OmniRoute first; until its key is saved, Gemini and offline answer as before
+			if st.Set.Brain == "both" {
+				st.Set.Brain = "claude"
+			}
+			st.Mig = 6
+		}
+		st.Set.ClaudeKey, st.Set.GrokKey = unlock(st.Set.ClaudeKey), unlock(st.Set.GrokKey)
 		st.Set.Key, st.Set.XzToken, st.Set.RemotePIN = unlock(st.Set.Key), unlock(st.Set.XzToken), unlock(st.Set.RemotePIN)
 		for i := range st.Cams {
 			st.Cams[i].Pass = unlock(st.Cams[i].Pass)
@@ -187,13 +216,14 @@ func loadStore() {
 			st.Cals[i].URL = unlock(st.Cals[i].URL)
 		}
 	} else {
-		st.Mig = 2 // a new install already has every upgrade
+		st.Mig = 6 // a new install already has every upgrade
 	}
 }
 
 // call with stMu held
 func saveStore() error {
 	c := st
+	c.Set.ClaudeKey, c.Set.GrokKey = lock(st.Set.ClaudeKey), lock(st.Set.GrokKey)
 	c.Set.Key, c.Set.XzToken, c.Set.RemotePIN = lock(st.Set.Key), lock(st.Set.XzToken), lock(st.Set.RemotePIN)
 	c.Spot.Refresh = lock(st.Spot.Refresh)
 	c.TV = tvKeys{lock(st.TV.Samsung), lock(st.TV.LG)}
@@ -211,6 +241,7 @@ func saveStore() error {
 		c.Cams[i] = k
 	}
 	b, _ := json.MarshalIndent(c, "", " ")
+	b = keepUnknown(b)
 	t := dataFile() + ".new"
 	if err := os.WriteFile(t, b, 0o600); err != nil {
 		return err
@@ -226,8 +257,8 @@ func publicSettings() map[string]any {
 	for _, a := range agents {
 		names = append(names, a.Name)
 	}
-	return map[string]any{"hasKey": s.Key != "", "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
-		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "photoMeta": photoSideAgents(".json"), "photoVideo": photoSideAgents(".mp4"), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain == "local", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "vr": s.VR, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version, "pcDrive": s.PCDrive, "pcDriveMode": s.PCDriveMode, "pcDriveReady": freefallReady()}
+	return map[string]any{"jarvis": s.Jarvis, "join": !s.NoJoin, "hasKey": s.Key != "", "hasClaude": s.ClaudeKey != "", "hasGrok": s.GrokKey != "", "grokCap": grokCap(s), "grokUsed": grokUsed(), "claudeModel": claudeModel(s), "agent": s.Agent, "always": s.Always, "mic": s.Mic, "speaker": s.Speaker, "sens": s.Sens, "volume": s.Volume,
+		"text": s.Text, "guard": !s.NoGuard, "city": s.City, "name": s.Name, "flirt": s.Flirt, "look": s.Look, "photoJaw": jawPct(s.PhotoJaw), "panelIp": s.PanelIP, "photos": photoAgents(), "photoMeta": photoSideAgents(".json"), "photoVideo": photoSideAgents(".mp4"), "control": s.Control, "popups": s.Popups, "country": s.Country, "spotifyId": s.SpotifyID, "brain": s.Brain, "localModel": localModel(), "ready": s.Key != "" || s.Brain != "", "loc": s.Loc, "roku": s.Roku, "fire": s.Fire, "proj": s.Proj, "remote": s.Remote, "vr": s.VR, "frigate": s.Frigate, "samsung": s.Samsung, "lg": s.LG, "spotifyOn": spotConnected(), "weather": weatherInfo(s), "xzName": s.XzName, "xzLinked": s.XzURL != "", "agents": names, "autostart": autostart(), "version": version, "pcDrive": s.PCDrive, "pcDriveMode": s.PCDriveMode, "pcDriveReady": freefallReady()}
 }
 func hSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
@@ -266,7 +297,7 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 		if s.PhotoJaw < 45 || s.PhotoJaw > 90 {
 			s.PhotoJaw = 68
 		}
-		if s.Look != "ring" && s.Look != "face" && s.Look != "live" && s.Look != "photo" {
+		if s.Look != "ring" && s.Look != "face" && s.Look != "live" && s.Look != "photo" && s.Look != "holo" {
 			s.Look = "live"
 		}
 		get("control", &s.Control)
@@ -279,10 +310,33 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 			s.PCDriveMode = ""
 		}
 		get("popups", &s.Popups)
+		get("jarvis", &s.Jarvis)
+		get("noJoin", &s.NoJoin)
+		if v, ok := in["jarvisVoice"]; ok { // one choice at a time
+			var c struct{ Agent, Voice string }
+			json.Unmarshal(v, &c)
+			if _, known := jarvisDefault[c.Agent]; known && jvRe.MatchString(c.Voice) {
+				m := map[string][2]string{}
+				for k, x := range s.JarvisVoices {
+					m[k] = x
+				}
+				x, ok := m[c.Agent]
+				if !ok {
+					x = jarvisDefault[c.Agent]
+				}
+				if strings.HasPrefix(c.Voice, "IT") {
+					x[0] = c.Voice
+				} else {
+					x[1] = c.Voice
+				}
+				m[c.Agent] = x
+				s.JarvisVoices = m
+			}
+		}
 		get("country", &s.Country)
 		get("loc", &s.Loc)
 		get("brain", &s.Brain)
-		if s.Brain != "local" {
+		if s.Brain != "local" && s.Brain != "both" && s.Brain != "claude" && s.Brain != "grok" {
 			s.Brain = ""
 		}
 		if v, ok := in["localModel"]; ok {
@@ -321,6 +375,31 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 			var k string
 			json.Unmarshal(v, &k)
 			s.Key = strings.Join(strings.Fields(k), "")
+			resumeGemini()
+		}
+		get("claudeModel", &s.ClaudeModel)
+		s.ClaudeModel = claudeModel(*s)
+		if v, ok := in["grokCap"]; ok {
+			var n int
+			if json.Unmarshal(v, &n) == nil {
+				s.GrokCap = min(max(n, 1), 5000)
+			}
+		}
+		if v, ok := in["grokKey"]; ok { // saving a key also chooses Grok; without one, Gemini and the offline model go on
+			var k string
+			json.Unmarshal(v, &k)
+			if s.GrokKey = strings.Join(strings.Fields(k), ""); s.GrokKey != "" {
+				s.Brain = "grok"
+			} else if s.Brain == "grok" {
+				s.Brain = "both"
+			}
+			resumeGrok()
+		}
+		if v, ok := in["claudeKey"]; ok {
+			var k string
+			json.Unmarshal(v, &k)
+			s.ClaudeKey = strings.Join(strings.Fields(k), "")
+			resumeClaude()
 		}
 		if string(in["xzUnlink"]) == "true" {
 			s.XzURL, s.XzToken = "", ""
@@ -338,6 +417,7 @@ func hSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	go claudeReady()
 	reply(w, publicSettings())
 }
 

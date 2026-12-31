@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html web/remote.html web/vr.html web/mp web/vr
+//go:embed web/index.html web/mercuvane.html web/guide web/remote.html web/vr.html web/mp web/vr
 var web embed.FS
 
 const port = "47615" // fixed: Windows remembers the microphone permission for this address
@@ -147,6 +147,10 @@ func main() {
 	rand.Read(b)
 	token = hex.EncodeToString(b)
 	loadStore()
+	loadJarvis()
+	loadEyes()
+	speedStart()
+	go awakeLoop()
 	m := http.NewServeMux()
 	m.HandleFunc("/", hPage)
 	m.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "altheon "+version) })
@@ -199,6 +203,26 @@ func main() {
 	m.HandleFunc("/api/tuya/heater/status", guard(hTuyaStatus))
 	m.HandleFunc("/api/tuya/heater/set", guard(hTuyaSet))
 	m.HandleFunc("/spotify/callback", hSpotCallback)
+	m.HandleFunc("/mercuvane", guard(hMercuvane))
+	m.HandleFunc("/api/grok/test", guard(hGrokTest))
+	m.HandleFunc("/api/awake", guard(hAwake))
+	m.HandleFunc("/api/mv/beat", guard(hMvBeat))
+	m.HandleFunc("/mercuvane-guide", guard(hMvGuide))
+	m.HandleFunc("/api/mv/get", guard(hMvGet))
+	m.HandleFunc("/api/mv/news", guard(hMvNews))
+	m.HandleFunc("/api/mv/ai", guard(hMvAI))
+	m.HandleFunc("/api/mv/state", guard(hMvState))
+	m.HandleFunc("/api/jarvispage", guard(hJb))
+	m.HandleFunc("/api/jarvispage/chat", guard(hJbChat))
+	m.HandleFunc("/api/jarvisday", guard(hJarvisDay))
+	m.HandleFunc("/api/greet", guard(hGreet))
+	m.HandleFunc("/api/eyes", guard(hEyes))
+	m.HandleFunc("/api/whatsapp", guard(hWhatsApp))
+	m.HandleFunc("/api/winsetting", guard(hWinSetting))
+	m.HandleFunc("/api/stream", guard(hStream))
+	m.HandleFunc("/api/speed", guard(hSpeed))
+	m.HandleFunc("/api/jarvis", guard(hJarvis))
+	m.HandleFunc("/api/join", guard(hJoin))
 	m.HandleFunc("/api/addons", guard(hAddons))
 	m.HandleFunc("/api/addon/decide", guard(hAddonDecide))
 	m.HandleFunc("/addon/", hAddonPage)
@@ -215,6 +239,12 @@ func main() {
 		return
 	}
 	go runReminders()
+	if current().Jarvis {
+		go func() { jarvisRefresh(); startJarvis() }()
+	}
+	go keepJarvis(10 * time.Second)
+	go keepOfflineReady()
+	go claudeReady()
 	go remoteSync()
 	go vrSync()
 	if len(os.Args) < 2 || os.Args[1] != "--server" {
